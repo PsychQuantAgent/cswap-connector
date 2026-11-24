@@ -13,8 +13,9 @@
 # The binary is about 11 MB; one measured download took 8.7 s, longer than the
 # 8 s SessionStart hook budget. So hooks never download in the foreground:
 # they start a background install and fail open for that session. The MCP
-# server and switch-at, which may wait, first wait for an install already
-# running, then install in the foreground if the binary is still missing.
+# server and switch-at, which may wait, join or start the same background
+# install and wait for it for at most 25 s, under Claude Code's MCP startup
+# timeout.
 
 SUB="${1:-}"
 REPO="PsychQuantAgent/cswap-connector"
@@ -55,9 +56,12 @@ installed() {
 # One installer at a time. The lock is a directory holding the installer's
 # pid, so a lock left by an installer that was killed is recognised at once.
 # A lock without a pid file counts as held for its first minute, because the
-# holder writes the pid right after taking the lock.
+# holder writes the pid right after taking the lock. Any lock older than 5
+# minutes is dead whatever its pid says (a download is capped at 140 s, and a
+# pid can be reused after a crash or reboot).
 lock_alive() {
   [ -d "$LOCK" ] || return 1
+  [ -z "$(find "$LOCK" -maxdepth 0 -mmin +5 2>/dev/null)" ] || return 1
   holder=$(cat "$LOCK/pid" 2>/dev/null)
   if [ -n "$holder" ]; then
     kill -0 "$holder" 2>/dev/null
@@ -130,19 +134,18 @@ if ! installed; then
       # needs the binary) has run.
       exit 0 ;;
     mcp|switch-at)
-      # Usually the SessionStart hook's background install starts at the same
-      # moment; wait for it, and if it took the lock first, wait again.
+      # These never download in the foreground either: they start the same
+      # background install as the hooks (or join the one already running,
+      # usually the SessionStart hook's) and wait until DEADLINE. If Claude
+      # Code stops the server, the download still finishes.
       while ! installed; do
+        recently_failed && fail "could not install the v$VERSION binary; retry in under 15 min"
+        lock_alive || { nohup "$0" __install </dev/null >/dev/null 2>&1 & }
+        sleep 0.5   # lets a just-started installer take the lock
         wait_for_installer
         installed && break
-        recently_failed && fail "binary download failed recently; retry in under 15 min"
-        install
-        case $? in
-          0) break ;;
-          2) [ "$(date +%s)" -lt "$DEADLINE" ] \
-               || fail "another install of the v$VERSION binary is still running; the MCP tools appear in the next session" ;;
-          *) fail "could not install the v$VERSION binary" ;;
-        esac
+        [ "$(date +%s)" -lt "$DEADLINE" ] \
+          || fail "the v$VERSION binary is still downloading; the MCP tools appear in the next session"
       done ;;
     *)
       recently_failed && fail "binary download failed recently; retry in under 15 min"
