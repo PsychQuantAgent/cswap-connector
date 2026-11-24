@@ -49,6 +49,12 @@ The `mcp` subcommand uses `modelcontextprotocol/swift-sdk` (0.12.x, the version 
 
 `plugins/cswap-connector/bin/cswap-connector-wrapper.sh` resolves the binary in `${CLAUDE_PLUGIN_DATA}/bin`. When it is missing or older than the plugin version, the script downloads the matching GitHub Release asset from PsychQuantAgent/cswap-connector and verifies its `.sha256`. Hooks and the MCP declaration call the wrapper, never the binary path directly. The universal binary is signed with the maintainer's Developer ID and notarized with the existing `che-mcps-notary` profile. It needs no TCC permission; notarization keeps Gatekeeper from blocking a downloaded binary.
 
+When the download happens depends on the caller (added 2026-11-25 after the 0.2.0 install test and review). One measured download took 8.7 s, longer than the 8 s SessionStart hook budget, so:
+
+- a hook never downloads in the foreground. It starts a background install, with the whole command list detached from the hook's stdout so the hook returns at once, and prints `cswap-connector: installing the v<version> binary in the background; account usage appears from the next session`;
+- the MCP server may wait: it first waits up to 60 s for an install already holding the lock (usually the SessionStart hook's, which starts at the same moment), and installs in the foreground only if the binary is still missing;
+- one installer runs at a time (an `install.lock` directory, considered stale after 10 minutes), and after a failed download the wrapper prints `cswap-connector: binary download failed recently; retry in under 15 min` instead of retrying for 15 minutes.
+
 Alternative: committing the binary into the repo. Rejected because it bloats history and bypasses signing per release.
 
 ### Rate-limit hint delivered through a pending-hint file and a terminal notification
@@ -58,7 +64,7 @@ Because StopFailure output cannot reach Claude, the `stop-failure` subcommand (m
 - it writes `${CLAUDE_PLUGIN_DATA}/pending/<session_id>.json` holding the proposed account and the time;
 - it returns `terminalSequence` with an OSC 9 desktop notification naming the proposed account, but only for the first `switch` event in the session. It records that by creating `${CLAUDE_PLUGIN_DATA}/notified/<session_id>`; later events in the same session still write the pending file, so Claude still sees each proposal, but send no notification (maintainer decision, 2026-11-23).
 
-On the next prompt in that session, the `pending-hint` subcommand (UserPromptSubmit) prints the hint as context once and deletes the file. Files older than 30 minutes are ignored and deleted. The 30 minutes is a chosen bound, not a measured one. `pending-hint` never calls cswap; it only checks for one file, so it adds no network latency to prompts.
+On the next prompt in that session, the `pending-hint` subcommand (UserPromptSubmit) prints the hint as context once and deletes the file. Files older than 30 minutes are ignored and deleted. Both hooks also sweep the data directory on every run, in any session: pending files whose modification time is more than 30 minutes old, which covers sessions that ended before their proposal was delivered, and `notified/` markers more than 7 days old. The markers are kept for 7 days, longer than a session is expected to last, so the one-notification-per-session rule still holds. The 30 minutes is a chosen bound, not a measured one. `pending-hint` never calls cswap; it only checks for one file, so it adds no network latency to prompts.
 
 Alternative: calling cswap on every UserPromptSubmit. Rejected because it would run network-bound work before every prompt.
 
@@ -68,7 +74,7 @@ The `session-context` hook matches `startup|resume|clear|compact|fork`, because 
 
 ### Propose-only rule lives in the skill and in every output
 
-Every text the plugin produces that names an account to switch to ends with the exact command, `cswap switch <email>` (all sessions) or `cswap run <email>` (this terminal only), and the sentence that the switch happens only after the user agrees. The `cswap-switch` skill states the same rule for Claude, and the macOS note that a running session picks the switch up after Claude Code's Keychain cache expires (about 30 seconds per cswap's README).
+Every text the plugin produces that names an account to switch to ends with the exact command, `cswap switch <email>` (all sessions) or `cswap run <email>` (this terminal only), and the sentence that the switch happens only after the user agrees. The one exception is the OSC 9 desktop notification: it is a short alert that names the account and says Claude will propose it on the next message, and the full proposal with both commands and the sentence arrives as context on that message. The `cswap-switch` skill states the same rule for Claude, and the macOS note that a running session picks the switch up after Claude Code's Keychain cache expires (about 30 seconds per cswap's README).
 
 ## Implementation Contract
 
@@ -80,7 +86,7 @@ Every text the plugin produces that names an account to switch to ends with the 
 
 **Interfaces / data shapes:**
 
-- `cswap-connector session-context`: reads the hook JSON on stdin and writes `{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"<block>"}}` on stdout.
+- `cswap-connector session-context`: does not read stdin (it needs no field from the hook JSON) and writes `{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"<block>"}}` on stdout.
 - `cswap-connector stop-failure`: reads the hook JSON (`session_id`, `error`). It writes the pending file on every dry-run `switch`, and prints `{"terminalSequence":"<OSC 9>"}` only when `notified/<session_id>` does not exist yet, creating it at the same time.
 - `cswap-connector pending-hint`: reads the hook JSON (`session_id`). It prints the hint as plain text and deletes the file, or prints nothing.
 - `cswap-connector mcp`: a stdio MCP server.
@@ -93,8 +99,9 @@ Every text the plugin produces that names an account to switch to ends with the 
 | cswap not on PATH | `cswap-connector: cswap not found; install claude-swap to see account usage` | `isError` text with the same message |
 | cswap exits non-zero or prints an `error` payload | `cswap-connector: cswap error: <error.message or exit code>` | `isError` with the same text |
 | reader timeout | `cswap-connector: cswap did not answer within 5 s` | `isError` with the same text |
-| `schemaVersion` missing or not 1 | `cswap-connector: unsupported cswap JSON schemaVersion <v>; update cswap-connector` | `isError` with the same text |
-| unsupported platform | `cswap-connector: unsupported platform` | `isError` with the same text |
+| `schemaVersion` missing, not an integer, or not 1 | `cswap-connector: unsupported cswap JSON schemaVersion <v>; update cswap-connector` (a string value keeps its quotes, e.g. `"2"`) | `isError` with the same text |
+| unsupported platform | `cswap-connector: unsupported platform` | the wrapper prints the same line to stderr and the MCP server does not start, so the two tools are absent |
+| binary not installed yet, or its download failed | the wrapper's background-install or retry line (see "Release binary fetched by a wrapper script") | the server does not start until an install succeeds |
 
 The StopFailure and UserPromptSubmit paths print nothing in all of these cases.
 
@@ -114,7 +121,7 @@ The StopFailure and UserPromptSubmit paths print nothing in all of these cases.
 - [cswap changes its JSON or bumps `schemaVersion`] → The guard disables the plugin with a one-line message; a cswap-connector update restores it. Fixtures pin the version-1 shape.
 - [Cold `cswap list` is slow on a bad network] → 5 s reader timeout and 8 s hook timeout; on timeout the session starts with one line instead of the block.
 - [`cswap list` may refresh OAuth tokens] → cswap takes Claude Code's own credential locks; the plugin never touches credentials itself.
-- [Emails in local transcripts] → Accepted by the maintainer. The plugin sends nothing over the network and writes emails only to the pending file under `${CLAUDE_PLUGIN_DATA}`, which is deleted on use or after 30 minutes.
+- [Emails in local transcripts] → Accepted by the maintainer. The plugin sends nothing over the network and writes emails only to the pending file under `${CLAUDE_PLUGIN_DATA}`, which is deleted on use, or by the next hook run once it is more than 30 minutes old.
 - [Desktop notification support varies by terminal] → OSC 9 is ignored by terminals that do not support it; Claude still sees the proposal on the next prompt.
 - [Wrapper download fails offline] → The wrapper prints the one-line failure and exits 0; the plugin stays inert until the next successful download.
 
