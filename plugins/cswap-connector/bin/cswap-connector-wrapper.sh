@@ -13,7 +13,8 @@
 # The binary is about 11 MB; one measured download took 8.7 s, longer than the
 # 8 s SessionStart hook budget. So hooks never download in the foreground:
 # they start a background install and fail open for that session. The MCP
-# server and switch-at, which may wait, install in the foreground.
+# server and switch-at, which may wait, first wait for an install already
+# running, then install in the foreground if the binary is still missing.
 
 SUB="${1:-}"
 REPO="PsychQuantAgent/cswap-connector"
@@ -74,6 +75,16 @@ recently_failed() {
   [ -f "$FAILED" ] && [ $(( $(date +%s) - $(cat "$FAILED" 2>/dev/null || echo 0) )) -lt 900 ]
 }
 
+# Waits up to 60 s for another installer (usually a hook's background install,
+# which starts at the same moment as the MCP server) to release the lock.
+wait_for_installer() {
+  i=0
+  while [ -d "$LOCK" ] && [ "$i" -lt 120 ]; do
+    sleep 0.5
+    i=$((i + 1))
+  done
+}
+
 if [ "$SUB" = "__install" ]; then
   install
   exit 0
@@ -86,11 +97,16 @@ if ! installed; then
       # needs the binary) has run.
       exit 0 ;;
     mcp|switch-at)
-      recently_failed && fail "binary download failed recently; retry in under 15 min"
-      install || fail "could not install the v$VERSION binary" ;;
+      wait_for_installer
+      if ! installed; then
+        recently_failed && fail "binary download failed recently; retry in under 15 min"
+        install || fail "could not install the v$VERSION binary"
+      fi ;;
     *)
       recently_failed && fail "binary download failed recently; retry in under 15 min"
-      [ -d "$LOCK" ] || nohup "$0" __install >/dev/null 2>&1 &
+      # The whole list is redirected, not only nohup: a background subshell
+      # would otherwise keep the hook's stdout open until the download ends.
+      { [ -d "$LOCK" ] || nohup "$0" __install; } </dev/null >/dev/null 2>&1 &
       fail "installing the v$VERSION binary in the background; account usage appears from the next session" ;;
   esac
 fi
