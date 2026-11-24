@@ -93,6 +93,28 @@ struct PendingHintTests {
         #expect(!FileManager.default.fileExists(atPath: store.pendingURL("s1").path))
     }
 
+    @Test func `Proposals of ended sessions are swept after 30 minutes`() throws {
+        let fm = FileManager.default
+        let (r, _) = reader(auto: .result(0, Fixture.text("dryrun_switch.jsonl")))
+        for id in ["ended", "recent"] {
+            _ = StopFailureHook.handle(error: "rate_limit", sessionID: id, reader: r, store: store, now: now)
+        }
+        let markerKept = store.notifiedURL("recent")
+        func age(_ url: URL, minutes: Double) throws {
+            try fm.setAttributes([.modificationDate: Date().addingTimeInterval(-minutes * 60)], ofItemAtPath: url.path)
+        }
+        try age(store.pendingURL("ended"), minutes: 31)
+        try age(store.notifiedURL("ended"), minutes: 8 * 24 * 60)
+        try age(markerKept, minutes: 24 * 60)
+
+        // Any later prompt, in any session, cleans up.
+        #expect(PendingHintHook.handle(sessionID: "another", store: store, now: now).isEmpty)
+        #expect(!fm.fileExists(atPath: store.pendingURL("ended").path))
+        #expect(!fm.fileExists(atPath: store.notifiedURL("ended").path))
+        #expect(fm.fileExists(atPath: store.pendingURL("recent").path))
+        #expect(fm.fileExists(atPath: markerKept.path))
+    }
+
     @Test func `Pending hint never calls cswap`() {
         // The hook takes no Reader at all; this pins the signature.
         let handle: (String?, PendingStore, Date) -> String = PendingHintHook.handle
