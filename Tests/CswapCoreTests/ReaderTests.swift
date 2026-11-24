@@ -13,6 +13,8 @@ struct ReaderTests {
     @Test(arguments: [
         ("{\"schemaVersion\":2,\"accounts\":[]}", Int32(0), "unsupported cswap JSON schemaVersion 2; update cswap-connector"),
         ("{\"accounts\":[]}", Int32(0), "unsupported cswap JSON schemaVersion missing; update cswap-connector"),
+        ("{\"schemaVersion\":\"2\",\"accounts\":[]}", Int32(0), "unsupported cswap JSON schemaVersion \"2\"; update cswap-connector"),
+        ("{\"schemaVersion\":\"1\",\"accounts\":[]}", Int32(0), "unsupported cswap JSON schemaVersion \"1\"; update cswap-connector"),
         ("{\"schemaVersion\":1,\"error\":{\"message\":\"lock busy\"}}", Int32(1), "cswap error: lock busy"),
         ("not json at all", Int32(1), "cswap error: exit code 1"),
     ])
@@ -28,6 +30,12 @@ struct ReaderTests {
             Issue.record("expected schema failure")
             return
         }
+    }
+
+    @Test func `Dry-run with a non-integer schemaVersion is rejected`() {
+        let line = #"{"schemaVersion":"2","event":"switch","trigger":"at-limit","to":{"number":2,"email":"b@example.com"}}"#
+        let (r, _) = reader(auto: .result(0, line))
+        #expect(r.switchPreview() == .failure(.unsupportedSchema("\"2\"")))
     }
 
     @Test func `cswap not found`() {
@@ -48,6 +56,8 @@ struct ReaderTests {
         let (r, _) = reader(list: .failure(.timedOut))
         #expect(r.accounts() == .failure(.timedOut))
         #expect(ReaderFailure.timedOut.message == "cswap did not answer within 5 s")
+        // The message promises 5 s; the limit actually passed to the runner must match.
+        #expect(Reader.timeout == 5)
     }
 
     @Test func `Timeout terminates the child`() throws {

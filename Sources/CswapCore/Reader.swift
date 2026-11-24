@@ -121,8 +121,12 @@ public struct Reader: Sendable {
         }
     }
 
-    private func schemaFailure(_ version: Int?) -> ReaderFailure? {
-        guard let version else { return .unsupportedSchema("missing") }
-        return version == supportedSchemaVersion ? nil : .unsupportedSchema(String(version))
+    private func schemaFailure(_ version: SchemaVersionValue?) -> ReaderFailure? {
+        switch version {
+        case nil: return .unsupportedSchema("missing")
+        case .integer(supportedSchemaVersion): return nil
+        case .integer(let other): return .unsupportedSchema(String(other))
+        case .other(let rendered): return .unsupportedSchema(rendered)
+        }
     }
 }
