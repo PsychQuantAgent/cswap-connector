@@ -139,7 +139,7 @@ if ! installed; then
       # usually the SessionStart hook's) and wait until DEADLINE. If Claude
       # Code stops the server, the download still finishes.
       while ! installed; do
-        recently_failed && fail "could not install the v$VERSION binary; retry in under 15 min"
+        recently_failed && fail "binary download failed recently; retry in under 15 min"
         lock_alive || { nohup "$0" __install </dev/null >/dev/null 2>&1 & }
         sleep 0.5   # lets a just-started installer take the lock
         wait_for_installer
