@@ -52,8 +52,8 @@ The `mcp` subcommand uses `modelcontextprotocol/swift-sdk` (0.12.x, the version 
 When the download happens depends on the caller (added 2026-11-25 after the 0.2.0 install test and review). One measured download took 8.7 s, longer than the 8 s SessionStart hook budget, so:
 
 - a hook never downloads in the foreground. It starts a background install, with the whole command list detached from the hook's stdout so the hook returns at once, and prints `cswap-connector: installing the v<version> binary in the background; account usage appears from the next session`;
-- the MCP server may wait: it first waits up to 60 s for an install already holding the lock (usually the SessionStart hook's, which starts at the same moment), and installs in the foreground only if the binary is still missing;
-- one installer runs at a time (an `install.lock` directory, considered stale after 10 minutes), and after a failed download the wrapper prints `cswap-connector: binary download failed recently; retry in under 15 min` instead of retrying for 15 minutes.
+- the MCP server may wait, for 25 s in total so that it stays under Claude Code's MCP startup timeout (30 s observed). It waits while another live installer holds the lock (usually the SessionStart hook's, which starts at the same moment), installs in the foreground only if the binary is still missing, and waits again if the other installer took the lock first. If the lock is still held at 25 s it prints `cswap-connector: another install of the v<version> binary is still running; the MCP tools appear in the next session`;
+- one installer runs at a time. The lock is an `install.lock` directory holding the installer's pid, so a lock left by a killed installer is taken over at once (a lock without a pid counts as held for its first minute); an installer stopped by INT, TERM or HUP removes its lock and partial download. After a failed download the wrapper prints `cswap-connector: binary download failed recently; retry in under 15 min` instead of retrying for 15 minutes.
 
 Alternative: committing the binary into the repo. Rejected because it bloats history and bypasses signing per release.
 

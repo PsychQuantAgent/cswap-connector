@@ -52,36 +52,69 @@ installed() {
   [ -x "$BIN" ] && [ "$(cat "$STAMP" 2>/dev/null)" = "$VERSION" ]
 }
 
-# Downloads and verifies the release binary. Returns non-zero on failure.
+# One installer at a time. The lock is a directory holding the installer's
+# pid, so a lock left by an installer that was killed is recognised at once.
+# A lock without a pid file counts as held for its first minute, because the
+# holder writes the pid right after taking the lock.
+lock_alive() {
+  [ -d "$LOCK" ] || return 1
+  holder=$(cat "$LOCK/pid" 2>/dev/null)
+  if [ -n "$holder" ]; then
+    kill -0 "$holder" 2>/dev/null
+    return
+  fi
+  [ -z "$(find "$LOCK" -maxdepth 0 -mmin +1 2>/dev/null)" ]
+}
+
+release_lock() {
+  rm -f "$LOCK/pid"
+  rmdir "$LOCK" 2>/dev/null
+}
+
+# Downloads and verifies the release binary.
+# Returns 0 when installed, 1 when the download failed, 2 when another live
+# installer holds the lock (the caller may wait for it).
 install() {
   mkdir -p "$BIN_DIR" || return 1
-  # One installer at a time; a lock older than 10 minutes is considered stale.
   if ! mkdir "$LOCK" 2>/dev/null; then
-    find "$LOCK" -maxdepth 0 -mmin +10 -exec rmdir {} \; 2>/dev/null
-    mkdir "$LOCK" 2>/dev/null || return 1
+    lock_alive && return 2
+    release_lock
+    mkdir "$LOCK" 2>/dev/null || return 2
   fi
+  echo $$ > "$LOCK/pid"
+  TMP=""
+  trap 'rm -f "$TMP"; release_lock; exit 1' INT TERM HUP
   BASE="https://github.com/$REPO/releases/download/v$VERSION"
-  TMP=$(mktemp "$BIN_DIR/download.XXXXXX") || { rmdir "$LOCK"; return 1; }
-  if curl -fsL --max-time 120 "$BASE/cswap-connector" -o "$TMP" \
+  rc=1
+  if TMP=$(mktemp "$BIN_DIR/download.XXXXXX") \
+     && curl -fsL --max-time 120 "$BASE/cswap-connector" -o "$TMP" \
      && EXPECTED=$(curl -fsL --max-time 20 "$BASE/cswap-connector.sha256" | awk '{print $1}') \
      && [ -n "$EXPECTED" ] && [ "$EXPECTED" = "$(shasum -a 256 "$TMP" | awk '{print $1}')" ] \
      && chmod 755 "$TMP" && mv -f "$TMP" "$BIN" && printf '%s\n' "$VERSION" > "$STAMP"; then
-    rm -f "$FAILED"; rmdir "$LOCK"; return 0
+    rm -f "$FAILED"
+    rc=0
+  else
+    rm -f "$TMP"
+    date +%s > "$FAILED"
   fi
-  rm -f "$TMP"; date +%s > "$FAILED"; rmdir "$LOCK"; return 1
+  release_lock
+  trap - INT TERM HUP
+  return $rc
 }
 
 recently_failed() {
   [ -f "$FAILED" ] && [ $(( $(date +%s) - $(cat "$FAILED" 2>/dev/null || echo 0) )) -lt 900 ]
 }
 
-# Waits up to 60 s for another installer (usually a hook's background install,
-# which starts at the same moment as the MCP server) to release the lock.
+# The MCP server gives up after this many seconds in total, staying under
+# Claude Code's MCP startup timeout (30 s seen in this environment).
+MCP_WAIT_SECONDS=25
+DEADLINE=$(( $(date +%s) + MCP_WAIT_SECONDS ))
+
+# Waits, until DEADLINE, while a live installer holds the lock.
 wait_for_installer() {
-  i=0
-  while [ -d "$LOCK" ] && [ "$i" -lt 120 ]; do
+  while lock_alive && [ "$(date +%s)" -lt "$DEADLINE" ]; do
     sleep 0.5
-    i=$((i + 1))
   done
 }
 
@@ -97,16 +130,25 @@ if ! installed; then
       # needs the binary) has run.
       exit 0 ;;
     mcp|switch-at)
-      wait_for_installer
-      if ! installed; then
+      # Usually the SessionStart hook's background install starts at the same
+      # moment; wait for it, and if it took the lock first, wait again.
+      while ! installed; do
+        wait_for_installer
+        installed && break
         recently_failed && fail "binary download failed recently; retry in under 15 min"
-        install || fail "could not install the v$VERSION binary"
-      fi ;;
+        install
+        case $? in
+          0) break ;;
+          2) [ "$(date +%s)" -lt "$DEADLINE" ] \
+               || fail "another install of the v$VERSION binary is still running; the MCP tools appear in the next session" ;;
+          *) fail "could not install the v$VERSION binary" ;;
+        esac
+      done ;;
     *)
       recently_failed && fail "binary download failed recently; retry in under 15 min"
       # The whole list is redirected, not only nohup: a background subshell
       # would otherwise keep the hook's stdout open until the download ends.
-      { [ -d "$LOCK" ] || nohup "$0" __install; } </dev/null >/dev/null 2>&1 &
+      { lock_alive || nohup "$0" __install; } </dev/null >/dev/null 2>&1 &
       fail "installing the v$VERSION binary in the background; account usage appears from the next session" ;;
   esac
 fi
