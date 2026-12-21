@@ -111,6 +111,7 @@ final class MCPTests {
         }
     }
 
+    // spec-example: usage-mcp-tools / three accounts through cswap_usage
     @Test func `Usage tool returns the block and a JSON array`() throws {
         try installFakeCswap()
         let (out, isError) = try texts(exchange([call(1, "cswap_usage")])[1])
@@ -130,6 +131,7 @@ final class MCPTests {
         #expect(responses[2]?["result"] != nil)
     }
 
+    // spec-example: usage-mcp-tools / a proposed switch to account 2
     @Test func `Switch preview proposes without switching`() throws {
         try installFakeCswap()
         let (out, isError) = try texts(exchange([call(1, "cswap_switch_preview")])[1])

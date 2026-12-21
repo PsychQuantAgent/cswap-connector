@@ -10,6 +10,8 @@ struct ReaderTests {
         #expect(accounts[2].active == true)
     }
 
+    // spec-example: cswap-reader / rejected schema versions
+    // spec-example: cswap-reader / failure messages
     @Test(arguments: [
         ("{\"schemaVersion\":2,\"accounts\":[]}", Int32(0), "unsupported cswap JSON schemaVersion 2; update cswap-connector"),
         ("{\"accounts\":[]}", Int32(0), "unsupported cswap JSON schemaVersion missing; update cswap-connector"),
@@ -30,12 +32,14 @@ struct ReaderTests {
         }
     }
 
+    // spec-example: cswap-reader / failure messages
     @Test func `cswap not found`() {
         let (r, _) = reader(list: .failure(.notFound))
         #expect(r.accounts() == .failure(.cswapNotFound))
         #expect(ReaderFailure.cswapNotFound.message == "cswap not found; install claude-swap to see account usage")
     }
 
+    // spec-example: cswap-reader / failure messages
     @Test func `Unsupported platform never runs cswap`() {
         let stub = StubRunner(["list": .result(0, Fixture.text("list_ok.json"))])
         let r = Reader(runner: stub, platformSupported: false)
@@ -44,12 +48,14 @@ struct ReaderTests {
         #expect(ReaderFailure.unsupportedPlatform.message == "unsupported platform")
     }
 
+    // spec-example: cswap-reader / failure messages
     @Test func `Timeout maps to the timeout message`() {
         let (r, _) = reader(list: .failure(.timedOut))
         #expect(r.accounts() == .failure(.timedOut))
         #expect(ReaderFailure.timedOut.message == "cswap did not answer within 5 s")
     }
 
+    // spec-example: cswap-reader / a child that sleeps for 30 seconds
     @Test func `Timeout terminates the child`() throws {
         let dir = temporaryDirectory()
         let script = dir.appendingPathComponent("cswap")
@@ -66,6 +72,7 @@ struct ReaderTests {
         #expect(kill(pid, 0) != 0, "child process is still running")
     }
 
+    // spec-example: cswap-reader / outcomes
     @Test(arguments: [
         ("dryrun_switch.jsonl", Int32(0), SwitchPreview.switchTo(AccountRef(number: 2, email: "b@example.com"), trigger: "at-limit")),
         ("dryrun_noswitch.jsonl", Int32(2), SwitchPreview.noSwitch(reason: "below-threshold")),
