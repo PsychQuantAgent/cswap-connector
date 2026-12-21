@@ -58,6 +58,23 @@ struct SessionContextTests {
         #expect(context == "cswap-connector: cswap not found; install claude-swap to see account usage")
     }
 
+    // spec-example: session-usage-context / cswap not on PATH
+    @Test func `The built hook fails open without cswap on PATH`() throws {
+        let process = Process()
+        process.executableURL = MCPTests.binary
+        process.arguments = ["session-context"]
+        process.environment = ["PATH": temporaryDirectory().path]
+        let output = Pipe()
+        process.standardOutput = output
+        process.standardInput = FileHandle.nullDevice
+        try process.run()
+        let data = output.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        #expect(process.terminationStatus == 0)
+        let context = try additionalContext(String(decoding: data, as: UTF8.self))
+        #expect(context == "cswap-connector: cswap not found; install claude-swap to see account usage")
+    }
+
     private func additionalContext(_ output: String) throws -> String {
         let object = try #require(JSONSerialization.jsonObject(with: Data(output.utf8)) as? [String: Any])
         let specific = try #require(object["hookSpecificOutput"] as? [String: Any])

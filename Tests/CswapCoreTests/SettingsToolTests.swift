@@ -83,5 +83,8 @@ extension MCPTests {
         #expect(isError)
         #expect(out == [message])
         #expect(responses[2]?["result"] != nil)
+        // A failed first call ends the tool: the second call is not made.
+        let calls = try String(contentsOf: settingsCallLog, encoding: .utf8).split(separator: "\n").map(String.init)
+        #expect(calls == (config == nil ? ["config list --json", "list --json"] : ["config list --json"]))
     }
 }

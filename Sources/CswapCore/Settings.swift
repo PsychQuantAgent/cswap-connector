@@ -5,10 +5,14 @@ import Foundation
 public enum JSONValue: Codable, Equatable, Sendable {
     case null
     case bool(Bool)
+    /// Kept apart from `number`, because a Double cannot hold every 64-bit integer.
+    case integer(Int)
     case number(Double)
     case string(String)
     case array([JSONValue])
     case object([String: JSONValue])
+
+    static let unreadable = JSONValue.string("(unreadable)")
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.singleValueContainer()
@@ -16,14 +20,19 @@ public enum JSONValue: Codable, Equatable, Sendable {
             self = .null
         } else if let value = try? container.decode(Bool.self) {
             self = .bool(value)
+        } else if let value = try? container.decode(Int.self) {
+            self = .integer(value)
         } else if let value = try? container.decode(Double.self) {
             self = .number(value)
         } else if let value = try? container.decode(String.self) {
             self = .string(value)
         } else if let value = try? container.decode([JSONValue].self) {
             self = .array(value)
+        } else if let value = try? container.decode([String: JSONValue].self) {
+            self = .object(value)
         } else {
-            self = .object(try container.decode([String: JSONValue].self))
+            // A number outside Double's range. It must not fail the whole report.
+            self = .unreadable
         }
     }
 
@@ -32,6 +41,7 @@ public enum JSONValue: Codable, Equatable, Sendable {
         switch self {
         case .null: try container.encodeNil()
         case .bool(let value): try container.encode(value)
+        case .integer(let value): try container.encode(value)
         case .number(let value): try container.encode(value)
         case .string(let value): try container.encode(value)
         case .array(let value): try container.encode(value)
@@ -47,21 +57,34 @@ public enum JSONValue: Codable, Equatable, Sendable {
         return String(decoding: data, as: UTF8.self)
     }
 
-    /// The value as one text line shows it.
+    /// The value as a text line shows it.
     var text: String {
         switch self {
         case .null: return "none"
         case .bool(let value): return String(value)
-        // `Int(value)` would trap on a number outside Int's range.
-        case .number(let value): return Int(exactly: value).map(String.init) ?? String(value)
+        case .integer(let value): return String(value)
+        case .number(let value): return String(value)
         case .string(let value): return value
         case .array, .object: return json
         }
     }
 }
 
+/// Keeps text that comes from cswap on one line: control characters and line
+/// separators are written as `\uXXXX`.
+func singleLine(_ text: String) -> String {
+    let breaking = CharacterSet.controlCharacters.union(.newlines)
+    return text.unicodeScalars.reduce(into: "") { line, scalar in
+        if breaking.contains(scalar) {
+            line += String(format: "\\u%04x", scalar.value)
+        } else {
+            line.unicodeScalars.append(scalar)
+        }
+    }
+}
+
 /// One `autoswitch.*` entry of `cswap config list --json`.
-public struct SwitchSetting: Decodable, Equatable, Sendable {
+public struct SwitchSetting: Equatable, Sendable {
     public let key: String
     public let value: JSONValue
     /// False when cswap reports the default.
@@ -71,21 +94,50 @@ public struct SwitchSetting: Decodable, Equatable, Sendable {
 /// The payload also holds the settings file's absolute path and unrecognized
 /// keys. They are deliberately not decoded, so they cannot be passed on.
 struct ConfigPayload: Decodable {
+    static let switchSettingPrefix = "autoswitch."
+
     let settings: [SwitchSetting]
+
+    init(from decoder: Decoder) throws {
+        settings = try decoder.container(keyedBy: CodingKeys.self).decode([Row].self, forKey: .settings).compactMap(\.setting)
+    }
+
+    enum CodingKeys: String, CodingKey { case settings }
+
+    /// Reads a row's value only when its key is an `autoswitch.*` key, so no
+    /// other row can fail the report.
+    struct Row: Decodable {
+        let setting: SwitchSetting?
+
+        enum CodingKeys: String, CodingKey { case key, value, isSet }
+
+        init(from decoder: Decoder) throws {
+            guard let row = try? decoder.container(keyedBy: CodingKeys.self),
+                  let key = try? row.decode(String.self, forKey: .key),
+                  key.hasPrefix(ConfigPayload.switchSettingPrefix)
+            else {
+                setting = nil
+                return
+            }
+            setting = SwitchSetting(
+                key: key,
+                value: try row.decode(JSONValue.self, forKey: .value),
+                isSet: try row.decode(Bool.self, forKey: .isSet)
+            )
+        }
+    }
 }
 
 extension Reader {
-    static let switchSettingPrefix = "autoswitch."
-
     // MARK: - cswap config list
 
     /// The `autoswitch.*` settings in cswap's order.
     public func settings() -> Result<[SwitchSetting], ReaderFailure> {
-        payload(Self.configArguments).flatMap { data in
+        payload(.config).flatMap { data in
             guard let payload = try? JSONDecoder().decode(ConfigPayload.self, from: data) else {
                 return .failure(.cswapError("output had no settings"))
             }
-            return .success(payload.settings.filter { $0.key.hasPrefix(Self.switchSettingPrefix) })
+            return .success(payload.settings)
         }
     }
 }
@@ -99,12 +151,13 @@ public enum SettingsBlock {
 
     public static func render(_ settings: [SwitchSetting], accounts: [Account]) -> String {
         let settingLines = settings.map { "\($0.key): \($0.value.text) (\($0.isSet ? "set" : "default"))" }
-        return ([header] + settingLines + ["accounts"] + accounts.map(line(for:)) + [footer]).joined(separator: "\n")
+        let lines = [header] + settingLines + ["accounts"] + accounts.map(line(for:)) + [footer]
+        return lines.map(singleLine).joined(separator: "\n")
     }
 
     static func line(for account: Account) -> String {
         var own: [String] = []
-        if let threshold = account.threshold { own.append("own threshold \(JSONValue.number(threshold).text)") }
+        if let threshold = account.threshold { own.append("own threshold \(threshold.text)") }
         if account.isDisabled { own.append("disabled") }
         if own.isEmpty { own.append("no settings of its own") }
         return ([account.heading] + own).joined(separator: " · ")
@@ -117,10 +170,10 @@ public enum SettingsBlock {
             }),
             "accounts": .array(accounts.map {
                 .object([
-                    "number": .number(Double($0.number)),
+                    "number": .integer($0.number),
                     "email": .string($0.email),
                     "active": .bool($0.active ?? false),
-                    "threshold": $0.threshold.map(JSONValue.number) ?? .null,
+                    "threshold": $0.threshold ?? .null,
                     "disabled": .bool($0.isDisabled),
                 ])
             }),

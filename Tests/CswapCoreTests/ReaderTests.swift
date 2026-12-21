@@ -73,6 +73,22 @@ struct ReaderTests {
     }
 
     // spec-example: cswap-reader / outcomes
+    @Test func `Exit code 3 without any output is blocked`() {
+        let (r, _) = reader(auto: .result(3, ""))
+        #expect(r.switchPreview() == .success(.blocked))
+    }
+
+    // spec-example: cswap-reader / a line break in cswap's message
+    @Test func `A line break in cswap's message stays on one line`() {
+        let (r, _) = reader(list: .result(1, #"{"schemaVersion":1,"error":{"message":"first\nsecond"}}"#))
+        guard case .failure(let failure) = r.accounts() else {
+            Issue.record("expected a failure")
+            return
+        }
+        #expect(failure.message == #"cswap error: first\u000asecond"#)
+    }
+
+    // spec-example: cswap-reader / outcomes
     @Test(arguments: [
         ("dryrun_switch.jsonl", Int32(0), SwitchPreview.switchTo(AccountRef(number: 2, email: "b@example.com"), trigger: "at-limit")),
         ("dryrun_noswitch.jsonl", Int32(2), SwitchPreview.noSwitch(reason: "below-threshold")),
@@ -88,8 +104,15 @@ struct ReaderTests {
         #expect(Reader.listArguments == ["list", "--json"])
         #expect(Reader.dryRunArguments == ["auto", "--once", "--dry-run", "--json"])
         #expect(Reader.configArguments == ["config", "list", "--json"])
+        // `Reader` can run only a member of this closed list.
+        #expect(Invocation.allCases.map(\.arguments) == [
+            ["list", "--json"],
+            ["auto", "--once", "--dry-run", "--json"],
+            ["config", "list", "--json"],
+        ])
 
-        // Scan the package sources: cswap may only be invoked through Reader's three constants.
+        // Scan the package sources: one place calls the runner, one place starts a
+        // process, and no argument list for a state-changing command exists.
         let sources = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Sources")
@@ -105,6 +128,9 @@ struct ReaderTests {
             checked += 1
         }
         #expect(checked == files.count)
+        let all = try files.map { try String(contentsOf: $0, encoding: .utf8) }.joined(separator: "\n")
+        #expect(all.components(separatedBy: "runner.run(").count - 1 == 1, "cswap is run from more than one place")
+        #expect(all.components(separatedBy: "Process()").count - 1 == 1, "a process is started from more than one place")
     }
 
     // spec-example: cswap-reader / argument lists the source guard accepts and rejects
@@ -121,6 +147,11 @@ struct ReaderTests {
         (#"["config", "list", "--json", "--debug"]"#, true),
         (#"["auto", "--once", "--dry-run", "--json"]"#, false),
         (#"["auto", "--once", "--json"]"#, true),
+        // A comment does not hide a command, and a dictionary key is not an argument list.
+        (#"["switch" /* target follows */, "2"]"#, true),
+        (#"[/* command */ "config", "unset", "autoswitch.threshold"]"#, true),
+        ("[ // command\n \"disable\", \"2\"]", true),
+        (#"["threshold": 70]"#, false),
     ])
     func `The source guard rejects state-changing argument lists`(source: String, rejected: Bool) throws {
         let forbidden = try Self.stateChangingArguments()
@@ -128,9 +159,14 @@ struct ReaderTests {
     }
 
     /// Matches an array literal that starts with a cswap subcommand which can change state, e.g.
-    /// `["switch", ...]`. `config` and `auto` are allowed only as the exact lists `Reader` holds.
+    /// `["switch", ...]`, also with comments before or after it. `config` and `auto` are allowed
+    /// only as the exact lists `Reader` holds. A dictionary literal (`["threshold": 70]`) does not match.
     private static func stateChangingArguments() throws -> Regex<AnyRegexOutput> {
-        try Regex(#"\[\s*"(?:(?:switch|run|rc|desktop|add|add-token|login|remove|rm|disable|enable|threshold|priority|map|unmap|alias|swap|move|unclaimed|export|import|import-usage|menubar|upgrade|update|purge|--switch-to|--switch)"\s*[,\]]|config"(?!\s*,\s*"list"\s*,\s*"--json"\s*\])|auto"(?!\s*,\s*"--once"\s*,\s*"--dry-run"\s*,\s*"--json"\s*\]))"#)
+        let gap = #"(?:\s|/\*(?:[^*]|\*(?!/))*\*/|//[^\n]*\n)*"#
+        let commands = "switch|run|rc|desktop|add|add-token|login|remove|rm|disable|enable|threshold|priority|map|unmap|alias|swap|move|unclaimed|export|import|import-usage|menubar|upgrade|update|purge|--switch-to|--switch"
+        let configList = #"\s*,\s*"list"\s*,\s*"--json"\s*\]"#
+        let dryRun = #"\s*,\s*"--once"\s*,\s*"--dry-run"\s*,\s*"--json"\s*\]"#
+        return try Regex(#"\["# + gap + #""(?:(?:"# + commands + #")"(?!\s*:)|config"(?!"# + configList + #")|auto"(?!"# + dryRun + "))")
     }
 
     private func failure(_ message: String) -> ReaderFailure {

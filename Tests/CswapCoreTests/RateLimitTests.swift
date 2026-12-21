@@ -34,10 +34,14 @@ struct StopFailureTests {
     // spec-example: switch-proposal / first and second switch in one session
     @Test func `Second switch in the same session does not notify`() throws {
         _ = StopFailureHook.handle(error: "rate_limit", sessionID: "s1", reader: switchReader(), store: store, now: now)
-        try FileManager.default.removeItem(at: store.pendingURL("s1"))
-        let second = StopFailureHook.handle(error: "rate_limit", sessionID: "s1", reader: switchReader(), store: store, now: now)
+        let later = now.addingTimeInterval(60)
+        let second = StopFailureHook.handle(error: "rate_limit", sessionID: "s1", reader: switchReader(), store: store, now: later)
         #expect(second.isEmpty)
-        #expect(FileManager.default.fileExists(atPath: store.pendingURL("s1").path))
+        // The second proposal replaced the first one.
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let pending = try decoder.decode(PendingProposal.self, from: Data(contentsOf: store.pendingURL("s1")))
+        #expect(pending == PendingProposal(proposed: AccountRef(number: 2, email: "b@example.com"), trigger: "at-limit", createdAt: later))
 
         // Another session still gets its own first notification.
         let other = StopFailureHook.handle(error: "rate_limit", sessionID: "s2", reader: switchReader(), store: store, now: now)

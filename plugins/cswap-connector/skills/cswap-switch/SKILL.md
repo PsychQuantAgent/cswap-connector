@@ -49,7 +49,7 @@ If the preview says `no-switch`, a rate limit was probably short-burst throttlin
 
 ## Questions about the settings
 
-When the user asks at what usage cswap switches, or why it skips an account, call `cswap_settings` and report the values as they are. Two limits:
+When the user asks at what usage cswap switches, or why it skips an account, call `cswap_settings` and report the values as they are. When the tool is not there, the installed binary is older than this skill (0.2.0 does not have it): run `cswap config list --json` and `cswap list --json` instead, which only read. Two limits:
 
 - It does not say whether auto-switch is running, so do not tell the user that cswap will switch at a given percentage. Say what the setting is, and that it takes effect only while `cswap auto` or the menu bar's auto-switch runs.
 - It does not say which line applies to an account when several settings are set. `cswap config --help` and `cswap threshold --help` describe how they combine.

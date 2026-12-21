@@ -38,12 +38,14 @@ public struct Account: Decodable, Equatable, Sendable {
     public let lastGoodUsage: Usage?
     public let lastGoodAgeSeconds: Double?
     public let usageError: String?
-    /// The account's own switch line. cswap reports it only when one is set.
-    public let threshold: Double?
+    /// The account's own switch line, as cswap printed it. cswap reports it only
+    /// when one is set. Not decoded as a number: a value of another type would
+    /// otherwise fail the account list for tools and hooks that do not use it.
+    public let threshold: JSONValue?
     /// cswap reports this key only for an account held out of rotation.
-    let disabled: Bool?
+    let disabled: JSONValue?
 
-    public var isDisabled: Bool { disabled == true }
+    public var isDisabled: Bool { disabled == .bool(true) }
 }
 
 /// Envelope shared by every cswap JSON output.
