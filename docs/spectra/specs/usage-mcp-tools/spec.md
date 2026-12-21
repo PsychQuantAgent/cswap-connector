@@ -64,7 +64,7 @@ code:
 ---
 ### Requirement: Tool failures are reported as tool errors
 
-On a reader failure, every tool SHALL return a result with `isError` true whose text is `cswap-connector: <reader message>`, and the server SHALL keep running. When a tool needs more than one cswap call and one of them fails, the result SHALL hold only that failure and no data from the other call.
+On a reader failure, every tool SHALL return a result with `isError` true whose text is `cswap-connector: <reader message>`, and the server SHALL keep running. When a tool needs more than one cswap call and one of them fails, the result SHALL hold only that failure and no data from another call, and no further call SHALL be made after a failed one.
 
 #### Scenario: Schema mismatch during a session
 
@@ -81,29 +81,19 @@ On a reader failure, every tool SHALL return a result with `isError` true whose 
 | `cswap config list --json` | `cswap list --json` | Result text |
 | --- | --- | --- |
 | succeeds | `{"schemaVersion":1,"error":{"message":"lock busy"}}`, exit 1 | `cswap-connector: cswap error: lock busy` |
-| `{"schemaVersion":1,"error":{"message":"bad settings file"}}`, exit 1 | succeeds | `cswap-connector: cswap error: bad settings file` |
+| `{"schemaVersion":1,"error":{"message":"bad settings file"}}`, exit 1 | not called | `cswap-connector: cswap error: bad settings file` |
 
 
 <!-- @trace
-source: idd-3-switch-settings-tool
+source: idd-3-fix1
 updated: 2026-12-21
 code:
-  - README.md
-  - Sources/CswapCore/AccountsBlock.swift
   - Sources/CswapCore/Models.swift
   - Sources/CswapCore/Reader.swift
   - Sources/CswapCore/Settings.swift
-  - Sources/CswapCore/Tools.swift
-  - Sources/cswap-connector/MCPServer.swift
-  - Sources/cswap-connector/main.swift
-  - Tests/CswapCoreTests/Fixtures/config_ok.json
-  - Tests/CswapCoreTests/Fixtures/list_policies.json
-  - Tests/CswapCoreTests/MCPTests.swift
   - Tests/CswapCoreTests/ReaderTests.swift
   - Tests/CswapCoreTests/SettingsTests.swift
-  - Tests/CswapCoreTests/SettingsToolTests.swift
-  - plugins/cswap-connector/CLAUDE.md
-  - plugins/cswap-connector/skills/cswap-switch/SKILL.md
+  - Tests/CswapCoreTests/SkillTests.swift
 -->
 
 ---
@@ -148,7 +138,7 @@ code:
 ---
 ### Requirement: cswap_settings reports the switch settings as cswap reports them
 
-`cswap_settings` SHALL return two text content items. The first SHALL start with the line `cswap switch settings`, followed by one line per `autoswitch.*` setting with its value (`none` for null) and `(set)` or `(default)`, then the line `accounts`, then one line per account that shows its own threshold and `disabled`, each only when it applies, or `no settings of its own` when neither does, and SHALL end with the line `cswap does not report whether auto-switch is running.` The second SHALL be a JSON object with `settings` (`key`, `value`, `isSet`) and `accounts` (`number`, `email`, `active`, `threshold`, `disabled`), with `threshold` null for an account without one. The tool MUST NOT state which switch line applies to an account, and MUST NOT return the path of cswap's settings file.
+`cswap_settings` SHALL return two text content items. The first SHALL start with the line `cswap switch settings`, followed by one line per `autoswitch.*` setting with its value (`none` for null) and `(set)` or `(default)`, then the line `accounts`, then one line per account that shows its own threshold and `disabled`, each only when it applies, or `no settings of its own` when neither does, and SHALL end with the line `cswap does not report whether auto-switch is running.` The second SHALL be a JSON object with `settings` (`key`, `value`, `isSet`) and `accounts` (`number`, `email`, `active`, `threshold`, `disabled`), with `threshold` null for an account without one. The tool MUST NOT state which switch line applies to an account, and a successful result MUST NOT hold the path of cswap's settings file. Every setting and every account SHALL take exactly one line of the first item: control characters and line separators SHALL be written there as `\uXXXX`, while the second item keeps the original value.
 
 #### Scenario: Settings and account policies are listed
 
@@ -161,24 +151,20 @@ code:
 - **WHEN** Claude calls `cswap_settings`
 - **THEN** the first item contains the lines `autoswitch.threshold: 80 (set)`, `autoswitch.weeklyThreshold: none (default)`, `- 1 a@example.com · own threshold 70`, `- 2 b@example.com · disabled` and `* 3 c@example.com (active) · no settings of its own`, and neither item contains the settings file's path
 
+##### Example: a line break in a setting
+
+- **GIVEN** `autoswitch.model` is set to the text `Fable`, a line break and `Sonnet`
+- **WHEN** the two items are rendered
+- **THEN** the first item has the single line `autoswitch.model: Fable\u000aSonnet (set)`, and the second item holds the original text
+
 <!-- @trace
-source: idd-3-switch-settings-tool
+source: idd-3-fix1
 updated: 2026-12-21
 code:
-  - README.md
-  - Sources/CswapCore/AccountsBlock.swift
   - Sources/CswapCore/Models.swift
   - Sources/CswapCore/Reader.swift
   - Sources/CswapCore/Settings.swift
-  - Sources/CswapCore/Tools.swift
-  - Sources/cswap-connector/MCPServer.swift
-  - Sources/cswap-connector/main.swift
-  - Tests/CswapCoreTests/Fixtures/config_ok.json
-  - Tests/CswapCoreTests/Fixtures/list_policies.json
-  - Tests/CswapCoreTests/MCPTests.swift
   - Tests/CswapCoreTests/ReaderTests.swift
   - Tests/CswapCoreTests/SettingsTests.swift
-  - Tests/CswapCoreTests/SettingsToolTests.swift
-  - plugins/cswap-connector/CLAUDE.md
-  - plugins/cswap-connector/skills/cswap-switch/SKILL.md
+  - Tests/CswapCoreTests/SkillTests.swift
 -->

@@ -8,7 +8,7 @@ The cswap reader is the only part of cswap-connector that runs cswap. It invokes
 
 ### Requirement: Reader invokes only read-only cswap commands
 
-The reader SHALL invoke only `cswap list --json`, `cswap auto --once --dry-run --json` and `cswap config list --json`. The plugin MUST NOT invoke any other cswap command, including `cswap switch`, `cswap run`, `cswap add`, `cswap remove`, `cswap import`, `cswap threshold`, `cswap disable`, `cswap enable`, `cswap priority`, `cswap config set`, `cswap config unset`, or `cswap auto` without `--dry-run`.
+The reader SHALL invoke only `cswap list --json`, `cswap auto --once --dry-run --json` and `cswap config list --json`. The plugin MUST NOT invoke any other cswap command, including `cswap switch`, `cswap run`, `cswap add`, `cswap remove`, `cswap import`, `cswap threshold`, `cswap disable`, `cswap enable`, `cswap priority`, `cswap config set`, `cswap config unset`, or `cswap auto` without `--dry-run`. The reader SHALL take the call to run from a closed list of these three, so that no other argument list can be passed to cswap, and cswap SHALL be started from one place in the source.
 
 #### Scenario: Source contains no state-changing invocation
 
@@ -26,28 +26,20 @@ The reader SHALL invoke only `cswap list --json`, `cswap auto --once --dry-run -
 | `["switch", "2"]` | rejected |
 | `["threshold", "2", "80"]` | rejected |
 | `["disable", "2"]` | rejected |
+| `["auto", "--once", "--json"]` | rejected |
+| `["switch" /* target follows */, "2"]` | rejected |
 
 
 <!-- @trace
-source: idd-3-switch-settings-tool
+source: idd-3-fix1
 updated: 2026-12-21
 code:
-  - README.md
-  - Sources/CswapCore/AccountsBlock.swift
   - Sources/CswapCore/Models.swift
   - Sources/CswapCore/Reader.swift
   - Sources/CswapCore/Settings.swift
-  - Sources/CswapCore/Tools.swift
-  - Sources/cswap-connector/MCPServer.swift
-  - Sources/cswap-connector/main.swift
-  - Tests/CswapCoreTests/Fixtures/config_ok.json
-  - Tests/CswapCoreTests/Fixtures/list_policies.json
-  - Tests/CswapCoreTests/MCPTests.swift
   - Tests/CswapCoreTests/ReaderTests.swift
   - Tests/CswapCoreTests/SettingsTests.swift
-  - Tests/CswapCoreTests/SettingsToolTests.swift
-  - plugins/cswap-connector/CLAUDE.md
-  - plugins/cswap-connector/skills/cswap-switch/SKILL.md
+  - Tests/CswapCoreTests/SkillTests.swift
 -->
 
 ---
@@ -82,7 +74,7 @@ code:
 ---
 ### Requirement: Reader fails open with one message per failure
 
-The reader SHALL map each failure to exactly one message and SHALL NOT raise or exit non-zero on behalf of a hook. The messages are fixed per condition.
+The reader SHALL map each failure to exactly one message and SHALL NOT raise or exit non-zero on behalf of a hook. The messages are fixed per condition. A message SHALL be one line: control characters and line separators in text that comes from cswap SHALL be written as `\uXXXX`.
 
 #### Scenario: Each failure condition maps to its message
 
@@ -99,36 +91,23 @@ The reader SHALL map each failure to exactly one message and SHALL NOT raise or 
 | cswap does not finish within 5 seconds | `cswap did not answer within 5 s` |
 | platform is not macOS | `unsupported platform` |
 
+##### Example: a line break in cswap's message
+
+- **GIVEN** cswap prints an error payload whose message is `first`, a line break and `second`, and exits 1
+- **WHEN** the reader maps the failure
+- **THEN** the message is `cswap error: first\u000asecond`
+
 
 <!-- @trace
-source: add-cswap-usage-connector
+source: idd-3-fix1
 updated: 2026-12-21
 code:
-  - Makefile
-  - Package.resolved
-  - Package.swift
-  - Sources/CswapCore/AccountsBlock.swift
-  - Sources/CswapCore/CommandRunner.swift
-  - Sources/CswapCore/Hooks.swift
   - Sources/CswapCore/Models.swift
   - Sources/CswapCore/Reader.swift
-  - Sources/CswapCore/Tools.swift
-  - Sources/cswap-connector/MCPServer.swift
-  - Sources/cswap-connector/main.swift
-  - Tests/CswapCoreTests/Fixtures/dryrun_blocked.jsonl
-  - Tests/CswapCoreTests/Fixtures/dryrun_noswitch.jsonl
-  - Tests/CswapCoreTests/Fixtures/dryrun_switch.jsonl
-  - Tests/CswapCoreTests/Fixtures/list_ok.json
-  - Tests/CswapCoreTests/MCPTests.swift
-  - Tests/CswapCoreTests/RateLimitTests.swift
+  - Sources/CswapCore/Settings.swift
   - Tests/CswapCoreTests/ReaderTests.swift
-  - Tests/CswapCoreTests/SessionContextTests.swift
-  - Tests/CswapCoreTests/Support.swift
-  - plugins/cswap-connector/.mcp.json
-  - plugins/cswap-connector/bin/cswap-connector-wrapper.sh
-  - plugins/cswap-connector/hooks/.gitkeep
-  - plugins/cswap-connector/hooks/hooks.json
-  - plugins/cswap-connector/skills/cswap-switch/SKILL.md
+  - Tests/CswapCoreTests/SettingsTests.swift
+  - Tests/CswapCoreTests/SkillTests.swift
 -->
 
 ---
@@ -211,7 +190,7 @@ code:
 ---
 ### Requirement: Reader decodes the switch settings
 
-For `cswap config list --json`, the reader SHALL return the entries whose key starts with `autoswitch.`, in cswap's order, each with its key, its value unchanged, and whether it is set. The value SHALL be accepted as any JSON type, including null. The reader MUST NOT return the payload's `path`, its `unrecognized` list, or any other key. When the payload has no readable `settings` array, the reader SHALL return the failure `cswap error: output had no settings`. The schema, timeout and failure rules of the other invocations SHALL apply.
+For `cswap config list --json`, the reader SHALL return the entries whose key starts with `autoswitch.`, in cswap's order, each with its key, its value unchanged, and whether it is set. The value SHALL be accepted as any JSON type, including null. An integer that fits in 64 bits SHALL be returned exactly, any other number as a double, and a number outside the range of a double as the text `(unreadable)`. An entry with another key SHALL be skipped before its value is read. The reader MUST NOT return the payload's `path`, its `unrecognized` list, or any other key. When the payload has no readable `settings` array, the reader SHALL return the failure `cswap error: output had no settings`. The schema, timeout and failure rules of the other invocations SHALL apply.
 
 #### Scenario: Only the switch settings are returned
 
@@ -233,33 +212,38 @@ For `cswap config list --json`, the reader SHALL return the entries whose key st
 | `{"schemaVersion":1,"error":{"message":"bad settings file"}}` | 1 | `cswap error: bad settings file` |
 | no JSON | 2 | `cswap error: exit code 2` |
 
+##### Example: numbers and unreadable values
+
+| Value in the payload | Shown as |
+| --- | --- |
+| `9007199254740993` | `9007199254740993` |
+| `99.9` | `99.9` |
+| `1e300` | `1e+300` |
+| `1e400` | `(unreadable)` |
+
+##### Example: rows outside autoswitch
+
+- **GIVEN** the entries `{"key":"ui.example","value":1e400}`, `{"key":7}`, `5` and `{"key":"autoswitch.threshold","value":80,"isSet":true}`
+- **WHEN** the reader decodes the payload
+- **THEN** it returns only `autoswitch.threshold` with the value 80
+
 
 <!-- @trace
-source: idd-3-switch-settings-tool
+source: idd-3-fix1
 updated: 2026-12-21
 code:
-  - README.md
-  - Sources/CswapCore/AccountsBlock.swift
   - Sources/CswapCore/Models.swift
   - Sources/CswapCore/Reader.swift
   - Sources/CswapCore/Settings.swift
-  - Sources/CswapCore/Tools.swift
-  - Sources/cswap-connector/MCPServer.swift
-  - Sources/cswap-connector/main.swift
-  - Tests/CswapCoreTests/Fixtures/config_ok.json
-  - Tests/CswapCoreTests/Fixtures/list_policies.json
-  - Tests/CswapCoreTests/MCPTests.swift
   - Tests/CswapCoreTests/ReaderTests.swift
   - Tests/CswapCoreTests/SettingsTests.swift
-  - Tests/CswapCoreTests/SettingsToolTests.swift
-  - plugins/cswap-connector/CLAUDE.md
-  - plugins/cswap-connector/skills/cswap-switch/SKILL.md
+  - Tests/CswapCoreTests/SkillTests.swift
 -->
 
 ---
 ### Requirement: Reader decodes each account's own switch settings
 
-For each account of `cswap list --json`, the reader SHALL return the account's own `threshold` when cswap reports one and no threshold otherwise, and SHALL treat an account as disabled only when cswap reports `disabled` as true.
+For each account of `cswap list --json`, the reader SHALL return the account's own `threshold`, as cswap printed it, when cswap reports one and no threshold otherwise, and SHALL treat an account as disabled only when cswap reports `disabled` as true. A `threshold` or `disabled` value of an unexpected type MUST NOT fail the account list.
 
 #### Scenario: Accounts with and without settings of their own
 
@@ -274,24 +258,20 @@ For each account of `cswap list --json`, the reader SHALL return the account's o
 | #2 with `"disabled": true` | none | yes |
 | #3 with neither key | none | no |
 
+##### Example: unexpected types on an account
+
+- **GIVEN** account 1 with `"threshold": "70"` (a string) and account 2 with `"disabled": "yes"`
+- **WHEN** the reader decodes the list
+- **THEN** both accounts are returned, account 1 has the threshold `70` as text, account 2 is not disabled, and the accounts block still has one line for each
+
 <!-- @trace
-source: idd-3-switch-settings-tool
+source: idd-3-fix1
 updated: 2026-12-21
 code:
-  - README.md
-  - Sources/CswapCore/AccountsBlock.swift
   - Sources/CswapCore/Models.swift
   - Sources/CswapCore/Reader.swift
   - Sources/CswapCore/Settings.swift
-  - Sources/CswapCore/Tools.swift
-  - Sources/cswap-connector/MCPServer.swift
-  - Sources/cswap-connector/main.swift
-  - Tests/CswapCoreTests/Fixtures/config_ok.json
-  - Tests/CswapCoreTests/Fixtures/list_policies.json
-  - Tests/CswapCoreTests/MCPTests.swift
   - Tests/CswapCoreTests/ReaderTests.swift
   - Tests/CswapCoreTests/SettingsTests.swift
-  - Tests/CswapCoreTests/SettingsToolTests.swift
-  - plugins/cswap-connector/CLAUDE.md
-  - plugins/cswap-connector/skills/cswap-switch/SKILL.md
+  - Tests/CswapCoreTests/SkillTests.swift
 -->
