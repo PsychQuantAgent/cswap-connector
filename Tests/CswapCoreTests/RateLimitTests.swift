@@ -15,6 +15,7 @@ struct StopFailureTests {
         return try #require(object["terminalSequence"] as? String)
     }
 
+    // spec-example: switch-proposal / first and second switch in one session
     @Test func `Switch writes the pending file and notifies`() throws {
         let output = StopFailureHook.handle(error: "rate_limit", sessionID: "s1", reader: switchReader(), store: store, now: now)
         let sequence = try terminalSequence(output)
@@ -30,12 +31,17 @@ struct StopFailureTests {
         #expect(pending.trigger == "at-limit")
     }
 
+    // spec-example: switch-proposal / first and second switch in one session
     @Test func `Second switch in the same session does not notify`() throws {
         _ = StopFailureHook.handle(error: "rate_limit", sessionID: "s1", reader: switchReader(), store: store, now: now)
-        try FileManager.default.removeItem(at: store.pendingURL("s1"))
-        let second = StopFailureHook.handle(error: "rate_limit", sessionID: "s1", reader: switchReader(), store: store, now: now)
+        let later = now.addingTimeInterval(60)
+        let second = StopFailureHook.handle(error: "rate_limit", sessionID: "s1", reader: switchReader(), store: store, now: later)
         #expect(second.isEmpty)
-        #expect(FileManager.default.fileExists(atPath: store.pendingURL("s1").path))
+        // The second proposal replaced the first one.
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let pending = try decoder.decode(PendingProposal.self, from: Data(contentsOf: store.pendingURL("s1")))
+        #expect(pending == PendingProposal(proposed: AccountRef(number: 2, email: "b@example.com"), trigger: "at-limit", createdAt: later))
 
         // Another session still gets its own first notification.
         let other = StopFailureHook.handle(error: "rate_limit", sessionID: "s2", reader: switchReader(), store: store, now: now)
@@ -76,6 +82,7 @@ struct PendingHintTests {
         _ = StopFailureHook.handle(error: "rate_limit", sessionID: "s1", reader: r, store: store, now: now.addingTimeInterval(-ageMinutes * 60))
     }
 
+    // spec-example: switch-proposal / a fresh and an expired proposal
     @Test func `Proposal is delivered once`() {
         record(ageMinutes: 2)
         let output = PendingHintHook.handle(sessionID: "s1", store: store, now: now)
@@ -87,6 +94,7 @@ struct PendingHintTests {
         #expect(PendingHintHook.handle(sessionID: "s1", store: store, now: now).isEmpty)
     }
 
+    // spec-example: switch-proposal / a fresh and an expired proposal
     @Test func `Expired proposal is discarded`() {
         record(ageMinutes: 45)
         #expect(PendingHintHook.handle(sessionID: "s1", store: store, now: now).isEmpty)

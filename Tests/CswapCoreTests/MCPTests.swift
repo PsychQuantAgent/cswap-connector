@@ -77,8 +77,11 @@ final class MCPTests {
         try send(initialize)
         waitFor([0])
         try send(initialized)
-        for request in requests { try send(request) }
-        waitFor(Set(requests.compactMap { $0["id"] as? Int }))
+        // One at a time, so a later request shows that the server survived the earlier answer.
+        for request in requests {
+            try send(request)
+            waitFor(Set([request["id"] as? Int].compactMap { $0 }))
+        }
         output.fileHandleForReading.readabilityHandler = nil
         try input.fileHandleForWriting.close()
         process.terminate()
@@ -94,18 +97,25 @@ final class MCPTests {
     func texts(_ response: [String: Any]?) throws -> (texts: [String], isError: Bool) {
         let result = try #require(response?["result"] as? [String: Any])
         let content = try #require(result["content"] as? [[String: Any]])
+        #expect(content.allSatisfy { $0["type"] as? String == "text" })
         return (content.compactMap { $0["text"] as? String }, (result["isError"] as? Bool) ?? false)
     }
 
-    @Test func `Tool list has exactly the two read-only tools`() throws {
+    // spec-example: usage-mcp-tools / exact tool list
+    @Test func `Tool list has exactly the three read-only tools`() throws {
         try installFakeCswap()
         let responses = try exchange([["jsonrpc": "2.0", "id": 1, "method": "tools/list"]])
         let result = try #require(responses[1]?["result"] as? [String: Any])
         let tools = try #require(result["tools"] as? [[String: Any]])
-        #expect(Set(tools.compactMap { $0["name"] as? String }) == ["cswap_usage", "cswap_switch_preview"])
-        #expect(tools.count == 2)
+        #expect(Set(tools.compactMap { $0["name"] as? String }) == ["cswap_usage", "cswap_switch_preview", "cswap_settings"])
+        #expect(tools.count == 3)
+        for tool in tools {
+            let schema = try #require(tool["inputSchema"] as? [String: Any])
+            #expect((schema["required"] as? [String] ?? []).isEmpty)
+        }
     }
 
+    // spec-example: usage-mcp-tools / three accounts through cswap_usage
     @Test func `Usage tool returns the block and a JSON array`() throws {
         try installFakeCswap()
         let (out, isError) = try texts(exchange([call(1, "cswap_usage")])[1])
@@ -125,6 +135,7 @@ final class MCPTests {
         #expect(responses[2]?["result"] != nil)
     }
 
+    // spec-example: usage-mcp-tools / a proposed switch to account 2
     @Test func `Switch preview proposes without switching`() throws {
         try installFakeCswap()
         let (out, isError) = try texts(exchange([call(1, "cswap_switch_preview")])[1])

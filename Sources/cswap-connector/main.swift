@@ -8,7 +8,7 @@ Subcommands:
   session-context   SessionStart hook: print the cswap accounts block as additional context
   stop-failure      StopFailure hook: record cswap's proposed account after a rate limit
   pending-hint      UserPromptSubmit hook: hand a recorded proposal to Claude once
-  mcp               Run the read-only stdio MCP server (cswap_usage, cswap_switch_preview)
+  mcp               Run the read-only stdio MCP server (cswap_usage, cswap_switch_preview, cswap_settings)
 """
 
 /// Hooks must never block a session: every subcommand exits 0.

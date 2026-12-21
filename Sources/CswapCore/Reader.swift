@@ -13,7 +13,7 @@ public enum ReaderFailure: Error, Equatable, Sendable {
         case .cswapNotFound:
             return "cswap not found; install claude-swap to see account usage"
         case .cswapError(let detail):
-            return "cswap error: \(detail)"
+            return "cswap error: \(singleLine(detail))"
         case .timedOut:
             return "cswap did not answer within 5 s"
         case .unsupportedSchema(let version):
@@ -24,12 +24,27 @@ public enum ReaderFailure: Error, Equatable, Sendable {
     }
 }
 
+/// The closed list of cswap calls this plugin can make. `Reader` runs a member of
+/// this list and nothing else, so no other argument list reaches cswap.
+enum Invocation: CaseIterable {
+    case list, dryRun, config
+
+    var arguments: [String] {
+        switch self {
+        case .list: return Reader.listArguments
+        case .dryRun: return Reader.dryRunArguments
+        case .config: return Reader.configArguments
+        }
+    }
+}
+
 /// The only component that runs cswap. It invokes read-only commands only.
 public struct Reader: Sendable {
-    /// The two invocations this plugin is allowed to make. No other cswap
+    /// The three invocations this plugin is allowed to make. No other cswap
     /// arguments exist anywhere in the plugin (see `ReaderTests`).
     public static let listArguments = ["list", "--json"]
     public static let dryRunArguments = ["auto", "--once", "--dry-run", "--json"]
+    public static let configArguments = ["config", "list", "--json"]
     public static let timeout: TimeInterval = 5
 
     let runner: CommandRunner
@@ -53,7 +68,18 @@ public struct Reader: Sendable {
     // MARK: - cswap list
 
     public func accounts() -> Result<[Account], ReaderFailure> {
-        switch invoke(Self.listArguments) {
+        payload(.list).flatMap { data in
+            guard let payload = try? JSONDecoder().decode(ListPayload.self, from: data) else {
+                return .failure(.cswapError("output had no accounts"))
+            }
+            return .success(payload.accounts)
+        }
+    }
+
+    /// Runs a command that prints one JSON object and returns its bytes once the
+    /// schema version, the error payload and the exit code have been checked.
+    func payload(_ invocation: Invocation) -> Result<Data, ReaderFailure> {
+        switch invoke(invocation) {
         case .failure(let failure):
             return .failure(failure)
         case .success(let result):
@@ -68,17 +94,14 @@ public struct Reader: Sendable {
                 return .failure(.cswapError(error.message ?? "exit code \(result.exitCode)"))
             }
             if result.exitCode != 0 { return .failure(.cswapError("exit code \(result.exitCode)")) }
-            guard let payload = try? JSONDecoder().decode(ListPayload.self, from: data) else {
-                return .failure(.cswapError("output had no accounts"))
-            }
-            return .success(payload.accounts)
+            return .success(data)
         }
     }
 
     // MARK: - cswap auto --once --dry-run
 
     public func switchPreview() -> Result<SwitchPreview, ReaderFailure> {
-        switch invoke(Self.dryRunArguments) {
+        switch invoke(.dryRun) {
         case .failure(let failure):
             return .failure(failure)
         case .success(let result):
@@ -108,10 +131,10 @@ public struct Reader: Sendable {
 
     // MARK: - Shared
 
-    private func invoke(_ arguments: [String]) -> Result<CommandResult, ReaderFailure> {
+    private func invoke(_ invocation: Invocation) -> Result<CommandResult, ReaderFailure> {
         guard platformSupported else { return .failure(.unsupportedPlatform) }
         do {
-            return .success(try runner.run(executable, arguments, timeout: Self.timeout))
+            return .success(try runner.run(executable, invocation.arguments, timeout: Self.timeout))
         } catch CommandFailure.notFound {
             return .failure(.cswapNotFound)
         } catch CommandFailure.timedOut {
