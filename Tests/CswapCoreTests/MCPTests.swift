@@ -97,13 +97,18 @@ final class MCPTests {
         return (content.compactMap { $0["text"] as? String }, (result["isError"] as? Bool) ?? false)
     }
 
-    @Test func `Tool list has exactly the two read-only tools`() throws {
+    // spec-example: usage-mcp-tools / exact tool list
+    @Test func `Tool list has exactly the three read-only tools`() throws {
         try installFakeCswap()
         let responses = try exchange([["jsonrpc": "2.0", "id": 1, "method": "tools/list"]])
         let result = try #require(responses[1]?["result"] as? [String: Any])
         let tools = try #require(result["tools"] as? [[String: Any]])
-        #expect(Set(tools.compactMap { $0["name"] as? String }) == ["cswap_usage", "cswap_switch_preview"])
-        #expect(tools.count == 2)
+        #expect(Set(tools.compactMap { $0["name"] as? String }) == ["cswap_usage", "cswap_switch_preview", "cswap_settings"])
+        #expect(tools.count == 3)
+        for tool in tools {
+            let schema = try #require(tool["inputSchema"] as? [String: Any])
+            #expect((schema["required"] as? [String] ?? []).isEmpty)
+        }
     }
 
     @Test func `Usage tool returns the block and a JSON array`() throws {

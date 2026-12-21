@@ -80,16 +80,16 @@ struct ReaderTests {
     @Test func `Only read-only invocations exist`() throws {
         #expect(Reader.listArguments == ["list", "--json"])
         #expect(Reader.dryRunArguments == ["auto", "--once", "--dry-run", "--json"])
+        #expect(Reader.configArguments == ["config", "list", "--json"])
 
-        // Scan the package sources: cswap may only be invoked through Reader's two constants.
+        // Scan the package sources: cswap may only be invoked through Reader's three constants.
         let sources = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Sources")
         let files = FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil)!
             .compactMap { $0 as? URL }.filter { $0.pathExtension == "swift" }
         #expect(!files.isEmpty)
-        // An argument list for any state-changing cswap subcommand, e.g. ["switch", ...].
-        let forbidden = try Regex(#"\[\s*"(switch|run|add|remove|import|config|--switch-to)""#)
+        let forbidden = try Self.stateChangingArguments()
         var checked = 0
         for file in files {
             let text = try String(contentsOf: file, encoding: .utf8)
@@ -98,6 +98,32 @@ struct ReaderTests {
             checked += 1
         }
         #expect(checked == files.count)
+    }
+
+    // spec-example: cswap-reader / argument lists the source guard accepts and rejects
+    @Test(arguments: [
+        (#"["config", "list", "--json"]"#, false),
+        (#"["config", "set", "autoswitch.threshold", "80"]"#, true),
+        (#"["config", "unset", "autoswitch.threshold"]"#, true),
+        (#"["config"]"#, true),
+        (#"["switch", "2"]"#, true),
+        (#"["threshold", "2", "80"]"#, true),
+        (#"["disable", "2"]"#, true),
+        // Not in the spec's table: near misses of the allowed config and dry-run calls.
+        (#"["config", "list"]"#, true),
+        (#"["config", "list", "--json", "--debug"]"#, true),
+        (#"["auto", "--once", "--dry-run", "--json"]"#, false),
+        (#"["auto", "--once", "--json"]"#, true),
+    ])
+    func `The source guard rejects state-changing argument lists`(source: String, rejected: Bool) throws {
+        let forbidden = try Self.stateChangingArguments()
+        #expect((source.firstMatch(of: forbidden) != nil) == rejected)
+    }
+
+    /// Matches an array literal that starts with a cswap subcommand which can change state, e.g.
+    /// `["switch", ...]`. `config` and `auto` are allowed only as the exact lists `Reader` holds.
+    private static func stateChangingArguments() throws -> Regex<AnyRegexOutput> {
+        try Regex(#"\[\s*"(?:(?:switch|run|rc|desktop|add|add-token|login|remove|rm|disable|enable|threshold|priority|map|unmap|alias|swap|move|unclaimed|export|import|import-usage|menubar|upgrade|update|purge|--switch-to|--switch)"\s*[,\]]|config"(?!\s*,\s*"list"\s*,\s*"--json"\s*\])|auto"(?!\s*,\s*"--once"\s*,\s*"--dry-run"\s*,\s*"--json"\s*\]))"#)
     }
 
     private func failure(_ message: String) -> ReaderFailure {

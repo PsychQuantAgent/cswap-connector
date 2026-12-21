@@ -15,8 +15,7 @@ public struct AccountsBlock: Sendable {
     }
 
     public func line(for account: Account) -> String {
-        let marker = account.active == true ? "*" : "-"
-        var parts = ["\(marker) \(account.number) \(account.email)\(account.active == true ? " (active)" : "")"]
+        var parts = [account.heading]
         if let label = account.plan?.label { parts.append(label) }
 
         if account.usageStatus == nil || account.usageStatus == "ok", let usage = account.usage {
@@ -65,5 +64,12 @@ public struct AccountsBlock: Sendable {
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime]
         return formatter.date(from: trimmed)
+    }
+}
+
+extension Account {
+    /// How every account line starts, e.g. `* 3 c@example.com (active)`.
+    var heading: String {
+        active == true ? "* \(number) \(email) (active)" : "- \(number) \(email)"
     }
 }

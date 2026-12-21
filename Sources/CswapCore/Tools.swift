@@ -11,16 +11,20 @@ public struct ToolOutput: Equatable, Sendable {
     }
 }
 
-/// The two read-only tools. There is intentionally no tool that switches accounts.
+/// The three read-only tools. There is intentionally no tool that switches
+/// accounts or changes a setting.
 public enum UsageTools {
     public static let usageName = "cswap_usage"
     public static let previewName = "cswap_switch_preview"
-    public static let names = [usageName, previewName]
+    public static let settingsName = "cswap_settings"
+    public static let names = [usageName, previewName, settingsName]
 
     public static let usageDescription =
         "List every cswap account with its active marker, plan, and 5-hour / 7-day / per-model usage and reset times. Read-only."
     public static let previewDescription =
         "Preview which account cswap's own auto-switch strategy would move to right now, without switching. Read-only; the user decides."
+    public static let settingsDescription =
+        "Show cswap's auto-switch settings (switch thresholds, strategy, models), each account's own threshold, and which accounts are disabled. Values are as cswap reports them; it does not say which line applies to an account or whether auto-switch is running. Read-only."
 
     public static func usage(reader: Reader, block: AccountsBlock = AccountsBlock()) -> ToolOutput {
         switch reader.accounts() {
@@ -41,6 +45,22 @@ public enum UsageTools {
             return ToolOutput(texts: ["no-switch: cswap would stay on the current account (\(reason))."], isError: false)
         case .success(.blocked):
             return ToolOutput(texts: ["blocked: cswap wants to move but no account has quota left."], isError: false)
+        }
+    }
+
+    /// Makes two cswap calls. If either fails, the result is that failure alone.
+    public static func settings(reader: Reader) -> ToolOutput {
+        let result = reader.settings().flatMap { settings in
+            reader.accounts().map { accounts in (settings, accounts) }
+        }
+        switch result {
+        case .failure(let failure):
+            return ToolOutput(texts: [failOpenLine(failure)], isError: true)
+        case .success(let (settings, accounts)):
+            return ToolOutput(
+                texts: [SettingsBlock.render(settings, accounts: accounts), SettingsBlock.json(settings, accounts: accounts)],
+                isError: false
+            )
         }
     }
 

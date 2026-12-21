@@ -26,10 +26,11 @@ public enum ReaderFailure: Error, Equatable, Sendable {
 
 /// The only component that runs cswap. It invokes read-only commands only.
 public struct Reader: Sendable {
-    /// The two invocations this plugin is allowed to make. No other cswap
+    /// The three invocations this plugin is allowed to make. No other cswap
     /// arguments exist anywhere in the plugin (see `ReaderTests`).
     public static let listArguments = ["list", "--json"]
     public static let dryRunArguments = ["auto", "--once", "--dry-run", "--json"]
+    public static let configArguments = ["config", "list", "--json"]
     public static let timeout: TimeInterval = 5
 
     let runner: CommandRunner
@@ -53,7 +54,18 @@ public struct Reader: Sendable {
     // MARK: - cswap list
 
     public func accounts() -> Result<[Account], ReaderFailure> {
-        switch invoke(Self.listArguments) {
+        payload(Self.listArguments).flatMap { data in
+            guard let payload = try? JSONDecoder().decode(ListPayload.self, from: data) else {
+                return .failure(.cswapError("output had no accounts"))
+            }
+            return .success(payload.accounts)
+        }
+    }
+
+    /// Runs a command that prints one JSON object and returns its bytes once the
+    /// schema version, the error payload and the exit code have been checked.
+    func payload(_ arguments: [String]) -> Result<Data, ReaderFailure> {
+        switch invoke(arguments) {
         case .failure(let failure):
             return .failure(failure)
         case .success(let result):
@@ -68,10 +80,7 @@ public struct Reader: Sendable {
                 return .failure(.cswapError(error.message ?? "exit code \(result.exitCode)"))
             }
             if result.exitCode != 0 { return .failure(.cswapError("exit code \(result.exitCode)")) }
-            guard let payload = try? JSONDecoder().decode(ListPayload.self, from: data) else {
-                return .failure(.cswapError("output had no accounts"))
-            }
-            return .success(payload.accounts)
+            return .success(data)
         }
     }
 

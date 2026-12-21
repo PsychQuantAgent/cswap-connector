@@ -29,7 +29,7 @@ Listed in design.md.
 
 - Affected specs: `cswap-reader`, `usage-mcp-tools`
 - Affected code:
-  - Modified: Sources/CswapCore/Reader.swift, Sources/CswapCore/Models.swift, Sources/CswapCore/Tools.swift, Sources/cswap-connector/MCPServer.swift, Sources/cswap-connector/main.swift, Tests/CswapCoreTests/ReaderTests.swift, Tests/CswapCoreTests/MCPTests.swift, Tests/CswapCoreTests/Support.swift, README.md, plugins/cswap-connector/CLAUDE.md, plugins/cswap-connector/skills/cswap-switch/SKILL.md
-  - New: Sources/CswapCore/SettingsBlock.swift, Tests/CswapCoreTests/SettingsTests.swift, Tests/CswapCoreTests/Fixtures/config_ok.json, Tests/CswapCoreTests/Fixtures/list_policies.json
+  - Modified: Sources/CswapCore/Reader.swift, Sources/CswapCore/Models.swift, Sources/CswapCore/Tools.swift, Sources/cswap-connector/MCPServer.swift, Sources/CswapCore/AccountsBlock.swift, Sources/cswap-connector/main.swift, Tests/CswapCoreTests/ReaderTests.swift, Tests/CswapCoreTests/MCPTests.swift, README.md, plugins/cswap-connector/CLAUDE.md, plugins/cswap-connector/skills/cswap-switch/SKILL.md
+  - New: Sources/CswapCore/Settings.swift, Tests/CswapCoreTests/SettingsTests.swift, Tests/CswapCoreTests/SettingsToolTests.swift, Tests/CswapCoreTests/Fixtures/config_ok.json, Tests/CswapCoreTests/Fixtures/list_policies.json
   - Removed: (none)
 - Users: one more deferred tool name in context. The two existing tools and all hooks keep their output.

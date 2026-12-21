@@ -1,0 +1,70 @@
+import Foundation
+import Testing
+@testable import CswapCore
+
+/// The reader's third invocation, `cswap config list --json`, and the
+/// per-account settings in `cswap list --json`.
+struct SettingsTests {
+    // spec-example: cswap-reader / mixed value types
+    @Test func `Only autoswitch settings are returned, with their values unchanged`() throws {
+        let (r, stub) = settingsReader(.result(0, Fixture.text("config_ok.json")))
+        let settings = try r.settings().get()
+        #expect(settings == [
+            SwitchSetting(key: "autoswitch.threshold", value: .number(80), isSet: true),
+            SwitchSetting(key: "autoswitch.weeklyThreshold", value: .null, isSet: false),
+            SwitchSetting(key: "autoswitch.strategy", value: .string("best"), isSet: false),
+            SwitchSetting(key: "autoswitch.includeApiKeyAccounts", value: .bool(false), isSet: false),
+        ])
+        #expect(stub.calls == [["config", "list", "--json"]])
+    }
+
+    // spec-example: cswap-reader / settings failures
+    @Test(arguments: [
+        (#"{"schemaVersion":1}"#, Int32(0), "cswap error: output had no settings"),
+        (#"{"schemaVersion":2,"settings":[]}"#, Int32(0), "unsupported cswap JSON schemaVersion 2; update cswap-connector"),
+        (#"{"schemaVersion":1,"error":{"message":"bad settings file"}}"#, Int32(1), "cswap error: bad settings file"),
+        ("", Int32(2), "cswap error: exit code 2"),
+    ])
+    func `Each settings failure maps to its message`(output: String, code: Int32, message: String) {
+        let (r, _) = settingsReader(.result(code, output))
+        guard case .failure(let failure) = r.settings() else {
+            Issue.record("expected a failure")
+            return
+        }
+        #expect(failure.message == message)
+    }
+
+    @Test func `A setting of a type cswap does not use today is passed on`() throws {
+        let output = #"{"schemaVersion":1,"settings":[{"key":"autoswitch.model","value":["Fable",{"n":99.9}],"isSet":true}]}"#
+        let (r, _) = settingsReader(.result(0, output))
+        let setting = try #require(r.settings().get().first)
+        #expect(setting.value == .array([.string("Fable"), .object(["n": .number(99.9)])]))
+        #expect(SettingsBlock.render([setting], accounts: []).contains(#"autoswitch.model: ["Fable",{"n":99.9}] (set)"#))
+    }
+
+    @Test func `A number too large for an integer is rendered, not trapped on`() {
+        #expect(JSONValue.number(1e300).text == "1e+300")
+        #expect(JSONValue.number(90).text == "90")
+        #expect(JSONValue.number(99.9).text == "99.9")
+    }
+
+    // spec-example: cswap-reader / three accounts
+    @Test func `Accounts carry only the settings cswap reports for them`() throws {
+        let (r, _) = reader(list: .result(0, Fixture.text("list_policies.json")))
+        let accounts = try r.accounts().get()
+        #expect(accounts.map(\.threshold) == [70, nil, nil])
+        #expect(accounts.map(\.isDisabled) == [false, true, false])
+    }
+
+    @Test func `An account with a threshold that is also disabled shows both`() throws {
+        let list = #"{"schemaVersion":1,"accounts":[{"number":4,"email":"d@example.com","threshold":99.9,"disabled":true}]}"#
+        let (r, _) = reader(list: .result(0, list))
+        let text = SettingsBlock.render([], accounts: try r.accounts().get())
+        #expect(text.contains("- 4 d@example.com · own threshold 99.9 · disabled"))
+    }
+
+    private func settingsReader(_ response: StubRunner.Response) -> (Reader, StubRunner) {
+        let stub = StubRunner(["config": response])
+        return (Reader(runner: stub, platformSupported: true), stub)
+    }
+}
