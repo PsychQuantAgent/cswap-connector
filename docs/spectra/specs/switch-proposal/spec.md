@@ -8,42 +8,24 @@ cswap-connector helps the user decide whether to move to another cswap account, 
 
 ### Requirement: Claude proposes switches and never runs them unasked
 
-The `cswap-switch` skill SHALL instruct Claude to propose a switch by showing `cswap switch <email>` (all sessions) or `cswap run <email>` (this terminal only), to run the command only after the user agrees in the conversation, and to state that on macOS a running session picks the switch up after Claude Code's Keychain cache expires, about 30 seconds.
+The `cswap-switch` skill SHALL instruct Claude to propose a switch by showing `cswap switch <email>` (all sessions) or `cswap run <email>` (this terminal only), to run the command only after the user agrees in the conversation, to apply the same rule to every command that changes a cswap setting, and to state that on macOS a running session picks the switch up after Claude Code's Keychain cache expires, about 30 seconds.
 
 #### Scenario: Skill content states the rule
 
 - **WHEN** the installed `skills/cswap-switch/SKILL.md` is read
-- **THEN** it contains both commands, the requirement to wait for the user's agreement, and the Keychain-cache note
+- **THEN** it contains both commands, the requirement to wait for the user's agreement, the same requirement for commands that change a setting, and the Keychain-cache note
+
+No executable check: the skill text is an instruction to Claude; whether it states the rule is settled by reading it.
 
 
 <!-- @trace
-source: add-cswap-usage-connector
+source: idd-3-examples-for-existing-tests
 updated: 2026-12-21
 code:
-  - Makefile
-  - Package.resolved
-  - Package.swift
-  - Sources/CswapCore/AccountsBlock.swift
-  - Sources/CswapCore/CommandRunner.swift
-  - Sources/CswapCore/Hooks.swift
-  - Sources/CswapCore/Models.swift
-  - Sources/CswapCore/Reader.swift
-  - Sources/CswapCore/Tools.swift
-  - Sources/cswap-connector/MCPServer.swift
-  - Sources/cswap-connector/main.swift
-  - Tests/CswapCoreTests/Fixtures/dryrun_blocked.jsonl
-  - Tests/CswapCoreTests/Fixtures/dryrun_noswitch.jsonl
-  - Tests/CswapCoreTests/Fixtures/dryrun_switch.jsonl
-  - Tests/CswapCoreTests/Fixtures/list_ok.json
   - Tests/CswapCoreTests/MCPTests.swift
   - Tests/CswapCoreTests/RateLimitTests.swift
   - Tests/CswapCoreTests/ReaderTests.swift
   - Tests/CswapCoreTests/SessionContextTests.swift
-  - Tests/CswapCoreTests/Support.swift
-  - plugins/cswap-connector/.mcp.json
-  - plugins/cswap-connector/bin/cswap-connector-wrapper.sh
-  - plugins/cswap-connector/hooks/.gitkeep
-  - plugins/cswap-connector/hooks/hooks.json
   - plugins/cswap-connector/skills/cswap-switch/SKILL.md
 -->
 
@@ -67,35 +49,21 @@ The plugin SHALL register a StopFailure command hook with matcher `rate_limit`. 
 - **WHEN** a second `rate_limit` failure in the same session again yields a `switch` outcome
 - **THEN** the pending file is rewritten with the new proposal and the hook returns no `terminalSequence`
 
+##### Example: first and second switch in one session
+
+- **GIVEN** a dry-run outcome `switch` to account 2 `b@example.com`, trigger `at-limit`
+- **WHEN** two `rate_limit` failures happen in session `s1`
+- **THEN** each writes `pending/s1.json` naming account 2, the first returns an OSC 9 `terminalSequence` that contains `b@example.com`, and the second returns nothing
+
 
 <!-- @trace
-source: add-cswap-usage-connector
+source: idd-3-examples-for-existing-tests
 updated: 2026-12-21
 code:
-  - Makefile
-  - Package.resolved
-  - Package.swift
-  - Sources/CswapCore/AccountsBlock.swift
-  - Sources/CswapCore/CommandRunner.swift
-  - Sources/CswapCore/Hooks.swift
-  - Sources/CswapCore/Models.swift
-  - Sources/CswapCore/Reader.swift
-  - Sources/CswapCore/Tools.swift
-  - Sources/cswap-connector/MCPServer.swift
-  - Sources/cswap-connector/main.swift
-  - Tests/CswapCoreTests/Fixtures/dryrun_blocked.jsonl
-  - Tests/CswapCoreTests/Fixtures/dryrun_noswitch.jsonl
-  - Tests/CswapCoreTests/Fixtures/dryrun_switch.jsonl
-  - Tests/CswapCoreTests/Fixtures/list_ok.json
   - Tests/CswapCoreTests/MCPTests.swift
   - Tests/CswapCoreTests/RateLimitTests.swift
   - Tests/CswapCoreTests/ReaderTests.swift
   - Tests/CswapCoreTests/SessionContextTests.swift
-  - Tests/CswapCoreTests/Support.swift
-  - plugins/cswap-connector/.mcp.json
-  - plugins/cswap-connector/bin/cswap-connector-wrapper.sh
-  - plugins/cswap-connector/hooks/.gitkeep
-  - plugins/cswap-connector/hooks/hooks.json
   - plugins/cswap-connector/skills/cswap-switch/SKILL.md
 -->
 
@@ -114,33 +82,20 @@ The plugin SHALL register a UserPromptSubmit command hook that reads `pending/<s
 - **WHEN** the user sends a prompt and the pending file is 45 minutes old
 - **THEN** nothing is added to context and the file is deleted
 
+##### Example: a fresh and an expired proposal
+
+| Age of the pending file | Output | File afterwards |
+| --- | --- | --- |
+| 2 minutes | the proposal for account 2 with both commands | deleted |
+| 45 minutes | nothing | deleted |
+
 <!-- @trace
-source: add-cswap-usage-connector
+source: idd-3-examples-for-existing-tests
 updated: 2026-12-21
 code:
-  - Makefile
-  - Package.resolved
-  - Package.swift
-  - Sources/CswapCore/AccountsBlock.swift
-  - Sources/CswapCore/CommandRunner.swift
-  - Sources/CswapCore/Hooks.swift
-  - Sources/CswapCore/Models.swift
-  - Sources/CswapCore/Reader.swift
-  - Sources/CswapCore/Tools.swift
-  - Sources/cswap-connector/MCPServer.swift
-  - Sources/cswap-connector/main.swift
-  - Tests/CswapCoreTests/Fixtures/dryrun_blocked.jsonl
-  - Tests/CswapCoreTests/Fixtures/dryrun_noswitch.jsonl
-  - Tests/CswapCoreTests/Fixtures/dryrun_switch.jsonl
-  - Tests/CswapCoreTests/Fixtures/list_ok.json
   - Tests/CswapCoreTests/MCPTests.swift
   - Tests/CswapCoreTests/RateLimitTests.swift
   - Tests/CswapCoreTests/ReaderTests.swift
   - Tests/CswapCoreTests/SessionContextTests.swift
-  - Tests/CswapCoreTests/Support.swift
-  - plugins/cswap-connector/.mcp.json
-  - plugins/cswap-connector/bin/cswap-connector-wrapper.sh
-  - plugins/cswap-connector/hooks/.gitkeep
-  - plugins/cswap-connector/hooks/hooks.json
   - plugins/cswap-connector/skills/cswap-switch/SKILL.md
 -->

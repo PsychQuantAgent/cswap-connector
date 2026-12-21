@@ -60,35 +60,22 @@ The reader SHALL decode cswap's stdout as one JSON object and SHALL accept it on
 - **WHEN** cswap prints a JSON object with `schemaVersion` 2
 - **THEN** the reader returns the failure `unsupported cswap JSON schemaVersion 2; update cswap-connector` and decodes no accounts
 
+##### Example: rejected schema versions
+
+| cswap output | Failure |
+| --- | --- |
+| `{"schemaVersion":2,"accounts":[]}` | `unsupported cswap JSON schemaVersion 2; update cswap-connector` |
+| `{"accounts":[]}` | `unsupported cswap JSON schemaVersion missing; update cswap-connector` |
+
 
 <!-- @trace
-source: add-cswap-usage-connector
+source: idd-3-examples-for-existing-tests
 updated: 2026-12-21
 code:
-  - Makefile
-  - Package.resolved
-  - Package.swift
-  - Sources/CswapCore/AccountsBlock.swift
-  - Sources/CswapCore/CommandRunner.swift
-  - Sources/CswapCore/Hooks.swift
-  - Sources/CswapCore/Models.swift
-  - Sources/CswapCore/Reader.swift
-  - Sources/CswapCore/Tools.swift
-  - Sources/cswap-connector/MCPServer.swift
-  - Sources/cswap-connector/main.swift
-  - Tests/CswapCoreTests/Fixtures/dryrun_blocked.jsonl
-  - Tests/CswapCoreTests/Fixtures/dryrun_noswitch.jsonl
-  - Tests/CswapCoreTests/Fixtures/dryrun_switch.jsonl
-  - Tests/CswapCoreTests/Fixtures/list_ok.json
   - Tests/CswapCoreTests/MCPTests.swift
   - Tests/CswapCoreTests/RateLimitTests.swift
   - Tests/CswapCoreTests/ReaderTests.swift
   - Tests/CswapCoreTests/SessionContextTests.swift
-  - Tests/CswapCoreTests/Support.swift
-  - plugins/cswap-connector/.mcp.json
-  - plugins/cswap-connector/bin/cswap-connector-wrapper.sh
-  - plugins/cswap-connector/hooks/.gitkeep
-  - plugins/cswap-connector/hooks/hooks.json
   - plugins/cswap-connector/skills/cswap-switch/SKILL.md
 -->
 
@@ -154,35 +141,21 @@ The reader SHALL terminate a cswap process that has not exited within 5 seconds 
 - **WHEN** a cswap call has not exited after 5 seconds
 - **THEN** the reader terminates the process and returns `cswap did not answer within 5 s`
 
+##### Example: a child that sleeps for 30 seconds
+
+- **GIVEN** a fake cswap that sleeps for 30 seconds, and a limit shortened to 1 second for the test
+- **WHEN** it is run
+- **THEN** the call ends with a timeout in under 4 seconds and the child process no longer exists
+
 
 <!-- @trace
-source: add-cswap-usage-connector
+source: idd-3-examples-for-existing-tests
 updated: 2026-12-21
 code:
-  - Makefile
-  - Package.resolved
-  - Package.swift
-  - Sources/CswapCore/AccountsBlock.swift
-  - Sources/CswapCore/CommandRunner.swift
-  - Sources/CswapCore/Hooks.swift
-  - Sources/CswapCore/Models.swift
-  - Sources/CswapCore/Reader.swift
-  - Sources/CswapCore/Tools.swift
-  - Sources/cswap-connector/MCPServer.swift
-  - Sources/cswap-connector/main.swift
-  - Tests/CswapCoreTests/Fixtures/dryrun_blocked.jsonl
-  - Tests/CswapCoreTests/Fixtures/dryrun_noswitch.jsonl
-  - Tests/CswapCoreTests/Fixtures/dryrun_switch.jsonl
-  - Tests/CswapCoreTests/Fixtures/list_ok.json
   - Tests/CswapCoreTests/MCPTests.swift
   - Tests/CswapCoreTests/RateLimitTests.swift
   - Tests/CswapCoreTests/ReaderTests.swift
   - Tests/CswapCoreTests/SessionContextTests.swift
-  - Tests/CswapCoreTests/Support.swift
-  - plugins/cswap-connector/.mcp.json
-  - plugins/cswap-connector/bin/cswap-connector-wrapper.sh
-  - plugins/cswap-connector/hooks/.gitkeep
-  - plugins/cswap-connector/hooks/hooks.json
   - plugins/cswap-connector/skills/cswap-switch/SKILL.md
 -->
 

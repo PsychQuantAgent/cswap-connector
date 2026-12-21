@@ -15,35 +15,21 @@ cswap-connector runs a stdio MCP server so Claude can check account quota and cs
 - **WHEN** Claude calls `cswap_usage` and `cswap list --json` succeeds
 - **THEN** the first content item starts with `cswap accounts` and the second parses as a JSON array whose length equals the number of accounts
 
+##### Example: three accounts through cswap_usage
+
+- **GIVEN** `cswap list --json` returns three accounts
+- **WHEN** Claude calls `cswap_usage`
+- **THEN** the result has two text items: the first starts with `cswap accounts`, the second is a JSON array of 3 objects
+
 
 <!-- @trace
-source: add-cswap-usage-connector
+source: idd-3-examples-for-existing-tests
 updated: 2026-12-21
 code:
-  - Makefile
-  - Package.resolved
-  - Package.swift
-  - Sources/CswapCore/AccountsBlock.swift
-  - Sources/CswapCore/CommandRunner.swift
-  - Sources/CswapCore/Hooks.swift
-  - Sources/CswapCore/Models.swift
-  - Sources/CswapCore/Reader.swift
-  - Sources/CswapCore/Tools.swift
-  - Sources/cswap-connector/MCPServer.swift
-  - Sources/cswap-connector/main.swift
-  - Tests/CswapCoreTests/Fixtures/dryrun_blocked.jsonl
-  - Tests/CswapCoreTests/Fixtures/dryrun_noswitch.jsonl
-  - Tests/CswapCoreTests/Fixtures/dryrun_switch.jsonl
-  - Tests/CswapCoreTests/Fixtures/list_ok.json
   - Tests/CswapCoreTests/MCPTests.swift
   - Tests/CswapCoreTests/RateLimitTests.swift
   - Tests/CswapCoreTests/ReaderTests.swift
   - Tests/CswapCoreTests/SessionContextTests.swift
-  - Tests/CswapCoreTests/Support.swift
-  - plugins/cswap-connector/.mcp.json
-  - plugins/cswap-connector/bin/cswap-connector-wrapper.sh
-  - plugins/cswap-connector/hooks/.gitkeep
-  - plugins/cswap-connector/hooks/hooks.json
   - plugins/cswap-connector/skills/cswap-switch/SKILL.md
 -->
 
@@ -57,35 +43,21 @@ code:
 - **WHEN** the dry-run outcome is `switch` to account 2 `b@example.com`
 - **THEN** the tool result names account 2, contains `cswap switch b@example.com` and `cswap run b@example.com`, and the active account in `cswap list --json` is unchanged afterwards
 
+##### Example: a proposed switch to account 2
+
+- **GIVEN** the dry-run outcome is `switch` to account 2 `b@example.com`
+- **WHEN** Claude calls `cswap_switch_preview`
+- **THEN** the text starts with `switch`, contains `cswap switch b@example.com` and `cswap run b@example.com`, and ends with `Switching happens only after the user agrees.`
+
 
 <!-- @trace
-source: add-cswap-usage-connector
+source: idd-3-examples-for-existing-tests
 updated: 2026-12-21
 code:
-  - Makefile
-  - Package.resolved
-  - Package.swift
-  - Sources/CswapCore/AccountsBlock.swift
-  - Sources/CswapCore/CommandRunner.swift
-  - Sources/CswapCore/Hooks.swift
-  - Sources/CswapCore/Models.swift
-  - Sources/CswapCore/Reader.swift
-  - Sources/CswapCore/Tools.swift
-  - Sources/cswap-connector/MCPServer.swift
-  - Sources/cswap-connector/main.swift
-  - Tests/CswapCoreTests/Fixtures/dryrun_blocked.jsonl
-  - Tests/CswapCoreTests/Fixtures/dryrun_noswitch.jsonl
-  - Tests/CswapCoreTests/Fixtures/dryrun_switch.jsonl
-  - Tests/CswapCoreTests/Fixtures/list_ok.json
   - Tests/CswapCoreTests/MCPTests.swift
   - Tests/CswapCoreTests/RateLimitTests.swift
   - Tests/CswapCoreTests/ReaderTests.swift
   - Tests/CswapCoreTests/SessionContextTests.swift
-  - Tests/CswapCoreTests/Support.swift
-  - plugins/cswap-connector/.mcp.json
-  - plugins/cswap-connector/bin/cswap-connector-wrapper.sh
-  - plugins/cswap-connector/hooks/.gitkeep
-  - plugins/cswap-connector/hooks/hooks.json
   - plugins/cswap-connector/skills/cswap-switch/SKILL.md
 -->
 
