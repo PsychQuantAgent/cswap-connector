@@ -1,6 +1,6 @@
 import CswapCore
 import Foundation
-import MCP
+import CheMCPKit
 
 /// Read-only stdio MCP server. Exposes exactly the tools in `UsageTools.names`.
 enum MCPServer {
@@ -19,12 +19,13 @@ enum MCPServer {
         switch name {
         case UsageTools.usageName: output = UsageTools.usage(reader: Reader())
         case UsageTools.previewName: output = UsageTools.preview(reader: Reader())
-        default: return CallTool.Result(content: [.text(text: "unknown tool: \(name)", annotations: nil, _meta: nil)], isError: true)
+        default: return CallTool.Result(content: [.text("unknown tool: \(name)")], isError: true)
         }
-        return CallTool.Result(content: output.texts.map { .text(text: $0, annotations: nil, _meta: nil) }, isError: output.isError)
+        return CallTool.Result(content: output.texts.map { .text($0) }, isError: output.isError)
     }
 
-    static func run() async throws {
+    /// Serves standard input and output until the input ends, and then ends the process.
+    static func run() async -> Never {
         let server = Server(
             name: "cswap-connector",
             version: version,
@@ -32,9 +33,8 @@ enum MCPServer {
             capabilities: .init(tools: .init())
         )
         let tools = Self.tools
-        await server.withMethodHandler(ListTools.self) { _ in ListTools.Result(tools: tools) }
-        await server.withMethodHandler(CallTool.self) { params in Self.call(params.name) }
-        try await server.start(transport: StdioTransport())
-        await server.waitUntilCompleted()
+        await server.setHandler(for: ListTools.self) { _, _ in ListTools.Result(tools: tools) }
+        await server.setHandler(for: CallTool.self) { params, _ in Self.call(params.name) }
+        await StdioServer.run(server)
     }
 }

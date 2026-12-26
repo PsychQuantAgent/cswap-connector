@@ -40,7 +40,7 @@ case "pending-hint":
     let input = HookInput.read(from: readStdin())
     emit(PendingHintHook.handle(sessionID: input.sessionID, store: PendingStore(root: pluginDataRoot())))
 case "mcp":
-    try await MCPServer.run()
+    await MCPServer.run()
 case "--help", "-h", "help", nil:
     print(usage)
 default:

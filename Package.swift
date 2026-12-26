@@ -3,12 +3,12 @@ import PackageDescription
 
 let package = Package(
     name: "cswap-connector",
-    platforms: [.macOS(.v13)],
+    platforms: [.macOS(.v15)],
     products: [
         .executable(name: "cswap-connector", targets: ["cswap-connector"]),
     ],
     dependencies: [
-        .package(url: "https://github.com/modelcontextprotocol/swift-sdk.git", from: "0.12.0"),
+        .package(url: "https://github.com/PsychQuant/che-mcp-kit-swift.git", .upToNextMinor(from: "0.3.0"))
     ],
     targets: [
         .target(name: "CswapCore"),
@@ -16,7 +16,7 @@ let package = Package(
             name: "cswap-connector",
             dependencies: [
                 "CswapCore",
-                .product(name: "MCP", package: "swift-sdk"),
+                .product(name: "CheMCPKit", package: "che-mcp-kit-swift"),
             ]
         ),
         .testTarget(
