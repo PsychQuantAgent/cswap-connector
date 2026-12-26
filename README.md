@@ -12,7 +12,7 @@ This repo is both the plugin and a single-plugin marketplace. Design: [PsychQuan
 
 ## Requirements
 
-- macOS.
+- macOS 15. On macOS 13 and 14 the plugin installs 0.2.0, the last version for them.
 - [claude-swap](https://github.com/realiti4/claude-swap) 1.x (`uv tool install claude-swap`) with at least one account added. Its JSON contract `schemaVersion: 1` is the only one supported.
 
 ## Install
