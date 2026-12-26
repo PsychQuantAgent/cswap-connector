@@ -34,6 +34,9 @@ fi
 
 VERSION=$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$ROOT/.claude-plugin/plugin.json" | head -n 1)
 [ -n "$VERSION" ] || fail "cannot read plugin version"
+# 0.3.0 and later need macOS 15; 0.2.0 is the last version for macOS 13 and 14.
+OS=$(sw_vers -productVersion 2>/dev/null | cut -d. -f1)
+case "$OS" in ''|*[!0-9]*) ;; *) [ "$OS" -ge 15 ] || VERSION="0.2.0" ;; esac
 
 BIN_DIR="$DATA/bin"
 BIN="$BIN_DIR/cswap-connector"
