@@ -60,6 +60,117 @@ No hook and no MCP tool SHALL start `switch-at` or run `cswap switch`. The `cswa
 - **WHEN** they are searched for the component that switches
 - **THEN** only the files for `switch-at` and for the switch of a queue use it
 
+### Requirement: It switches once when the account reaches the threshold
+
+`switch-at` SHALL compare the higher of the `--from` account's 5-hour and 7-day percentages with `--at`. It SHALL NOT count per-model windows, nor a 5-hour window that resets within 1 hour. When the percentage is at or above `--at` and the `--to` account is below it, `switch-at` SHALL run `cswap switch` for `--to`, read the account list again, and exit 0 if `--to` is active. After that it SHALL NOT switch again. It SHALL NOT switch to any other account.
+
+#### Scenario: Threshold reached
+
+- **WHEN** `--at` is 99, the `--from` account goes from 98 to 99, and the `--to` account is at 5
+- **THEN** `cswap switch` runs once for `--to`, and `switch-at` exits 0 when `--to` is active
+
+##### Example: From 98 to 99 percent
+
+- **GIVEN** `--at 99`, and a at 98% at the first read and at 99% at the second
+- **WHEN** `switch-at` runs
+- **THEN** it switches once to b and exits 0
+
+#### Scenario: Account without a 5-hour window
+
+- **WHEN** the `--from` account reports only a 7-day window at 99 and a per-model window at 100
+- **THEN** its usage is 99
+
+### Requirement: The wrapper reports failures for switch-at
+
+When the wrapper script cannot run the binary, it SHALL print one line to stderr and exit 7 for `queue`, `switch-at` and `plan-rules`, and SHALL still exit 0 for every other subcommand. When the binary is missing, these three SHALL start or join the background install and wait for it.
+
+#### Scenario: Binary cannot be installed
+
+- **WHEN** the wrapper runs `queue` or `switch-at` and the binary is missing and cannot be downloaded
+- **THEN** it exits 7 with one line on stderr
+
+##### Example: No download
+
+- **GIVEN** no binary, and a release that cannot be downloaded
+- **WHEN** the wrapper runs `queue --status`, `switch-at --status` and `plan-rules --status`
+- **THEN** each exits 7 with one line on stderr
+
+### Requirement: The end is reported at the next session start
+
+When a registered switch, or a queue that goes round once, has ended, also with `--cancel`, it SHALL leave one report that says when and why it ended. A single switch that was made SHALL be in it with the account and the reason. The report SHALL start with `cswap switch report:` and not with `cswap-connector:`. A new registration SHALL keep a report that has not been shown.
+
+#### Scenario: Cancelled after it ended by itself
+
+- **WHEN** a run has ended by itself and `--cancel` runs before its LaunchAgent is gone
+- **THEN** the report of the run is kept and no second one is written
+
+##### Example: One report for one run
+
+- **GIVEN** a report of a run
+- **WHEN** the same run writes a second one, and a new run is registered and ends
+- **THEN** the next session start has the first report of each run
+
+### Requirement: The status shows the estimate
+
+While a switch is registered, `--status` SHALL show the estimate for the account in use, from the recorded percentages, when there is one. It SHALL NOT call cswap for it.
+
+#### Scenario: Nothing is registered
+
+- **WHEN** `--status` runs and nothing is registered
+- **THEN** no estimate is shown
+
+##### Example: Not asked for
+
+- **GIVEN** nothing is registered
+- **WHEN** `--status` runs
+- **THEN** the estimate is not worked out
+
+##### Example: Shown below the switch
+
+- **GIVEN** a registered switch from a to b, and an estimate for a
+- **WHEN** `--status` runs
+- **THEN** the last line is the estimate, and cswap is not read
+
+### Requirement: At 100 the limit itself is the threshold
+
+For a single switch, `--at` SHALL accept a percentage from 40 to 99.9, or 100, and nothing else. With `--at 100`, `--from` SHALL count as having reached the threshold only when it shows at least 99% and Claude Code logged the error of a request that this limit stopped. Errors SHALL count from the registration on, also after a restart, or without `--background` from the start of the command. While only the error is missing, a run in a terminal SHALL say what `--from` shows and that no request stopped by its limit was found. The dry run SHALL NOT read the logs. The end time, the retries, the single success and the end after a manual switch SHALL be as for every other `--at`.
+
+#### Scenario: Shown but not reached
+
+- **WHEN** `--at` is 100, `--from` shows 100, and no request was stopped by its limit before `--until`
+- **THEN** `switch-at` never runs `cswap switch` and exits 5
+
+#### Scenario: Reached
+
+- **WHEN** `--at` is 100, `--from` shows 99 or 100, and its limit stops a request
+- **THEN** `cswap switch` runs once for `--to` at the next reading
+
+##### Example: The error, not the percentage
+
+- **GIVEN** `--at 100`, and a at 100% for several reads
+- **WHEN** Claude Code logs that the limit of a stopped a request
+- **THEN** the next read switches once to b, and none before it did
+
+#### Scenario: Between 99.9 and 100
+
+- **WHEN** `--at` is 99.95
+- **THEN** `switch-at` exits 2
+
+### Requirement: A registration keeps its version
+
+A LaunchAgent SHALL start the program of the version that registered it until a session of a newer version starts. That session start SHALL put its own version into the LaunchAgent. A session of an older version SHALL leave it alone. When the LaunchAgent of a registered switch or of a queue that goes on is missing, the next session start SHALL bring it back. What 0.7.0 or older registered SHALL go on with its own program ("A registration of an older version still ends").
+
+#### Scenario: Updated in between
+
+- **WHEN** the plugin was updated after the registration and a session starts
+- **THEN** the next look runs with the newer version
+
+##### Example: Newer takes over, older does not
+
+- **GIVEN** a LaunchAgent with the program of 0.8.0
+- **WHEN** a session of 0.7.9 starts, and then one of 0.10.0
+- **THEN** the LaunchAgent has 0.8.0 after the first, and 0.10.0 after the second
+
 ## ADDED Requirements
 
 ### Requirement: One switch keeps its options and exit codes

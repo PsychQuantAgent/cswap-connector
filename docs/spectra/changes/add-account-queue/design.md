@@ -57,7 +57,7 @@ The hook reads `cswap list --json` itself, but only when 10 minutes have passed 
 
 If the read fails, or cswap says that a usage is not current, that account is unknown. An unknown usage is never a reason and never offered, so nothing is asked and the next look comes 10 minutes later. When the limit is reached before that, `stop-failure` proposes the next account as it does today.
 
-What a look read is stored with its time in `queue.json`. Every other read of cswap by the plugin (a session start, `cswap_usage`) brings the stored queue up to date in the same way, when the lock is free. So the queue can be shown when cswap does not answer. `queue show` reads cswap when the stored usage is older than 1 minute.
+What a look read is stored with its time in `queue.json`. Every other read of cswap by the plugin (a session start, `cswap_usage`) brings the stored queue up to date in the same way, when the lock is free. So the queue can be shown when cswap does not answer. `queue show` and `cswap_queue` answer from the file, with "Usage as of 14:32". Only when that is more than 5 minutes ago do they read cswap once, for at most 5 s. If that fails, they show the stored usage and say why it is not newer.
 
 ### The fast way out needs a clock, and two files give one
 
@@ -93,9 +93,24 @@ An attempt that was stored but not confirmed is settled by the next look: if the
 
 It switches when the account in use reaches `leaveAt`, by default 99, to the first account that can be taken and is below `leaveAt`. `leaveAt` can be 40 to 99.9, or 100, which means that the limit was really reached: the account shows at least 99%, and Claude Code logged the error of a request that this limit stopped. The logs are read only when that decides, and only from the last look on. The questions at 80 and 95 still come before that. So "without an answer" means: at the point where the sessions would stop. Expiring quota is only a question, never a switch. If no account can be taken, it stays. A failed switch is tried again after 1, 2, 5 and then every 10 minutes, as today.
 
-This is the user's agreement to later switches. In the MCP tool it is a parameter of its own, `goOnWithoutAnswer`, whose description says that it is only for a user who said this clearly in the conversation. The answer says in plain words what it means.
+This is the user's agreement to later switches. In the MCP tool it is a parameter of its own, `goOnWithoutAnswer`, whose description says that it is only for a user who said this clearly in the conversation. The user also confirms it in a dialog (next section). The answer says in plain words what it means.
 
 A newer version of the plugin puts its own program into the LaunchAgent at the next session start. Otherwise a queue that goes on for months would keep the program of the version that set it.
+
+### Claude cannot let the queue go on by itself: the user confirms it in a dialog
+
+A call of `cswap_queue_change` that lets the queue go on, or lowers `leaveAt` of a queue that goes on, opens a dialog of Claude Code ([MCP elicitation](https://code.claude.com/docs/en/mcp#respond-to-mcp-elicitation-requests)). It shows the order, the account in use and the percentage. Whether a call needs it follows from the queue before and after, not from the action, so that no other action can be a way around it.
+
+Two kinds of client are served, because Claude Code 2.1.323 and later ask a stdio server for protocol revision 2026-07-28, in which a server sends no requests:
+
+| Client | How the user is asked |
+| --- | --- |
+| Revision 2026-07-28 | The call is answered with an input request. The client asks the user and repeats the call with the answer. |
+| Older | The server sends `elicitation/create` during the call. |
+
+In both, the text that the user saw comes back with the answer. The server works out the change again under the lock and stores it only when its text is still the same. A usage or a time that changed meanwhile does not matter, because the text has none. The lock is not held while the dialog is open. The answer to the dialog is valid for 1 hour.
+
+Declined, closed, not possible or failed: nothing is changed. If the client has no dialog, the answer names `queue rules --go-on`, so that the user can still do it. The command itself has no dialog. The skill says that Claude must not use it after a no.
 
 ### `switch-at` becomes a queue that goes round once
 
@@ -131,7 +146,7 @@ An account that is no longer in cswap is passed over and keeps its place; `queue
 
 `queue show | set <account>… [--once] | add <account> [--at <place>] | remove <account> | move <account> <place> | rules [--ask-at N] [--leave-at N] [--go-on | --wait] | switch <account> | pause | resume | stop`, and `--dry-run` for `set`, `add`, `remove`, `move` and `rules`. Places count from 1. Every change prints the queue before and after.
 
-`cswap_queue` returns the text of `show` and then JSON. `cswap_queue_change` has one parameter `action` with the same names, except `show` and `switch`. Both go through `QueueChange`, so a check exists once. The first three tools have the annotation `readOnlyHint`. The server reads neither cswap nor the queue before the first call of a tool.
+`cswap_queue` returns the text of `show` and then JSON. `cswap_queue_change` has one parameter `action` with the same names, except `show` and `switch`. Both go through `QueueChange`, so a check exists once. The first three tools have the annotation `readOnlyHint`. The change tool is not marked as idempotent: `move` or `add` twice is not the same as once. MCP servers sometimes fail to connect on a busy Mac; then the command does the same. The server reads neither cswap nor the queue before the first call of a tool.
 
 ## Risks / Trade-offs
 

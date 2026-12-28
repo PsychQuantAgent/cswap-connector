@@ -2,7 +2,7 @@
 
 ## Purpose
 
-cswap-connector runs a stdio MCP server so Claude can check account quota and cswap's proposed switch target in the middle of a session. The server is read-only: it has no tool that switches accounts.
+cswap-connector runs a stdio MCP server so Claude can check account quota and cswap's proposed switch target, and show and change the queue of accounts, in the middle of a session. No tool switches an account.
 
 ## Requirements
 

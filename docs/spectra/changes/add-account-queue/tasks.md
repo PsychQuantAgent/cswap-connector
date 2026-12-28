@@ -24,3 +24,11 @@ Every Example of a requirement has a test, in the file named below, with the mar
 - [x] 4.1 [after: 1.3, 3.1] The `queue` command and the two MCP tools, following "Commands and MCP tools"; they cover "The user changes the queue at any time", "Showing the queue is always possible", "The MCP server exposes four tools", "cswap_queue shows the queue" and "cswap_queue_change does what the command does". Verify: `QueueChangeTests` and `QueueToolsTests` pass.
 - [x] 4.2 [after: 4.1] The skill, README, CLAUDE.md and CHANGELOG; they cover "The skill agrees on a queue with the user" and "Only the user's own agreement counts". Verify: content review against the specs, and a search for real accounts, paths and usage figures.
 - [x] 4.3 [after: 2.3, 3.2, 4.1] A check with real Claude Code against a fake API server, a fake login and a fake cswap, and one of launchd under a label of its own. Verify: question, answer, switch and notice behave as in the spec in an interactive and a background session, and everything of the trial is removed.
+
+## 5. After the first round
+
+- [ ] 5.1 [after: 4.1] The dialog, following "Claude cannot let the queue go on by itself: the user confirms it in a dialog"; it covers "The user confirms going on without an answer in a dialog". Verify: `QueueConsentTests` drives the built server with a client of revision 2026-07-28 and an older one that accept, decline, close, fail and have no dialog, and changes the queue in between.
+- [ ] 5.2 [after: 4.1] The stored usage with its time; it covers "Showing the queue is always possible". Verify: `QueueChangeTests` and `QueueToolsTests` pass with a cswap that does not answer.
+- [ ] 5.3 [after: 3.4] Older requirements that spoke of plans, the watcher or one way to switch. Each has an Example with a marked test or the line `No executable check:`. Verify: a search for markers without Example and Examples without marker finds none.
+- [ ] 5.4 [after: 5.1, 5.2] Skill, README, CLAUDE.md and CHANGELOG. Verify: content review against the specs.
+- [ ] 5.5 [after: 5.1] The dialog in real Claude Code against a fake API server. Verify: accept and decline do what the spec says, and everything of the trial is removed.

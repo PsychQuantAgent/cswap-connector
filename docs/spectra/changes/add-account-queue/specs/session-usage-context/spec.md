@@ -6,6 +6,23 @@
 
 **Migration**: "SessionStart tells the state of the queue".
 
+## MODIFIED Requirements
+
+### Requirement: SessionStart hands over reports of ended runs
+
+After the accounts block, or after the line that replaces it when cswap cannot be read, the SessionStart hook SHALL add each report of a `switch-at` or of a queue that goes round once, when it has ended, and ask Claude to tell the user. Each report SHALL be shown at one session start only.
+
+#### Scenario: Two sessions start
+
+- **WHEN** a queue that goes round once has ended and two sessions start
+- **THEN** one of them gets the report
+
+##### Example: Only the first one
+
+- **GIVEN** a report that the queue ended
+- **WHEN** two sessions start one after the other
+- **THEN** the first has the report after its accounts, and the second has only the accounts
+
 ## ADDED Requirements
 
 ### Requirement: SessionStart tells the state of the queue

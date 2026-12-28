@@ -25,7 +25,7 @@ The MCP server SHALL expose `cswap_usage`, `cswap_switch_preview`, `cswap_queue`
 
 ### Requirement: cswap_queue shows the queue
 
-`cswap_queue` SHALL return the text of `queue show` first and the same facts as JSON after it. A cswap that cannot be read SHALL NOT be an error of the tool.
+`cswap_queue` SHALL return the text of `queue show` first and the same facts as JSON after it. The JSON SHALL have the time at which the usage was read. A cswap that cannot be read SHALL NOT be an error of the tool.
 
 #### Scenario: The queue is looked at
 
@@ -40,7 +40,7 @@ The MCP server SHALL expose `cswap_usage`, `cswap_switch_preview`, `cswap_queue`
 
 ### Requirement: cswap_queue_change does what the command does
 
-`cswap_queue_change` SHALL take one of the actions `set`, `add`, `remove`, `move`, `rules`, `pause`, `resume` and `stop`, and `dryRun` for the first five. It SHALL use the code and the lock of the command, and SHALL return the queue before and after. Input that does not fit SHALL be an error of the tool with one sentence that says what is wrong. Going on without an answer SHALL have a parameter of its own, and its description SHALL say that it is only for a user who said this clearly in the conversation. The answer SHALL say in plain words that later switches are then made without asking.
+`cswap_queue_change` SHALL take one of the actions `set`, `add`, `remove`, `move`, `rules`, `pause`, `resume` and `stop`, and `dryRun` for the first five. It SHALL use the code and the lock of the command, and SHALL return the queue before and after. The same call twice can change the queue twice, so the tool SHALL NOT be marked as idempotent. Input that does not fit SHALL be an error of the tool with one sentence that says what is wrong. Going on without an answer SHALL have a parameter of its own, and its description SHALL say that it is only for a user who said this clearly in the conversation. The answer SHALL say in plain words that later switches are then made without asking.
 
 #### Scenario: An account is moved
 
@@ -74,3 +74,64 @@ The MCP server SHALL expose `cswap_usage`, `cswap_switch_preview`, `cswap_queue`
 - **GIVEN** a queue that waits
 - **WHEN** `rules` is called with `goOnWithoutAnswer: true` and `dryRun: true`
 - **THEN** the answer says that later switches are made without asking, and nothing is stored
+
+### Requirement: The user confirms going on without an answer in a dialog
+
+When a call of `cswap_queue_change` would let a queue go on without an answer that did not before, or would lower the percentage of one that does, the tool SHALL ask the user in a dialog of the client. The dialog SHALL show the order, the account in use, the percentage, and that later switches are made without asking. Only the user's yes there SHALL store the change. After a no, a closed dialog or no answer, nothing SHALL be changed. When the client cannot show a dialog, nothing SHALL be changed, and the answer SHALL say so and name the command with which the user can set it. No lock SHALL be held while the dialog is open. When the queue or the change is then no longer the one in the dialog, nothing SHALL be changed. A dry run SHALL NOT ask. Every other change SHALL NOT ask.
+
+This SHALL work with a client of protocol revision 2026-07-28, which repeats the call with the answer, and with an older one, which gets a request from the server.
+
+#### Scenario: The user says yes
+
+- **WHEN** Claude passes `goOnWithoutAnswer: true` and the user accepts the dialog
+- **THEN** the queue goes on without an answer
+
+##### Example: Accepted by both kinds of client
+
+- **GIVEN** a queue of a and b that waits, and a client of each kind
+- **WHEN** `rules` is called with `goOnWithoutAnswer: true` and the dialog is accepted
+- **THEN** the dialog had the order and 99%, and the stored queue goes on
+
+#### Scenario: The user says no
+
+- **WHEN** the dialog is declined or closed
+- **THEN** the queue is as before, and Claude is told that the user did not agree
+
+##### Example: Declined and closed
+
+- **GIVEN** a queue of a and b that waits
+- **WHEN** the dialog is declined once and closed once
+- **THEN** both answers say that nothing was changed, and the queue still waits
+
+#### Scenario: The client has no dialog
+
+- **WHEN** the client did not say that it can ask the user, or it fails to
+- **THEN** nothing is changed, and the answer names the command
+
+##### Example: The command is named
+
+- **GIVEN** a client without elicitation
+- **WHEN** `rules` is called with `goOnWithoutAnswer: true` and `leaveAt: 95`
+- **THEN** the answer is an error that names `queue rules --go-on --leave-at 95`, and the queue still waits
+
+#### Scenario: The queue changes while the dialog is open
+
+- **WHEN** another session changes the order, and then the user accepts
+- **THEN** nothing is changed, because the user saw another order
+
+##### Example: Another order in between
+
+- **GIVEN** a dialog that shows the order a, b, c
+- **WHEN** c is moved before b and the dialog is accepted after that
+- **THEN** the queue has the order a, c, b and still waits
+
+#### Scenario: A lower percentage
+
+- **WHEN** the queue goes on without an answer and `leaveAt` is lowered
+- **THEN** the user is asked, and not when it is raised or when the queue waits
+
+##### Example: From 99 to 90
+
+- **GIVEN** a queue that goes on at 99%
+- **WHEN** `rules` is called with `leaveAt: 90`, and in another try with `leaveAt: 100`
+- **THEN** only the first one asks

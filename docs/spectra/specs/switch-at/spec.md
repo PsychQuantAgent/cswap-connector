@@ -2,7 +2,7 @@
 
 ## Purpose
 
-`switch-at` carries out one account switch that the user agreed to in advance: when the named active account reaches a named usage, it switches to one named account and ends. It can run in a terminal, or outside any session as a one-shot LaunchAgent.
+`switch-at` carries out one account switch that the user agreed to in advance: when the named active account reaches a named usage, it switches to one named account and ends. It can run in a terminal, or outside any session, with short looks that launchd starts.
 
 ## Requirements
 

@@ -406,18 +406,29 @@ When cswap reports another account in use than the queue holds, the queue SHALL 
 
 ### Requirement: Showing the queue is always possible
 
-`queue show` SHALL print the accounts in order, which one is in use, what is left, the reset in local time, the next account, an open question, whether the queue is paused and why, the rules and the last switches. When cswap cannot be read, it SHALL print the stored queue and say that the usage is unknown. Without a queue, it SHALL say so and how to set one.
+`queue show` SHALL print the accounts in order, which one is in use, what is left, the reset in local time, the next account, an open question, whether the queue is paused and why, the rules and the last switches. It SHALL say when the usage was read. Usage that is stored and at most 5 minutes old SHALL be shown without reading cswap. Older usage SHALL be read again once. When that fails, the stored usage SHALL be shown with its time and the reason, and the exit code SHALL still be 0. Without a queue, it SHALL say so and how to set one.
 
 #### Scenario: cswap does not answer
 
 - **WHEN** cswap cannot be read
-- **THEN** the order and the rules are shown, and the usage is unknown
+- **THEN** the order, the rules and the last known usage are shown
 
-##### Example: The stored queue without usage
+##### Example: The stored usage with its time
 
-- **GIVEN** a queue of a and b, and a cswap that does not answer
-- **WHEN** `queue show` runs
-- **THEN** it exits 0, lists a and b, and says that the usage is unknown and why
+- **GIVEN** a queue of a and b whose usage was read at 12:00, and a cswap that does not answer
+- **WHEN** `queue show` runs at 12:06
+- **THEN** it exits 0, lists a and b with what was left, and says `Usage as of 12:00` and why it is not newer
+
+#### Scenario: Read a moment ago
+
+- **WHEN** the stored usage is at most 5 minutes old
+- **THEN** cswap is not read
+
+##### Example: Four minutes and six
+
+- **GIVEN** a queue whose usage was just read
+- **WHEN** `queue show` runs after 4 minutes and again after 6
+- **THEN** only the second one reads cswap
 
 #### Scenario: No queue
 

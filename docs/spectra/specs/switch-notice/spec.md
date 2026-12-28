@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Running sessions learn that `switch-at` has changed the account, and sessions that the limit of the old account stopped go on.
+Running sessions learn that the program has changed the account, and sessions that the limit of the old account stopped go on.
 
 ## Requirements
 

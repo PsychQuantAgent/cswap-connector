@@ -2,7 +2,7 @@
 
 ## Purpose
 
-The user's own rules for switch plans, kept on this Mac for the next proposal.
+The user's own rules for the use of their accounts, kept on this Mac for the next proposal.
 
 ## Requirements
 
