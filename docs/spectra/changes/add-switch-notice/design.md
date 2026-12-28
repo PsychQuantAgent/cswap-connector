@@ -69,11 +69,13 @@ In the first two minutes sessions can still have the old login. After that the s
 
 While a limit stops it, Claude Code waits, and starts the task by itself after the reset. A prompt of the user ends this wait. A message in the inbox does not, as a test with 2.1.358 showed: the task was started by the message, and again after the reset.
 
-Claude Code's own start goes through the prompt hook, which can block it. The hook does this once, and only if a message of this plugin has arrived since the last stop. Every new stop by any limit removes the note, so that a later wait of Claude Code works as always. The user sees the reason, and below it a line of Claude Code that asks for a prompt to continue. The reason says that nothing needs to be done, because that line cannot be changed.
+Claude Code's own start goes through the prompt hook, which can block it. The hook does this once, only if a message of this plugin has arrived since the last stop, and only from the reset of that limit on, at most a minute early. The same words before that are from the user. Every new stop by any limit removes the note, so that a later wait of Claude Code works as always. The user sees the reason, and below it a line of Claude Code that asks for a prompt to continue. The reason says that nothing needs to be done, because that line cannot be changed.
 
 The input of the hook has no field that tells this start from other prompts, so it is recognised by its first sentence. If a later version words it differently, the task is started again at the reset. That text tells Claude not to repeat finished work, so the cost is one short turn.
 
 ### The waiting process sleeps and looks at files
+
+A second switch can happen before the message is sent. The message then names the account that is in use when it is sent, and still the one whose limit stopped the session. If that one is in use again, the process waits for the next switch.
 
 Every 30 seconds it reads the file of its session and the notice, and checks that Claude Code still runs. This is precise enough next to a delay of minutes and needs no event handling. It ends when
 
@@ -97,5 +99,6 @@ cswap records the account in use in a file of its own, which changes at each swi
 
 - [Claude Code changes the form of the message] → Stopped sessions are not woken; the next prompt says so. The other parts do not depend on it.
 - [A session runs with another `CLAUDE_CONFIG_DIR`, as with `cswap run`] → It has another data directory and gets no notice, which is right: the switch does not change its login.
+- [Two accounts have the same reset, and the limits of both stop sessions within two minutes of the switch] → Known, not handled. The text of the error does not name the account, so a session that the new account stopped can get the message too. It fails at the limit again and waits as before.
 - [Many stopped sessions] → One small sleeping process each, only until the switch or the reset.
 - [The plugin was updated while a session was open] → The new hooks need `/reload-plugins` in that session.

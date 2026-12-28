@@ -80,14 +80,17 @@ struct WakeUp {
         var wake: (notice: SwitchNotice, at: Date)?
         while let session = stopped.load(), session.id == id, isRunning(), let reset = (session.limits.weekly + session.limits.session).max(),
               now() < reset - LimitErrors.tolerance {
-            if wake == nil, let notice = notices.current(), session.stopped(byLeft: notice) { wake = (notice, now() + delay) }
+            let current = notices.current()
+            // The account whose limit stopped the session is in use again, so going on would fail.
+            if let left = wake?.notice.from, current?.to == left { wake = nil }
+            if wake == nil, let current, session.stopped(byLeft: current) { wake = (current, now() + delay) }
             let left = wake.map { $0.at.timeIntervalSince(now()) } ?? .infinity
             if let wake, left <= 0 {
                 var told = session
                 told.sent = now()
                 // Before the message, because its arrival changes the file.
                 stopped.save(told)
-                return send(wake.notice.textToContinue)
+                return send(wake.notice.followed(by: current ?? wake.notice).textToContinue)
             }
             sleep(min(Self.interval, left))
         }

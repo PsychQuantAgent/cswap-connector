@@ -64,9 +64,17 @@ struct SwitchNoticeHookTests {
     }
 
     @Test func `A switch after the one in the message is still told`() {
-        notices.write(notice(at: start + 200))
+        let next = notice(at: start + 200, from: b, to: "c@example.com")
+        notices.write(next)
         stopped.save(StoppedSession(id: "w", at: start - 60, limits: notice().limits, sent: start + 190))
-        #expect(hook.beforePrompt(input(prompt: notice().textToContinue), now: start + 300) == notice(at: start + 200).text(agents: false))
+        #expect(hook.beforePrompt(input(prompt: notice().textToContinue), now: start + 300) == next.text(agents: false))
+    }
+
+    @Test func `A message that names the account of the current notice counts as told, whichever account it says was left`() {
+        notices.write(notice(at: start + 200, from: b, to: "c@example.com"))
+        let message = notice(at: start + 200, to: "c@example.com", why: nil).textToContinue
+        #expect(hook.beforePrompt(input(prompt: message), now: start + 300).isEmpty)
+        #expect(hook.beforePrompt(input(prompt: "go"), now: start + 301).isEmpty)
     }
 
     @Test func `Any prompt ends the wait of a stopped session`() {
@@ -83,6 +91,23 @@ struct SwitchNoticeHookTests {
         #expect(stopped.load() == nil)
     }
 
+    @Test func `A message that did not arrive is reported without a notice to show too`() {
+        for setUp in [
+            {}, // no notice
+            { self.notices.write(notice(at: start - 6 * 3600)) }, // expired
+            { self.notices.write(notice()); _ = self.hook.afterTools(self.input(), now: start) }, // seen already
+        ] {
+            setUp()
+            stopped.save(StoppedSession(id: "w", at: start - 60, limits: notice().limits, sent: start + 200))
+            let text = hook.beforePrompt(input(prompt: "go"), now: start + 900)
+            #expect(text.hasPrefix("The cswap-connector plugin could not wake this session"))
+            #expect(!text.contains("cswap account change:"))
+            #expect(hook.beforePrompt(input(prompt: "go"), now: start + 901).isEmpty)
+        }
+    }
+
+    /// Of the limit that stopped the session, as in `notice()`.
+    private let reset = start + 6 * 3600
     private let continuation = "Your claude.ai usage limit has reset. Continue the task you were working on when the limit was reached; do not repeat work that is already complete."
 
     @Test func `Claude Code does not start the task again at the reset after the message did`() {
@@ -90,28 +115,36 @@ struct SwitchNoticeHookTests {
         stopped.save(StoppedSession(id: "w", at: start - 60, limits: notice().limits, sent: start + 200))
         _ = hook.beforePrompt(input(prompt: notice().textToContinue), now: start + 201)
         #expect(!hook.beforePrompt(input(prompt: "go"), now: start + 300).contains("could not wake"))
-        let answer = hook.secondStart(input(prompt: continuation))
+        let answer = hook.secondStart(input(prompt: continuation), now: reset)
         #expect(answer?.contains(#""decision":"block""#) == true)
         #expect(answer?.contains("suppressOriginalPrompt") == true)
-        #expect(hook.secondStart(input(prompt: continuation)) == nil)
+        #expect(hook.secondStart(input(prompt: continuation), now: reset) == nil)
     }
 
     @Test func `Claude Code goes on at the reset when no message arrived, or after another stop`() {
-        #expect(hook.secondStart(input(prompt: continuation)) == nil)
+        #expect(hook.secondStart(input(prompt: continuation), now: reset) == nil)
         stopped.save(StoppedSession(id: "w", at: start - 60, limits: notice().limits, sent: start + 200))
-        #expect(hook.secondStart(input(prompt: continuation)) == nil)
+        #expect(hook.secondStart(input(prompt: continuation), now: reset) == nil)
         // Also a stop whose text names no limit that is known here.
         _ = hook.beforePrompt(input(prompt: notice().textToContinue), now: start + 201)
         hook.stopped(HookInput(sessionID: "s1", error: "rate_limit", lastAssistantMessage: "another limit"), now: start + 400) { _ in Issue.record("started") }
-        #expect(hook.secondStart(input(prompt: continuation)) == nil)
+        #expect(hook.secondStart(input(prompt: continuation), now: reset) == nil)
+    }
+
+    @Test func `Before the reset the same words are a prompt of the user`() {
+        notices.write(notice())
+        stopped.save(StoppedSession(id: "w", at: start - 60, limits: notice().limits, sent: start + 200))
+        _ = hook.beforePrompt(input(prompt: notice().textToContinue), now: start + 201)
+        #expect(hook.secondStart(input(prompt: continuation), now: reset - LimitErrors.tolerance - 1) == nil)
+        #expect(hook.secondStart(input(prompt: continuation), now: reset - LimitErrors.tolerance) != nil)
     }
 
     @Test func `Only the prompt of Claude Code is held back`() {
         stopped.save(StoppedSession(id: "w", at: start - 60, limits: notice().limits, sent: start + 200))
         _ = hook.beforePrompt(input(prompt: notice().textToContinue), now: start + 201)
-        #expect(hook.secondStart(input(prompt: "go")) == nil)
-        #expect(hook.secondStart(input(prompt: nil)) == nil)
-        #expect(hook.secondStart(input(prompt: continuation)) != nil)
+        #expect(hook.secondStart(input(prompt: "go"), now: reset) == nil)
+        #expect(hook.secondStart(input(prompt: nil), now: reset) == nil)
+        #expect(hook.secondStart(input(prompt: continuation), now: reset) != nil)
     }
 
     @Test func `A proposal from before the switch is dropped, one from after it stays`() throws {

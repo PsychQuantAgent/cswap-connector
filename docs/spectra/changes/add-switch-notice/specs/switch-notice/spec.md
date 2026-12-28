@@ -72,9 +72,13 @@ The input of a hook, the text of a prompt and the token of the session's inbox S
 
 When the weekly or 5-hour limit stops a main session, the StopFailure hook SHALL start one waiting process for it. When a notice names the same window with the same reset, up to 60 seconds apart, and the stop was at most two minutes after the switch, this process SHALL send one message to its own session, at a random time 2 to 7 minutes after it has seen the notice. The message SHALL have the content of the notice and say that the session was stopped by that limit and can continue the interrupted task, and that stopped agents need a message from it. No other session SHALL get a message.
 
+When another switch follows before the message is sent, the message SHALL name the account that is in use then as the one to go on with. While the account whose limit stopped the session is in use again, no message SHALL be sent.
+
 The process SHALL end without a message when the session gets a prompt, is stopped again, or has ended, when another session starts in its process, or one minute before the limit resets.
 
-After the message has arrived, the start with which Claude Code continues the task by itself at the reset SHALL be blocked once, with a reason that the user sees. It SHALL NOT be blocked in a session that got no message, or that was stopped again after it.
+After the message has arrived, the start with which Claude Code continues the task by itself at the reset SHALL be blocked once, with a reason that the user sees. It SHALL NOT be blocked in a session that got no message, or that was stopped again after it. A prompt with the same words more than a minute before the reset SHALL NOT be blocked.
+
+When a message was sent but did not arrive, Claude SHALL be told with the next prompt, also when there is no notice to give.
 
 #### Scenario: The reset comes after the message
 
@@ -85,6 +89,11 @@ After the message has arrived, the start with which Claude Code continues the ta
 
 - **WHEN** the limit has stopped one of two sessions, the other is idle, and `switch-at` switches
 - **THEN** the stopped one gets one message, and the idle one gets none
+
+#### Scenario: A second switch before the message
+
+- **WHEN** a plan leaves A for B and two minutes later B for C, and the message to a session that A stopped is sent after that
+- **THEN** it says that the session was stopped by the limit of A and can go on with C
 
 #### Scenario: Another account with the same reset
 

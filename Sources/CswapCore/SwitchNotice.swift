@@ -29,9 +29,19 @@ public struct SwitchNotice: Codable, Equatable, Sendable {
             + (agents ? " \(stoppedAgents)" : "")
     }
 
+    private var canGoOn: String { "and can go on with \(to) now" }
+
+    /// Whether `prompt` is a message to continue that names the account of this notice.
+    func isTold(by prompt: String?) -> Bool { prompt.map { $0.hasPrefix(Self.heading) && $0.contains(canGoOn) } ?? false }
+
+    /// This notice after `last`, a later switch: the account that was left stays, and the one to go on with is the one in use now.
+    func followed(by last: SwitchNotice) -> SwitchNotice {
+        self == last ? self : SwitchNotice(from: from, to: last.to, why: nil, toUsed: last.toUsed, at: last.at, limits: limits)
+    }
+
     /// For a session that the limit of `from` stopped.
     var textToContinue: String {
-        "\(change) This session was stopped by the limit of \(from) and can go on with \(to) now: continue the task that was interrupted. This message is from the cswap-connector plugin of this session. \(stoppedAgents)"
+        "\(change) This session was stopped by the limit of \(from) \(canGoOn): continue the task that was interrupted. This message is from the cswap-connector plugin of this session. \(stoppedAgents)"
     }
 }
 

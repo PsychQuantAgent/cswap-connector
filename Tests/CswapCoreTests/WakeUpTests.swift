@@ -36,6 +36,26 @@ final class WakeUpTests {
         #expect(sleeps.allSatisfy { $0 <= WakeUp.interval })
     }
 
+    @Test func `After a second switch the message names the account in use now, and the one that stopped the session`() throws {
+        after(10) { self.notices.write(notice(at: self.clock)) }
+        after(12) { self.notices.write(notice(at: self.clock, from: b, to: "c@example.com", why: "b@example.com had used 99%", weekly: start + 90 * 3600)) }
+        wait()
+        #expect(sent.count == 1 && sent[0].at == start + 600 + 180)
+        let text = try #require(sent.first?.text)
+        #expect(text.contains("changed from a@example.com to c@example.com at \(SwitchAt.timestamp(start + 720));"))
+        #expect(text.contains("stopped by the limit of a@example.com and can go on with c@example.com now"))
+        #expect(!text.contains(b))
+    }
+
+    @Test func `A switch back to the account whose limit stopped it does not wake, the next one away from it does`() {
+        after(10) { self.notices.write(notice(at: self.clock)) }
+        after(12) { self.notices.write(notice(at: self.clock, from: b, to: a, weekly: start + 90 * 3600)) }
+        after(30) { self.notices.write(notice(at: self.clock, to: "c@example.com")) }
+        wait()
+        #expect(sent.map(\.at) == [start + 1800 + 180])
+        #expect(sent.first?.text.contains("can go on with c@example.com now") == true)
+    }
+
     @Test func `A session stopped just after the switch, still on the old login, is woken too`() {
         notices.write(notice(at: start - 100))
         wait()

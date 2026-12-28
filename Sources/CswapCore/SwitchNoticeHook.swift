@@ -27,14 +27,17 @@ public struct SwitchNoticeHook: Sendable {
         guard let session = input.sessionID else { return "" }
         let arrived = input.prompt?.hasPrefix(SwitchNotice.heading) == true
         let wait = goesOn(arrived)
-        guard let current = notices.current() else { return "" }
+        // The message can name an earlier switch than the current notice. It has arrived all the same.
+        let failed = arrived ? nil : wait?.sent.map { "The cswap-connector plugin could not wake this session with a message at \(SwitchAt.timestamp($0)), after the account in use had changed." }
+        return [notice(input, session, now), failed].compactMap { $0 }.joined(separator: " ")
+    }
+
+    private func notice(_ input: HookInput, _ session: String, _ now: Date) -> String? {
+        guard let current = notices.current() else { return nil }
         // It proposes to leave the account that was left already.
         pending.discard(session, before: current.at + PlanProgress.oldLogin)
-        let woken = input.prompt == current.textToContinue
-        guard let notice = notices.take(NoticeReader(session: session), now: now), !woken else { return "" }
-        // The message can name an earlier switch than the current notice. It has arrived all the same.
-        let failed = arrived ? nil : wait?.sent.map { " The cswap-connector plugin could not wake this session with a message at \(SwitchAt.timestamp($0))." }
-        return text(notice, input) + (failed ?? "")
+        guard let notice = notices.take(NoticeReader(session: session), now: now), !notice.isTold(by: input.prompt) else { return nil }
+        return text(notice, input)
     }
 
     /// The session goes on, so nothing has to wake it any more. Returns the wait that this ends.
@@ -54,8 +57,10 @@ public struct SwitchNoticeHook: Sendable {
 
     /// UserPromptSubmit. A prompt of the user ends Claude Code's own wait for the reset, but a message in the inbox does not.
     /// So Claude Code would start the task again that the message has started. Returns the answer that blocks this, or nil.
-    public func secondStart(_ input: HookInput) -> String? {
-        guard input.prompt?.hasPrefix(Self.continuation) == true, let wait = stopped?.load(), wait.arrived == true, let sent = wait.sent else { return nil }
+    public func secondStart(_ input: HookInput, now: Date = Date()) -> String? {
+        guard input.prompt?.hasPrefix(Self.continuation) == true, let wait = stopped?.load(), wait.arrived == true, let sent = wait.sent,
+              // Before the reset, the user wrote or pasted it.
+              let reset = (wait.limits.weekly + wait.limits.session).max(), now >= reset - LimitErrors.tolerance else { return nil }
         stopped?.remove()
         return jsonString([
             "decision": "block",

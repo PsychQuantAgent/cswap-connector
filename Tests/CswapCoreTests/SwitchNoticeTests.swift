@@ -3,8 +3,8 @@ import Testing
 @testable import CswapCore
 
 /// A notice for a switch from a to b, whose weekly window of a resets six hours after `start`.
-func notice(at date: Date = start, why: String? = "a@example.com had reached its limit", weekly: Date = start + 6 * 3600, session: Date? = nil) -> SwitchNotice {
-    SwitchNotice(from: a, to: b, why: why, toUsed: "5%", at: date, limits: LimitErrors(weekly: [weekly], session: session.map { [$0] } ?? []))
+func notice(at date: Date = start, from left: String = a, to new: String = b, why: String? = "a@example.com had reached its limit", weekly: Date = start + 6 * 3600, session: Date? = nil) -> SwitchNotice {
+    SwitchNotice(from: left, to: new, why: why, toUsed: "5%", at: date, limits: LimitErrors(weekly: [weekly], session: session.map { [$0] } ?? []))
 }
 
 struct SwitchNoticeTests {
