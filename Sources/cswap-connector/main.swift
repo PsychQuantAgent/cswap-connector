@@ -11,6 +11,7 @@ Subcommands:
   mcp               Run the read-only stdio MCP server (cswap_usage, cswap_switch_preview)
   switch-at         Switch to a named account once the active one reaches a given usage,
                     or run a plan of several such switches in order
+  usage-update      Read what is new in Claude Code's session logs, for the estimate; the others start it
 
 switch-at is the only subcommand that switches accounts, and only at the user's request.
 Its exit codes are listed below; every other subcommand exits 0.
@@ -26,7 +27,7 @@ func pluginDataRoot() -> URL {
     if let dir = ProcessInfo.processInfo.environment["CLAUDE_PLUGIN_DATA"], !dir.isEmpty {
         return URL(fileURLWithPath: dir)
     }
-    return FileManager.default.homeDirectoryForCurrentUser
+    return homeDirectory()
         .appendingPathComponent(".claude/plugins/data/cswap-connector")
 }
 
@@ -39,12 +40,16 @@ func agentLabel() -> String {
     ProcessInfo.processInfo.environment[SwitchAgent.labelVariable] ?? SwitchAgent.defaultLabel
 }
 
+/// Records every account list that is read, and estimates when the active account runs out.
+let tracker = UsageTracker(root: pluginDataRoot(), binary: Bundle.main.executablePath ?? "")
+
 /// Not a hook, so its outcome is its exit code.
 func runSwitchAt(_ arguments: [String]) -> Int32 {
     let environment = ProcessInfo.processInfo.environment
     let agent = SwitchAgent(label: agentLabel(), dataRoot: pluginDataRoot())
     let stamped = { (line: String) in emit("\(SwitchAt.timestamp(Date())) \(line)") }
-    let switchAt = SwitchAt(log: stamped)
+    let reader = Reader(onRead: tracker.record)
+    let switchAt = SwitchAt(reader: reader, log: stamped)
 
     func end(_ outcome: SwitchAtOutcome) -> Int32 {
         if outcome.exit.isError {
@@ -85,7 +90,7 @@ func runSwitchAt(_ arguments: [String]) -> Int32 {
             return register { agent.register(checked, binary: $0, cswap: $1, environment: environment) }
         }
     case .success(.previewPlan(let steps, let until, let interval)):
-        return end(SwitchAt(log: emit).preview(steps: steps, until: until, interval: interval))
+        return end(SwitchAt(reader: reader, log: emit).preview(steps: steps, until: until, interval: interval))
     case .success(.registerPlan(let plan)):
         switch switchAt.check(plan) {
         case .failure(let outcome):
@@ -106,7 +111,7 @@ func runSwitchAt(_ arguments: [String]) -> Int32 {
         agent.finish(reporting: ended.report)
         return 0
     case .success(.status):
-        emit(agent.status())
+        emit(agent.status(estimate: tracker.statusLine))
         return 0
     case .success(.cancel):
         return report(agent.cancel())
@@ -116,7 +121,8 @@ func runSwitchAt(_ arguments: [String]) -> Int32 {
 let arguments = CommandLine.arguments.dropFirst()
 switch arguments.first {
 case "session-context":
-    emit(SessionContext.output(reader: Reader(), reports: EndReports(root: pluginDataRoot(), label: agentLabel())))
+    emit(SessionContext.output(
+        reader: Reader(onRead: tracker.record), reports: EndReports(root: pluginDataRoot(), label: agentLabel()), tracker: tracker))
 case "stop-failure":
     let input = HookInput.read(from: readStdin())
     emit(StopFailureHook.handle(error: input.error, sessionID: input.sessionID, reader: Reader(), store: PendingStore(root: pluginDataRoot())))
@@ -124,7 +130,9 @@ case "pending-hint":
     let input = HookInput.read(from: readStdin())
     emit(PendingHintHook.handle(sessionID: input.sessionID, store: PendingStore(root: pluginDataRoot())))
 case "mcp":
-    await MCPServer.run()
+    await MCPServer.run(tracker)
+case "usage-update":
+    UsageTracker.update(root: pluginDataRoot(), environment: ProcessInfo.processInfo.environment)
 case "switch-at":
     exit(runSwitchAt(Array(arguments.dropFirst())))
 case "--help", "-h", "help", nil:

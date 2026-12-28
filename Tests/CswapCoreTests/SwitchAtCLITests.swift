@@ -129,6 +129,21 @@ final class SwitchAtCLITests {
         #expect(try !run(["session-context"], environment: planEnvironment).out.contains("the plan ended"))
     }
 
+    /// Everything the estimate stores must follow `HOME`, or tests would write to the real plugin data.
+    @Test func `The session start shows the estimate from the logs`() throws {
+        try installFakeCswap(list: Self.list(94), after: Self.list(94))
+        let project = dir.appendingPathComponent(".claude/projects/-secret-project")
+        try FileManager.default.createDirectory(at: project, withIntermediateDirectories: true)
+        try (FakeLogs.answer("m1", at: Date() - 600) + "\n").write(to: project.appendingPathComponent("s.jsonl"), atomically: true, encoding: .utf8)
+        let data = dir.appendingPathComponent(".claude/plugins/data/cswap-connector")
+
+        #expect(try run(["session-context"]).out.contains("    estimate: "))
+        #expect(try run(["usage-update"]).code == 0)
+        #expect(UsageStore(root: data).log()?.until != nil)
+        #expect(UsageStore(root: data).readings().entries.map(\.email) == [from])
+        #expect(try !FileManager.default.contentsOfDirectory(atPath: data.path).joined().contains("secret"))
+    }
+
     @Test func `Status of a label nobody uses`() throws {
         let result = try run(["switch-at", "--status"], environment: ["CSWAP_CONNECTOR_AGENT_LABEL": "com.example.unused", "CLAUDE_PLUGIN_DATA": dir.path])
         #expect(result.code == 0)
