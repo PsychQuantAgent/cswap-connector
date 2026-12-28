@@ -4,7 +4,7 @@ import CheMCPKit
 
 /// Read-only stdio MCP server. Exposes exactly the tools in `UsageTools.names`.
 enum MCPServer {
-    static let version = "0.5.0"
+    static let version = "0.6.0"
 
     static var tools: [Tool] {
         let noInput: Value = .object(["type": .string("object"), "properties": .object([:])])
