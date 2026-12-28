@@ -146,7 +146,8 @@ package final class SessionLogReader {
                 return self.time(in: UnsafeRawBufferPointer(rebasing: bytes[start..<count]))
             }
             // Without a time there, search the earlier half: that reads more, but misses nothing.
-            if let found, found <= time { low = middle } else { high = middle }
+            // `found` is without its fraction of a second.
+            if let found, found + 1 <= time { low = middle } else { high = middle }
         }
         return low
     }

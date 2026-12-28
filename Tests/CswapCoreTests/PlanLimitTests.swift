@@ -104,6 +104,26 @@ struct PlanLimitTests {
         #expect(h.resume(plan()).switches.isEmpty)
     }
 
+    /// The first look at the logs can take seconds.
+    @Test func `A manual switch while the logs are read ends the plan`() {
+        h.stop(a)
+        h.beforeRead = { [h] in if h.looks > 0 { h.active = c } }
+        let progress = h.resume(plan())
+        #expect(h.switches.isEmpty)
+        #expect(progress.ended?.reason == .switchedByHand(c))
+        #expect(h.reads == 2)
+    }
+
+    @Test func `When cswap cannot be read after the look, the error is kept`() {
+        h.stop(a)
+        h.beforeRead = { [h] in
+            h.readable = h.reads != 2
+            endAt(30)
+        }
+        #expect(h.resume(plan()).switches.map(\.startedAt) == [minutes(1)])
+        #expect(h.looks == 1)
+    }
+
     @Test func `An error while every account is full is kept until one is free`() {
         h.resets[a] = start + 86400
         h.used = [99, 100, 100]
@@ -168,12 +188,13 @@ struct PlanLimitTests {
     @Test func `The logs are read only while the account is at its limit without an error`() {
         h.used[0] = 98
         h.beforeRead = { [h] in
-            #expect(h.looks == (h.clock > minutes(10) ? Int(min(20, h.clock.timeIntervalSince(start) / 60)) - 10 : 0))
+            if h.clock <= minutes(10) { #expect(h.looks == 0) }
             if h.clock >= minutes(10) { h.used = [100, 100, 100] }
             if h.clock >= minutes(19) { h.stop(a) }
             endAt(30)
         }
         h.resume(plan())
+        // Once a minute from 10 to 19, and not again while no account is free.
         #expect(h.looks == 10)
     }
 

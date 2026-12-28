@@ -144,6 +144,15 @@ struct LimitErrorTests {
         #expect(search.look(since: start, now: now) == LimitErrors(weekly: [now + 7200]))
     }
 
+    /// The search in a long log compares whole seconds.
+    @Test func `An error later in the second in which the account came into use is found`() {
+        let padding = String(repeating: "x", count: 100_000)
+        let error = FakeLogs.limitError(FakeLogs.limitText(resets: now + 7200), at: start + 0.7)
+        logs.write((0..<100).map { FakeLogs.user(at: start + 0.001 * Double($0), padding) } + [error]
+            + (0..<150).map { FakeLogs.user(at: start + 0.8 + 0.001 * Double($0), padding) }, at: now)
+        #expect(search.look(since: start + 0.5, now: now) == LimitErrors(weekly: [now + 7200]))
+    }
+
     @Test func `Logs that cannot be read are not the same as logs without an error`() {
         #expect(LimitErrorSearch(folder: SessionLogFolder(root: "/nonexistent")).look(since: start, now: now) == nil)
     }

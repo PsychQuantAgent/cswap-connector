@@ -246,14 +246,15 @@ public struct SwitchAt {
             }
             if ended { return deadline() }
 
-            var decision = (try? reading.get()).map { decide($0, options, until, errors) }
+            let decision = (try? reading.get()).map { decide($0, options, until, errors) }
             var status = statusLine(reading, options)
             // The logs can be large, so they are read only when a limit error would decide.
             if decision == .waitForLimit, let accounts = try? reading.get() {
                 let found = limits.look(since: since, now: now())
                 errors = errors.merging(found ?? LimitErrors(), now: now())
-                decision = decide(accounts, options, until, errors)
-                if decision == .waitForLimit { status += "; " + limitNotReached(options.from, accounts, canReadLogs: found != nil) }
+                // The look can take seconds, in which someone can switch by hand. So the accounts are read again before a switch.
+                if decide(accounts, options, until, errors) != decision { continue }
+                status += "; " + limitNotReached(options.from, accounts, canReadLogs: found != nil)
             }
             if status != lastStatus { log(status) }
             lastStatus = status

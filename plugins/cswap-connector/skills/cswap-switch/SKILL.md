@@ -133,7 +133,7 @@ Turn vague words into a number or a time and show it: "almost full" becomes 95%,
 | Rule set, `--rules` | An account without its own condition is left | Suits |
 |---|---|---|
 | `use-what-expires-first` (default) | at 99%, or at 100% (limit really reached) in the last hour before its 7-day reset, and at the latest at that reset | losing as little as possible at the resets |
-| `use-everything-up` | at 100% (limit really reached) at any time, and at the latest at its 7-day reset | using every percent; at least one request fails before each switch |
+| `use-everything-up` | at 100% (limit really reached) at any time, and at the latest at its 7-day reset | using every percent; at least one request fails before a switch at 100%, none before a switch at the reset |
 
 **100% means that the limit was reached, not the percentage that is shown.** An account that shows 100% can still have quota. The plan leaves it at 100% only when cswap reports at least 99% and Claude Code's session logs on this Mac hold the error of a request that this account's 5-hour or weekly limit stopped. Explain 100% to the user in this sense, wherever it comes up.
 

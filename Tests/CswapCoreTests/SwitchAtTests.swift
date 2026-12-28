@@ -194,7 +194,7 @@ struct SwitchAtTests {
 
     @Test func `At 100 percent it switches once, after the limit stopped a request`() {
         let h = SwitchAtHarness(ScriptedCswap([
-            .result(0, usage(98)), .result(0, usage(100)), .result(0, usage(100)), .result(0, usage(100)), .result(0, usage(100, active: to)),
+            .result(0, usage(98)), .result(0, usage(100)), .result(0, usage(100)), .result(0, usage(100)), .result(0, usage(100)), .result(0, usage(100, active: to)),
         ]))
         h.beforeRead = { if h.clock == start + 180 { h.stop() } }
         let outcome = h.run(at: 100)
@@ -228,7 +228,7 @@ struct SwitchAtTests {
     @Test func `At 100 percent the error is kept while the target is unknown and while attempts fail`() {
         let unknown = listJSON(active: from, [Row(email: from, seven: 99), Row(email: to, seven: 5, status: "unavailable")])
         let h = SwitchAtHarness(ScriptedCswap(
-            [.result(0, unknown), .result(0, unknown), .result(0, usage(99)), .result(0, usage(99)), .result(0, usage(99)), .result(0, usage(99, active: to))],
+            [.result(0, unknown), .result(0, unknown), .result(0, unknown), .result(0, usage(99)), .result(0, usage(99)), .result(0, usage(99)), .result(0, usage(99, active: to))],
             onSwitch: [.result(1, ""), .result(0, #"{"schemaVersion":1,"switched":true}"#)]))
         h.stop()
         #expect(h.run(at: 100).exit == .switched)
@@ -242,6 +242,14 @@ struct SwitchAtTests {
         #expect(h.cswap.switches.isEmpty)
     }
 
+    @Test func `At 100 percent a manual switch while the logs are read ends it`() {
+        let h = SwitchAtHarness(ScriptedCswap([.result(0, usage(100)), .result(0, usage(100, active: third))]))
+        h.stop()
+        #expect(h.run(at: 100).exit == .activeChanged)
+        #expect(h.cswap.switches.isEmpty)
+        #expect(h.sleeps.isEmpty)
+    }
+
     @Test func `At 100 percent unreadable logs are said once, and it waits`() throws {
         let h = SwitchAtHarness(ScriptedCswap([.result(0, usage(100))]))
         try FileManager.default.removeItem(at: h.logs.root)
@@ -252,7 +260,7 @@ struct SwitchAtTests {
     @Test func `At 100 percent a run that launchd starts again finds the error from its registration on`() {
         let options = SwitchAtOptions(from: from, to: to, at: 100, until: start + 3600, interval: 60, dryRun: false)
         func resumed(errorAt date: Date) -> SwitchAtExit {
-            let h = SwitchAtHarness(ScriptedCswap([.result(0, usage(100)), .result(0, usage(100, active: to))]))
+            let h = SwitchAtHarness(ScriptedCswap([.result(0, usage(100)), .result(0, usage(100)), .result(0, usage(100, active: to))]))
             h.advance(1800)
             h.stop(at: date)
             return h.subject.resume(options, until: start + 3600, since: start, limits: h.limits).exit

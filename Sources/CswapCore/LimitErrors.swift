@@ -88,7 +88,8 @@ public final class LimitErrorSearch {
             let start = max(known, SessionLogReader.offset(in: file, size: info.st_size, of: since.timeIntervalSince1970))
             readUpTo[info.st_ino] = autoreleasepool {
                 reader.readLimitErrors(file, from: start) { text, logged in
-                    guard logged >= since, let error = LimitErrors(text: text, logged: logged) else { return }
+                    // `logged` is without its fraction of a second.
+                    guard logged + 1 > since, let error = LimitErrors(text: text, logged: logged) else { return }
                     found = found.merging(error, now: now)
                 }
             }

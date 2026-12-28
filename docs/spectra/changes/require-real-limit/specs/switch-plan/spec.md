@@ -65,7 +65,12 @@ An error SHALL count until the reset it names. An error from before the account 
 
 ### Requirement: The logs are read only when needed
 
-Only a running switch or plan SHALL read the logs for limit errors, and only while the limit is 100, the account shows 99 or more, and no error of this account is known yet. After its first look it SHALL read only what was added. It SHALL keep nothing from the logs but the resets that the errors name, and in memory how far each file was read.
+Only a running switch or plan SHALL read the logs for limit errors, and only while the limit is 100, the account shows 99 or more, and no error of this account is known yet. After its first look it SHALL read only what was added. It SHALL keep nothing from the logs but the resets that the errors name, and in memory how far each file was read. After it has found an error, it SHALL read the accounts again before it switches.
+
+#### Scenario: Switched by hand during a look
+
+- **WHEN** the user switches by hand while the logs are read, and the look finds an error of the account used before
+- **THEN** the plan ends without a switch
 
 #### Scenario: Below the limit
 

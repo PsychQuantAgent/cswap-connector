@@ -98,22 +98,23 @@ extension SwitchAt {
             // Each read creates Foundation process and pipe objects; free them now, since this can run for days.
             let reading = over ? nil : autoreleasepool { reader.accounts() }
             let accounts = try? reading?.get()
-            var read = progress
-            var decision = PlanDecision.decide(plan: plan, progress: read, accounts: accounts, now: now())
+            let decision = PlanDecision.decide(plan: plan, progress: progress, accounts: accounts, now: now())
             var canReadLogs = true
             // The logs can be large, so they are read only when a limit error would decide.
             if decision == .wait(.limitNotReached) {
-                let errors = limits.look(since: read.countsErrorsFrom, now: now())
+                let errors = limits.look(since: progress.countsErrorsFrom, now: now())
                 canReadLogs = errors != nil
-                read = read.finding(errors ?? LimitErrors(), now: now())
-                decision = PlanDecision.decide(plan: plan, progress: read, accounts: accounts, now: now())
+                let found = progress.finding(errors ?? LimitErrors(), now: now())
+                if found != progress { _ = save(found) }
+                // The look can take seconds, in which someone can switch by hand. So the accounts are read again before a switch.
+                if PlanDecision.decide(plan: plan, progress: progress, accounts: accounts, now: now()) != decision { continue }
             }
             if let reading {
                 let status = statusLine(reading, progress, decision, canReadLogs: canReadLogs)
                 if status != lastStatus { log(status) }
                 lastStatus = status
             }
-            var noted = accounts.map { read.noting($0, now: now()) } ?? read
+            var noted = accounts.map { progress.noting($0, now: now()) } ?? progress
             if let accounts, case .wait = decision {
                 let (considered, question) = PlanQuestion.consider(noted, accounts, now: now())
                 if let question {

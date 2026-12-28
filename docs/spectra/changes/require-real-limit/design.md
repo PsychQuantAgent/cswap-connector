@@ -43,9 +43,13 @@ The watcher adds what it finds to the progress, and `PlanDecision.decide` stays 
 
 ### The logs are read only when an error would decide
 
-`decide` first runs without looking. Only if it answers that nothing but a limit error is missing, the watcher looks and decides again. The first look goes back to when the account came into use, and finds the place in each file by a binary search over the times. Later looks read what was added. How far each file was read is kept in memory only: after a restart the first look is repeated, which finds the same errors.
+`decide` first runs without looking. Only if it answers that nothing but a limit error is missing, the watcher looks. The first look goes back to when the account came into use, and finds the place in each file by a binary search over the times. Later looks read what was added. How far each file was read is kept in memory only: after a restart the first look is repeated, which finds the same errors.
 
 `SessionLogReader` stays the only code that sees the logs. Only lines with the mark of an API error are decoded, and only their top-level fields count, so the same words in a conversation or in tool output do nothing.
+
+### After an error is found, the accounts are read again
+
+The first look can take seconds when an account has been in use for days. Someone can switch by hand in that time, and a decision on the old list would override it. So the error is kept, and the accounts are read again before anything is switched. If they cannot be read then, the next reading decides.
 
 ### In doubt it stays
 
