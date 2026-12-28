@@ -145,7 +145,7 @@ No hook and no MCP tool SHALL start `switch-at` or run `cswap switch`. The `cswa
 
 ### Requirement: The wrapper reports failures for switch-at
 
-When the wrapper script cannot run the binary, it SHALL print one line to stderr and exit 7 for `switch-at`, and SHALL still exit 0 for every other subcommand. For `switch-at` it SHALL install a missing binary in the foreground.
+When the wrapper script cannot run the binary, it SHALL print one line to stderr and exit 7 for `switch-at`, and SHALL still exit 0 for every other subcommand. When the binary is missing, `switch-at` SHALL start or join the background install and wait for it.
 
 #### Scenario: Binary cannot be installed
 

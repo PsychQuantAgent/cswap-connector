@@ -14,8 +14,8 @@
 # 8 s SessionStart hook budget. So hooks never download in the foreground:
 # they start a background install and fail open for that session. The MCP
 # server and switch-at, which may wait, join or start the same background
-# install and wait for it for at most 25 s, under Claude Code's MCP startup
-# timeout.
+# install and wait for it: the MCP server for at most 25 s, under Claude
+# Code's MCP startup timeout, and switch-at for at most 150 s.
 
 SUB="${1:-}"
 REPO="PsychQuantAgent/cswap-connector"
@@ -110,10 +110,13 @@ recently_failed() {
   [ -f "$FAILED" ] && [ $(( $(date +%s) - $(cat "$FAILED" 2>/dev/null || echo 0) )) -lt 900 ]
 }
 
-# The MCP server gives up after this many seconds in total, staying under
-# Claude Code's MCP startup timeout (30 s seen in this environment).
-MCP_WAIT_SECONDS=25
-DEADLINE=$(( $(date +%s) + MCP_WAIT_SECONDS ))
+# The MCP server gives up after 25 s in total, staying under Claude Code's MCP
+# startup timeout (30 s seen in this environment). switch-at has no such limit
+# and waits longer than a download can take (140 s).
+WAIT_SECONDS=25
+NEXT="the MCP tools appear in the next session"
+[ "$SUB" = "switch-at" ] && { WAIT_SECONDS=150; NEXT="run switch-at again in a minute"; }
+DEADLINE=$(( $(date +%s) + WAIT_SECONDS ))
 
 # Waits, until DEADLINE, while a live installer holds the lock.
 wait_for_installer() {
@@ -145,7 +148,7 @@ if ! installed; then
         wait_for_installer
         installed && break
         [ "$(date +%s)" -lt "$DEADLINE" ] \
-          || fail "the v$VERSION binary is still downloading; the MCP tools appear in the next session"
+          || fail "the v$VERSION binary is still downloading; $NEXT"
       done ;;
     *)
       recently_failed && fail "binary download failed recently; retry in under 15 min"
