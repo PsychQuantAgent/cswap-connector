@@ -36,6 +36,7 @@ final class WakeUpTests {
         #expect(sleeps.allSatisfy { $0 <= WakeUp.interval })
     }
 
+    // spectra-scenario: switch-notice / A second switch before the message / The account in use now is named
     @Test func `After a second switch the message names the account in use now, and the one that stopped the session`() throws {
         after(10) { self.notices.write(notice(at: self.clock)) }
         after(12) { self.notices.write(notice(at: self.clock, from: b, to: "c@example.com", why: "b@example.com had used 99%", weekly: start + 90 * 3600)) }

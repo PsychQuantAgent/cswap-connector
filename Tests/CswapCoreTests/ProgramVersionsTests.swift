@@ -79,6 +79,7 @@ struct ProgramVersionsTests {
 
     // MARK: - Used
 
+    // spectra-scenario: program-install / A registration that runs longer than 14 days / Kept while it is registered
     @Test func `A registered version stays, under every label, until its registration is gone`() throws {
         for version in ["0.7.0", "0.8.0", "0.9.0"] { try install(version, used: 100) }
         try register("com.example.versions", program("0.7.0").path)
@@ -158,6 +159,8 @@ struct ProgramVersionsTests {
         let file = open(data.appendingPathComponent("\(label).lock").path, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
         try #require(flock(file, LOCK_EX) == 0)
         #expect(cleanUp().isEmpty)
+        // Closing alone is not enough while another test starts a process, which has a copy of the file until its program runs.
+        flock(file, LOCK_UN)
         close(file)
         #expect(cleanUp() == ["0.7.0"])
     }

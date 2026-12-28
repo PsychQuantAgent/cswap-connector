@@ -137,6 +137,7 @@ struct QueueStepTests {
         #expect(h.breakLine()?.contains("frequent switching") == true)
     }
 
+    // spectra-scenario: switch-at / Updated in between / Newer takes over, older does not
     @Test func `A newer version takes over the job, an older one leaves it alone`() throws {
         goingOn()
         #expect(h.agent.register() == nil)

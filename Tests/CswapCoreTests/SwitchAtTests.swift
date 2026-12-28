@@ -5,6 +5,7 @@ import Testing
 struct SwitchAtTests {
     static let switchCall = ["switch", to, "--json"]
 
+    // spectra-scenario: switch-at / Threshold reached / From 98 to 99 percent
     @Test func `Waits, switches once and confirms`() {
         let h = SwitchAtHarness(ScriptedCswap([.result(0, usage(97)), .result(0, usage(98)), .result(0, usage(99)), .result(0, usage(99, active: to))]))
         let outcome = h.run()
@@ -192,6 +193,7 @@ struct SwitchAtTests {
 
     static let notStopped = "a@example.com 100%, b@example.com 5%; a@example.com shows 100%, but no request stopped by its limit was found yet"
 
+    // spectra-scenario: switch-at / Reached / The error, not the percentage
     @Test func `At 100 percent it switches once, after the limit stopped a request`() {
         let h = SwitchAtHarness(ScriptedCswap([
             .result(0, usage(98)), .result(0, usage(100)), .result(0, usage(100)), .result(0, usage(100)), .result(0, usage(100)), .result(0, usage(100, active: to)),

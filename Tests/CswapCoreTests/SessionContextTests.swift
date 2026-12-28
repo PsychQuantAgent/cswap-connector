@@ -59,6 +59,7 @@ struct SessionContextTests {
 
     func reports() -> EndReports { EndReports(root: temporaryDirectory(), label: Self.label) }
 
+    // spectra-scenario: session-usage-context / Two sessions start / Only the first one
     @Test func `A report is shown at one session start, after the accounts`() throws {
         let reports = reports()
         reports.write("cswap switch report: the queue ended")
@@ -95,6 +96,7 @@ struct SessionContextTests {
         #expect(all == ["the end"])
     }
 
+    // spectra-scenario: switch-at / Cancelled after it ended by itself / One report for one run
     @Test func `A new run keeps an unseen report, and the first report of a run stays`() {
         let reports = reports()
         reports.write("first run")

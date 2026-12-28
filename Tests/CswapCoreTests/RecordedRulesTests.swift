@@ -18,6 +18,7 @@ struct RecordedRulesTests {
         #expect(run("--list").line.split(separator: "\n").count == 2)
     }
 
+    // spectra-scenario: plan-rules / A rule without an option / A note only
     @Test func `A rule the program cannot carry out is a note, and says so`() {
         #expect(run("--add", "never switch during a meeting").line
             == "recorded: 1. never switch during a meeting [note only: the program cannot carry this out, recorded \(time)]")
@@ -56,8 +57,9 @@ struct RecordedRulesTests {
         #expect(run("--list").line.split(separator: "\n").count == 8)
     }
 
-    /// A stored rule must never be taken as agreement to a plan.
-    @Test func `Nothing that runs a plan reads the recorded rules`() throws {
+    /// A stored rule must never be taken as agreement to a queue.
+    // spectra-scenario: plan-rules / There is a queue / Only the command itself reads them
+    @Test func `Nothing that sets a queue or switches reads the recorded rules`() throws {
         let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Sources")
         let users = try FileManager.default.subpathsOfDirectory(atPath: sources.path).filter { $0.hasSuffix(".swift") }.filter {

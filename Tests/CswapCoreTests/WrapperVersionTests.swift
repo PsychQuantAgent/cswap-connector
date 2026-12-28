@@ -109,6 +109,7 @@ extension WrapperInstallTests {
     }
 
     /// As when the clean-up of another session removes the file at that moment: it is there, but does not start.
+    // spectra-scenario: program-install / Removed at that moment / A hook passes, a command fails
     @Test(arguments: [("session-context", Int32(0)), ("stop-failure", 0), ("pending-hint", 0), ("mcp", 0), ("switch-at", 7), ("queue", 7)])
     func `A program that is gone when it is started does not make a hook fail`(command: String, code: Int32) throws {
         _ = try wrapper("mcp").finish()

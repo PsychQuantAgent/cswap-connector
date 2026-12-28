@@ -161,6 +161,7 @@ final class WrapperInstallTests {
         #expect(result.code == 5)
     }
 
+    // spectra-scenario: switch-at / Binary cannot be installed / No download
     @Test(arguments: ["queue", "switch-at", "plan-rules"])
     func `A failed download is reported`(command: String) throws {
         try FileManager.default.removeItem(at: root.appendingPathComponent("release/cswap-connector"))

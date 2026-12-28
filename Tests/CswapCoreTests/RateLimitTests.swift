@@ -15,6 +15,7 @@ struct StopFailureTests {
         return try #require(object["terminalSequence"] as? String)
     }
 
+    // spectra-scenario: switch-proposal / Active account at its limit / No queue, so cswap proposes
     @Test func `Switch writes the pending file and notifies`() throws {
         let output = StopFailureHook.handle(error: "rate_limit", sessionID: "s1", reader: switchReader(), store: store, now: now)
         let sequence = try terminalSequence(output)

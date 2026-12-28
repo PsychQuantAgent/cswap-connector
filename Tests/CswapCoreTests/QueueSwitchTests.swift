@@ -84,6 +84,7 @@ struct QueueSwitchTests {
     }
 
     // spectra-scenario: account-queue / Stopped in the middle / The switch had worked
+    // spectra-scenario: switch-notice / A crash during a switch of the queue / The notice comes with the next look
     @Test func `A switch that a crash cut off is found by the next look`() {
         h.set([a, b, c]) { queue in
             queue.attempt = .init(from: a, to: b, at: start, why: "x", by: .answer, toUsed: "40%", limits: LimitErrors())
@@ -93,7 +94,7 @@ struct QueueSwitchTests {
         h.subject.note(h.list)
         #expect(h.queue?.state == .running && h.queue?.inUse == b)
         #expect(h.history.map(\.to) == [b] && h.history.map(\.at) == [start])
-        #expect(h.notices.count == 1 && h.switches.isEmpty)
+        #expect(h.notices.map(\.at) == [start] && h.switches.isEmpty)
         h.subject.note(h.list)
         #expect(h.history.count == 1)
     }
