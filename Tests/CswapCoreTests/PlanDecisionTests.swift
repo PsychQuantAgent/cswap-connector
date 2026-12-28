@@ -168,8 +168,10 @@ struct PlanDecisionTests {
 
     @Test func `A failed switch is decided again`() {
         let progress = fresh().trying(attempt(a, b))
-        #expect(decide(makePlan(), progress, [99, 5, 5]) == .switchTo(b, skipping: []))
-        #expect(decide(makePlan(), progress, [99, 100, 5]) == .switchTo(c, skipping: [SkippedAccount(email: b, reason: "full at 100%")]))
+        #expect(decide(makePlan(), progress, [99, 5, 5], now: start + 59) == .wait(.retryingLater))
+        #expect(decide(makePlan(), progress, [99, 5, 5], now: start + 60) == .switchTo(b, skipping: []))
+        #expect(decide(makePlan(), progress, [99, 100, 5], now: start + 59) == .wait(.retryingLater))
+        #expect(decide(makePlan(), progress, [99, 100, 5], now: start + 60) == .switchTo(c, skipping: [SkippedAccount(email: b, reason: "full at 100%")]))
     }
 
     @Test func `Its own switch is not a manual one`() {
@@ -184,16 +186,16 @@ struct PlanDecisionTests {
     @Test func `Only an attempt that can still have worked explains its account being active`() {
         let started = fresh().trying(attempt(a, b, finished: false))
         let still = accounts(planUsage(active: a, [99, 5, 5]))
-        let settled = started.failing("exit code 1", exited: true, active: a)
+        let settled = started.failing("exit code 1", exited: true, active: a, at: start)
         #expect(decide(makePlan(), settled, active: b, [99, 5, 5]) == .stop(.switchedByHand(b)))
-        #expect(decide(makePlan(), started.failing("", exited: true, active: nil).noting(still, now: start), active: b, [99, 5, 5]) == .stop(.switchedByHand(b)))
+        #expect(decide(makePlan(), started.failing("", exited: true, active: nil, at: start).noting(still, now: start), active: b, [99, 5, 5]) == .stop(.switchedByHand(b)))
 
         let open = [
-            started.failing("", exited: true, active: nil),
-            started.failing("", exited: false, active: a).noting(still, now: start),
+            started.failing("", exited: true, active: nil, at: start),
+            started.failing("", exited: false, active: a, at: start).noting(still, now: start),
             started.noting(still, now: start),
             // A second try that ended does not settle a first one that may still run.
-            started.trying(attempt(a, b, finished: false)).failing("", exited: true, active: a),
+            started.trying(attempt(a, b, finished: false)).failing("", exited: true, active: a, at: start),
             settled.trying(attempt(a, b, finished: false)),
         ]
         for progress in open { #expect(decide(makePlan(), progress, active: b, [99, 5, 5]) == .confirmed(b)) }

@@ -106,7 +106,7 @@ A plan SHALL end when it has switched to its last unused account, when its deadl
 
 ### Requirement: A failed switch does not end a plan
 
-When `cswap switch` did not make the account active, the plan SHALL decide again at the next check with a new reading.
+When `cswap switch` did not make the account active, the plan SHALL decide again with a new reading, but SHALL NOT run `cswap switch` again before a wait has passed: 1 minute after the first failure, then 2, 5, and 10 minutes after each later one. The wait SHALL hold for every account, SHALL survive a restart, and SHALL start over after a switch that worked.
 
 #### Scenario: Failure followed by a success
 

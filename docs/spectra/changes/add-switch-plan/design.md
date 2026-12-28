@@ -65,6 +65,10 @@ A crash between the two starts the run again. It then finds that the plan has en
 
 The run writes one report file in the data directory before it removes itself, and `--cancel` writes one if the run had not ended by itself. The SessionStart hook renames a file before it reads it, so of several sessions that start at once only one gets it. It does so after `cswap list` has answered, because the hook can be stopped while it waits. A new registration keeps reports that nobody has seen. Reports start with `cswap switch report:`, because `cswap-connector:` starts the line that says cswap could not be read.
 
+### Failed switches are spaced out
+
+Frequent account switching can get accounts flagged, so a failed switch is not repeated at every read. The wait is 1, 2, 5 and then 10 minutes, for a plan and for a single switch. The first read after the wait makes the next attempt, so a long `--interval` is not shortened. A plan stores the wait with its progress. A single switch stores nothing, so after a restart its waits start over.
+
 ### The last reading of the unused accounts is stored
 
 The report and `--status` say why an unused account could not be taken. `--status` and `--cancel` run in another process, so the watcher stores what its last reading said about each unused account whenever that changes.

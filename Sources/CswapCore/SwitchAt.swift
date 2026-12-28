@@ -41,9 +41,10 @@ public struct SwitchAt {
 
     Waits until the active account --from has used --at percent of its 5-hour or
     7-day window, whichever is higher, then runs `cswap switch <to>` and ends. If
-    the switch fails, or the usage of --to is unknown, it tries again at the next
-    read. The switch affects every Claude Code session on this machine. Per-model
-    windows (such as Fable) are not counted.
+    the usage of --to is unknown, it waits until it is known. If the switch fails,
+    it tries again after 1, 2, 5 and then every 10 minutes, because frequent
+    switching can get accounts flagged. The switch affects every Claude Code session
+    on this machine. Per-model windows (such as Fable) are not counted.
 
     A plan (two or more --account, in order)
 
@@ -56,9 +57,10 @@ public struct SwitchAt {
     the list that it has not used yet and that is below its own limit (99 without a
     given usage). A full account is passed over and can be taken at a later switch,
     once its window has reset. An account whose usage cannot be read is not taken.
-    While no account can be taken, the plan waits. A failed switch is tried again at
-    the next read. The plan ends when it has switched to its last unused account,
-    when --until passes, when someone switches by hand, or with --cancel.
+    While no account can be taken, the plan waits. A failed switch is tried again
+    after 1, 2, 5 and then every 10 minutes. The plan ends when it has switched to
+    its last unused account, when --until passes, when someone switches by hand, or
+    with --cancel.
 
     Options
 
@@ -185,6 +187,7 @@ public struct SwitchAt {
         var last = ""
         /// The usage of `from` at the last attempt.
         var reached = ""
+        var retry = RetryWait()
     }
 
     private func watch(
@@ -234,6 +237,8 @@ public struct SwitchAt {
                 switch decision {
                 case .stop(let reason):
                     return stopped(reason, accounts, options, until)
+                case .switchNow where failed.retry.blocks(now()):
+                    break
                 case .switchNow:
                     if failed.count == 0 { log("running `cswap switch \(options.to)`") }
                     failed.reached = used(options.from, accounts)
@@ -241,6 +246,7 @@ public struct SwitchAt {
                     if error != failed.last { log("switch attempt failed: \(error); trying again") }
                     failed.last = error
                     failed.count += 1
+                    failed.retry = failed.retry.failing(at: now())
                 case .wait, .waitForTarget:
                     break
                 }

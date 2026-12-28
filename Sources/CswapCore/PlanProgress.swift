@@ -51,6 +51,8 @@ public struct PlanProgress: Codable, Equatable, Sendable {
     /// Tried since the last switch that worked, at most one per account. One that is not settled can
     /// still turn out to have worked, so its account does not count as chosen by hand.
     public private(set) var attempts: [PlannedSwitch] = []
+    /// Stored, so that a restart does not try again sooner.
+    private(set) var retry = RetryWait()
     /// What the last read said about each account that was unused then.
     private(set) var lastRead: [String: String] = [:]
     public private(set) var ended: Ended?
@@ -75,18 +77,21 @@ public struct PlanProgress: Codable, Equatable, Sendable {
             attempt.lingering = earlier.lingering || !earlier.finished
         }
         next.attempts = attempts.filter { $0.to != attempt.to } + [attempt]
+        // Counts as failed until it is confirmed, so a crash during the switch is waited out too.
+        next.retry = retry.failing(at: attempt.startedAt)
         return next
     }
 
     /// The last attempt came back without `to` being active. `exited` is false when cswap did not end by itself,
     /// `active` is the active account in the read after it.
-    func failing(_ error: String, exited: Bool, active: String?) -> PlanProgress {
+    func failing(_ error: String, exited: Bool, active: String?, at date: Date) -> PlanProgress {
         var next = self
         guard var last = next.attempts.popLast() else { return self }
         last.finished = true
         last.lingering = last.lingering || !exited
         last.error = error
         next.attempts.append(last)
+        next.retry = retry.counting(from: date)
         return active == current ? next.settling() : next
     }
 
@@ -119,6 +124,7 @@ public struct PlanProgress: Codable, Equatable, Sendable {
         var next = self
         next.switches.append(made)
         next.attempts = []
+        next.retry = RetryWait()
         next.current = email
         next.since = made.startedAt
         return next
@@ -167,7 +173,9 @@ public struct PlanProgress: Codable, Equatable, Sendable {
     /// The current step and the state of every account, for `--status`.
     var statusLines: [String] {
         let step = "step \(switches.count + 1) of \(plan.steps.count): \(current) since \(SwitchAt.timestamp(since))"
-        return [step] + plan.steps.enumerated().map { "  \($0 + 1). \($1.email): \(state(of: $1))" }
+        let accounts = plan.steps.enumerated().map { "  \($0 + 1). \($1.email): \(state(of: $1))" }
+        guard ended == nil, attempts.last?.finished == true, let until = retry.until else { return [step] + accounts }
+        return [step] + accounts + ["  the last switch attempt failed; the next one is not before \(SwitchAt.timestamp(until))"]
     }
 
     private func read(_ step: SwitchPlan.Step) -> String {

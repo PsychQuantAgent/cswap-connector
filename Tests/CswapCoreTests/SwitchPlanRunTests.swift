@@ -56,16 +56,43 @@ struct SwitchPlanRunTests {
         #expect(h.switches == [b])
     }
 
-    @Test func `A failed switch is retried at the next check`() {
+    @Test func `A failed switch is tried again after a wait`() {
         h.used[0] = 99
         h.behaviour = [.fails, .fails]
         h.beforeRead = { [h] in if h.at(1) { h.active = c } }
         let progress = h.resume()
         #expect(h.switches == [b, b, b])
-        #expect(progress.switches.first?.startedAt == start + 120)
+        #expect(progress.switches.first?.startedAt == start + 180)
         #expect(progress.switches.first?.attempts == 3)
         #expect(h.lines.filter { $0.hasPrefix("switch attempt failed: a@example.com is still active (cswap: Keychain locked)") }.count == 1)
         #expect(progress.ended?.reason == .switchedByHand(c))
+    }
+
+    @Test func `Failed switches are tried again after 1, 2, 5 and then every 10 minutes`() {
+        h.used[0] = 99
+        h.behaviour = Array(repeating: .fails, count: 20)
+        h.beforeRead = { [h] in if h.at(0.6) { h.active = c } }
+        h.resume()
+        #expect(h.switchTimes == [0, 1, 3, 8, 18, 28].map { start + $0 * 60 })
+    }
+
+    @Test func `The waits start over after a switch that worked`() {
+        h.used = [99, 99, 5]
+        h.beforeRead = { [h] in h.used[1] = h.active == b ? 99 : 5 }
+        h.behaviour = [.fails, .fails, .works, .fails, .works]
+        h.resume()
+        #expect(h.switches == [b, b, b, c, c])
+        #expect(h.switchTimes == [0, 1, 3, 4, 5].map { start + $0 * 60 })
+    }
+
+    @Test func `A wait after a failure also holds for another account and across a restart`() {
+        h.store.save(PlanProgress(plan: makePlan(), startedAt: start).trying(attempt(a, b, finished: false)).failing("busy", exited: true, active: a, at: start))
+        h.used = [99, 100, 5]
+        h.clock = start + 10
+        #expect(h.store.load()?.statusLines.last == "  the last switch attempt failed; the next one is not before \(SwitchAt.timestamp(start + 60))")
+        h.resume()
+        #expect(h.switches == [c])
+        #expect(h.switchTimes == [start + 70])
     }
 
     @Test func `A switch that worked but reported a timeout is not repeated`() {
@@ -355,6 +382,6 @@ struct SwitchPlanRunTests {
         h.used[0] = 99
         h.behaviour = Array(repeating: .fails, count: 5)
         let plan = makePlan(until: start + 300)
-        #expect(h.resume(plan).report.contains("  no switch was made\n  5 failed attempts to switch to b@example.com; the last: a@example.com is still active (cswap: Keychain locked)\n"))
+        #expect(h.resume(plan).report.contains("  no switch was made\n  3 failed attempts to switch to b@example.com; the last: a@example.com is still active (cswap: Keychain locked)\n"))
     }
 }

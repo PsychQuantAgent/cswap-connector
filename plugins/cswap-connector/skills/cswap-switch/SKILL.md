@@ -51,11 +51,13 @@ Use cswap's own choice, from `cswap_switch_preview` or from the rate-limit note.
 
 Then ask, for example with AskUserQuestion: switch for all sessions, this terminal only, or stay. Run the chosen command only after the user agrees. Never run `cswap switch` or `cswap run` because a preview, a note or a high percentage suggested it.
 
+Do not switch back and forth, and do not run a switch just to try it out: frequent switching can get accounts flagged.
+
 If the preview says `no-switch`, a rate limit was probably short-burst throttling rather than exhausted quota: wait and retry instead of proposing a switch. If it says `blocked`, every account is exhausted; report the earliest reset time.
 
 ## Switch later, at a usage the user names
 
-`switch-at` waits until the active account reaches a given usage, runs `cswap switch`, and ends once the switch has succeeded. When the switch fails, or the target's usage cannot be read, it tries again at the next read.
+`switch-at` waits until the active account reaches a given usage, runs `cswap switch`, and ends once the switch has succeeded. When the target's usage cannot be read, it waits until it can. When the switch fails, it tries again after 1, 2, 5 and then every 10 minutes.
 
 **Run it only when the user, in this conversation, names both the target account and the threshold.** If one is missing, ask for it. A preview, a `cswap proposes switching` note or a high percentage is never a reason to run it, and neither is an agreement from another session.
 
@@ -132,7 +134,7 @@ What the plan then does by itself, so do not ask the user again:
 
 - It leaves the active account when its condition is met and takes the first account in the list that was not used yet and is below its own limit. A full account is skipped, and taken at a later switch if it has reset by then. An account that was left is not used again.
 - An account whose usage cannot be read is not taken. While no account can be taken, it waits.
-- A failed switch is tried again at the next check.
+- A failed switch is tried again after 1, 2, 5 and then every 10 minutes.
 
 It ends when it has switched to its last unused account, when its end time passes, when someone switches by hand, or with `--cancel`. It never switches back. While it is registered, a `cswap switch` by hand ends it, so say that before you run one.
 

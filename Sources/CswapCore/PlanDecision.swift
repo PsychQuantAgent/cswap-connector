@@ -11,6 +11,8 @@ public enum PlanDecision: Equatable, Sendable {
         case staying
         /// The leave condition is met, but every unused account is full or unreadable.
         case noneAvailable
+        /// A switch failed not long ago.
+        case retryingLater
     }
 
     case stop(PlanEnd)
@@ -36,7 +38,9 @@ public enum PlanDecision: Equatable, Sendable {
 
         var skipped: [SkippedAccount] = []
         for step in progress.unused {
-            guard let obstacle = obstacle(step, accounts, now) else { return .switchTo(step.email, skipping: skipped) }
+            guard let obstacle = obstacle(step, accounts, now) else {
+                return progress.retry.blocks(now) ? .wait(.retryingLater) : .switchTo(step.email, skipping: skipped)
+            }
             skipped.append(SkippedAccount(email: step.email, reason: obstacle))
         }
         return .wait(.noneAvailable)

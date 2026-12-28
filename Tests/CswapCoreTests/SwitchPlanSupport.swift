@@ -17,6 +17,7 @@ func planUsage(active: String?, _ used: [Double?], firstResets: String? = farRes
 }
 
 /// Runs a plan against a cswap that behaves: `switch` makes the named account active.
+/// Never replace it with the real cswap: frequent account switching can get accounts flagged.
 /// The clock moves only with `sleep`. The progress file is real, in a temporary directory.
 final class PlanHarness: CommandRunner, @unchecked Sendable {
     struct Crash: Error {}
@@ -34,6 +35,7 @@ final class PlanHarness: CommandRunner, @unchecked Sendable {
     /// Runs before each read, to move usage or time on.
     var beforeRead: () -> Void = {}
     private(set) var switches: [String] = []
+    private(set) var switchTimes: [Date] = []
     private(set) var reads = 0
     private(set) var lines: [String] = []
 
@@ -47,6 +49,7 @@ final class PlanHarness: CommandRunner, @unchecked Sendable {
         }
         let target = arguments[1]
         switches.append(target)
+        switchTimes.append(clock)
         switch behaviour.isEmpty ? .works : behaviour.removeFirst() {
         case .works: active = target
         case .fails: return CommandResult(exitCode: 1, stdout: Data(#"{"schemaVersion":1,"error":{"message":"Keychain locked"}}"#.utf8))

@@ -20,7 +20,7 @@ cswap-connector switch-at --status | --cancel
 ```
 
 - It compares `--at` with the higher of the 5-hour and 7-day windows. Per-model windows are not counted.
-- It never moves on to a third account and never switches back. If `cswap switch` fails, or the target's usage cannot be read, it tries again at the next read. It ends without switching if you switch by hand, if the target is full or no longer in `cswap list`, or at `--until` (by default, the 7-day reset of `--from`).
+- It never moves on to a third account and never switches back. If the target's usage cannot be read, it waits until it can. If `cswap switch` fails, it tries again after 1, 2, 5 and then every 10 minutes, because frequent switching can get accounts flagged. It ends without switching if you switch by hand, if the target is full or no longer in `cswap list`, or at `--until` (by default, the 7-day reset of `--from`).
 - The switch affects all Claude Code sessions on the machine.
 - Claude sets it up only when you name the target account and the threshold, and uses `--background`: a LaunchAgent keeps it running after the session closes and after a restart, and it removes itself when it ends. Only one can run at a time.
 - Ask Claude for its status, or to cancel it. The log is `switch-at.log` in the plugin's data directory. Cancel it before you uninstall the plugin, because uninstalling deletes the binary it runs.
@@ -45,7 +45,7 @@ cswap-connector switch-at --account a@example.com --account b@example.com --at 9
   - A usage: at exactly that percentage, also in the last hour.
   - A time with a UTC offset: at that time, or earlier by the rule for no `--at`.
 - When the active account's condition is met, the plan switches to the first account in the list that it has not used yet and that is below its own limit (99% without a given usage). A full account is skipped, and can be used at a later switch once it has reset. An account whose usage cannot be read is not taken. If none can be taken, the plan waits. An account the plan has left is not used again.
-- The plan ends when it has switched to its last unused account, which then stays in use, when `--until` passes, when someone switches by hand, or with `--cancel`. It never switches back. A failed switch is tried again at the next check.
+- The plan ends when it has switched to its last unused account, which then stays in use, when `--until` passes, when someone switches by hand, or with `--cancel`. It never switches back. A failed switch is tried again after 1, 2, 5 and then every 10 minutes, also across a restart.
 - `--dry-run` shows the whole plan and what would happen now. Without `--until` it uses the latest 7-day reset of the accounts and shows it; `--background` needs `--until` written out.
 - Progress is stored, so the plan goes on after a restart or a crash without repeating a switch. `--status` shows the current step and the state of every account.
 - One switch or one plan can be registered at a time.

@@ -30,6 +30,7 @@ All five entry points are subcommands of one Swift binary (`Sources/`), reached 
 - Only `AccountSwitcher` runs `cswap switch`; `ReaderTests` scans the sources for it. No hook starts `switch-at`, and no MCP tool switches.
 - A LaunchAgent written by an older version starts the binary of the current one after an update, so `--registered` and its arguments must keep working, and so must the stored `*.plan.json`.
 - Never try `--background` out under the default label. Set `CSWAP_CONNECTOR_AGENT_LABEL` and put a fake `cswap` first on `PATH`.
+- Failed switches are spaced out by `RetryWait` (1, 2, 5, then every 10 minutes), because frequent switching can get accounts flagged. Never retry a switch at every read. For the same reason, tests and manual checks never run a real switch; see the root `CLAUDE.md`.
 - No dependency from claude-hot-limit on this plugin (limiter integration is claude-hot-limit#43).
 - Fail open: missing cswap, errors, timeouts or a `schemaVersion` mismatch produce at most one line, never a blocked session. `switch-at` is not a hook: it has its own exit codes, and the wrapper exits 7 for it instead of 0.
 

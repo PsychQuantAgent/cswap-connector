@@ -12,4 +12,5 @@ Notes for released versions are on the [releases page](https://github.com/PsychQ
 
 ### Changed
 
+- `switch-at` tries a failed switch again after 1, 2, 5 and then every 10 minutes instead of at every read, because frequent account switching can get accounts flagged (#13).
 - `switch-at --cancel` adds a line to the log, so `--status` shows that the last run was cancelled.

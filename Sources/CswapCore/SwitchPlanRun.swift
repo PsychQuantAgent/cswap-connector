@@ -126,7 +126,7 @@ extension SwitchAt {
                 let lastError = before.attempts.last?.error
                 if let failed = self.attempt(email) {
                     if failed.error != lastError { log("switch attempt failed: \(failed.error); trying again") }
-                    _ = save(progress.failing(failed.error, exited: failed.exited, active: failed.active))
+                    _ = save(progress.failing(failed.error, exited: failed.exited, active: failed.active, at: now()))
                 } else {
                     confirm(email)
                 }

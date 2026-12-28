@@ -120,7 +120,7 @@ struct SwitchAtTests {
 
     static let busy = StubRunner.Response.result(1, #"{"schemaVersion":1,"error":{"type":"SwitchError","message":"lock\nbusy"}}"#)
 
-    @Test func `A failed attempt is tried again at the next read, until one succeeds`() {
+    @Test func `A failed attempt is tried again after a wait, until one succeeds`() {
         let h = SwitchAtHarness(ScriptedCswap(
             [.result(0, usage(98)), .result(0, usage(99)), .result(0, usage(99)), .result(0, usage(100)), .result(0, usage(100, active: to))],
             onSwitch: [Self.busy, .result(0, "{}")]))
@@ -159,11 +159,23 @@ struct SwitchAtTests {
 
     @Test func `Attempts that keep failing end at until`() {
         let h = SwitchAtHarness(ScriptedCswap([.result(0, usage(99))], onSwitch: [Self.busy]))
-        let outcome = h.run(until: start + 150)
+        let outcome = h.run(until: start + 200)
         #expect(outcome.exit == .switchFailed)
         #expect(outcome.line.hasPrefix("switch failed: tried 3 times before "))
         #expect(h.cswap.switches.count == 3)
         #expect(h.lines.filter { $0.contains("attempt failed") }.count == 1)
+    }
+
+    @Test func `Failed attempts are repeated after 1, 2, 5 and then every 10 minutes`() {
+        let h = SwitchAtHarness(ScriptedCswap([.result(0, usage(99))], onSwitch: [Self.busy]))
+        #expect(h.run(until: start + 40 * 60).exit == .switchFailed)
+        #expect(h.switchTimes == [0, 1, 3, 8, 18, 28, 38].map { start + $0 * 60 })
+    }
+
+    @Test func `A long interval is not shortened by a failure`() {
+        let h = SwitchAtHarness(ScriptedCswap([.result(0, usage(99))], onSwitch: [Self.busy]))
+        _ = h.run(until: start + 3600, interval: 1500)
+        #expect(h.switchTimes == [0, 1500, 3000].map { start + $0 })
     }
 
     @Test func `Until passing during the read after a failed attempt is a failed switch`() {
