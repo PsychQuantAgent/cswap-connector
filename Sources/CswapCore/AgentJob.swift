@@ -49,6 +49,6 @@ enum AgentJob: Equatable, Sendable {
 extension SwitchAtOptions {
     /// What the next session start tells Claude about a registered switch that ended.
     public func report(_ line: String, at date: Date) -> String {
-        "cswap-connector: the switch from \(from) to \(to) at \(AccountsBlock.formatPercent(at)) ended at \(SwitchAt.timestamp(date)): \(line)"
+        "\(EndReports.heading) the switch from \(from) to \(to) at \(AccountsBlock.formatPercent(at)) ended at \(SwitchAt.timestamp(date)): \(line)"
     }
 }

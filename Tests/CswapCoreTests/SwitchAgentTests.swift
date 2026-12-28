@@ -378,9 +378,10 @@ struct SwitchAgentTests {
         #expect(try agent.cancel().get() == "cancelled: \(makePlan().text)")
         #expect(agent.progress.load()?.ended?.reason == .cancelled)
         #expect(agent.reports.take() == ["""
-        cswap-connector: the switch plan ended at \(SwitchAt.timestamp(start)): it was cancelled.
+        cswap switch report: the switch plan ended at \(SwitchAt.timestamp(start)): it was cancelled.
           no switch was made
-          never used: b@example.com, c@example.com
+          never used: b@example.com, not read yet
+          never used: c@example.com, not read yet
         """])
         #expect(agent.status().hasPrefix("nothing is registered; the last one ended with:\n  \(SwitchAt.timestamp(start)) cancelled\n"))
     }
@@ -389,7 +390,7 @@ struct SwitchAgentTests {
         _ = register()
         _ = agent.cancel()
         #expect(agent.reports.take() == [
-            "cswap-connector: the switch from a@example.com to b@example.com at 99% ended at \(SwitchAt.timestamp(start)): cancelled",
+            "cswap switch report: the switch from a@example.com to b@example.com at 99% ended at \(SwitchAt.timestamp(start)): cancelled",
         ])
     }
 

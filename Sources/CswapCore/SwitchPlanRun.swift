@@ -94,7 +94,7 @@ extension SwitchAt {
 
         var lastStatus = ""
         while true {
-            let over = progress.unused.isEmpty || (now() >= plan.until && progress.attempts.isEmpty)
+            let over = progress.unused.isEmpty || (now() >= plan.until && progress.attempts.allSatisfy(\.settled))
             // Each read creates Foundation process and pipe objects; free them now, since this can run for days.
             let reading = over ? nil : autoreleasepool { reader.accounts() }
             let accounts = try? reading?.get()
@@ -104,7 +104,8 @@ extension SwitchAt {
                 if status != lastStatus { log(status) }
                 lastStatus = status
             }
-            if unsaved { _ = save(progress) }
+            let noted = accounts.map { progress.noting($0, now: now()) } ?? progress
+            if unsaved || noted != progress { _ = save(noted) }
 
             switch decision {
             case .stop(let reason):
@@ -123,9 +124,9 @@ extension SwitchAt {
                     break
                 }
                 let lastError = before.attempts.last?.error
-                if let error = self.attempt(email) {
-                    if error != lastError { log("switch attempt failed: \(error); trying again") }
-                    _ = save(progress.failing(error))
+                if let failed = self.attempt(email) {
+                    if failed.error != lastError { log("switch attempt failed: \(failed.error); trying again") }
+                    _ = save(progress.failing(failed.error, exited: failed.exited, active: failed.active))
                 } else {
                     confirm(email)
                 }

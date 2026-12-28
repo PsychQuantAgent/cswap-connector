@@ -65,8 +65,18 @@ A plan SHALL end when it has switched to its last unused account, when its deadl
 
 #### Scenario: Manual switch
 
-- **WHEN** the plan put b in use and c is active, without an attempt by the plan to switch to c
+- **WHEN** the plan put b in use and c is active, and the plan did not try to switch to c
 - **THEN** the plan ends and runs no further switch
+
+#### Scenario: Manual switch to an account that a failed attempt did not reach
+
+- **WHEN** `cswap switch` to b ended with an error, a later reading shows a still active, and then b is active
+- **THEN** the plan ends, because that attempt can no longer have worked
+
+#### Scenario: Attempt with an open outcome
+
+- **WHEN** `cswap switch` to b timed out, was cut off by a crash, or was not followed by a reading, and then b is active
+- **THEN** the plan takes it as its own switch and goes on
 
 #### Scenario: Last account
 
@@ -107,7 +117,7 @@ The plan SHALL store each attempt before it runs `cswap switch`, and each result
 
 ### Requirement: The status shows every account of a plan
 
-`--status` SHALL show the current step and, for each account, whether it is in use, was used, was skipped, or was not used yet, with its leave condition. It SHALL show the same after the plan has ended, until something else is registered.
+`--status` SHALL show the current step and, for each account, whether it is in use, was used, was skipped, or was not used yet, with its leave condition. For an account that was not used, it SHALL also show what the last reading said: full, unreadable, its leave time has passed, or free. It SHALL show the same after the plan has ended, until something else is registered.
 
 #### Scenario: One switch done, one account skipped
 

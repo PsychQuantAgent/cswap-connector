@@ -24,7 +24,7 @@ public enum PlanDecision: Equatable, Sendable {
         if progress.unused.isEmpty { return .stop(.lastAccount) }
         let active = accounts?.first { $0.active == true }?.email
         // Before the deadline and before "by hand": this is the plan's own switch.
-        if let active, active != progress.current, progress.attempts.contains(where: { $0.to == active }) { return .confirmed(active) }
+        if let active, active != progress.current, progress.attempts.contains(where: { $0.to == active && !$0.settled }) { return .confirmed(active) }
         if now >= plan.until { return .stop(.deadline) }
         guard let accounts else { return .wait(.noReading) }
         guard let active else { return .wait(.noActiveAccount) }
@@ -57,7 +57,7 @@ public enum PlanDecision: Equatable, Sendable {
         // It would be left again at once.
         if let time = step.leave.time, now >= time { return "its leave time \(SwitchAt.timestamp(time)) has passed" }
         let reading = reading(step.email, accounts, now)
-        guard case .known(let used) = reading, used < step.leave.limit else { return reading.text }
-        return nil
+        guard case .known(let used) = reading else { return "usage \(reading.text)" }
+        return used < step.leave.limit ? nil : "full at \(reading.text)"
     }
 }

@@ -28,9 +28,9 @@ The user can also agree in advance: "when this account reaches 99%, switch to b@
 | MCP tool `cswap_usage` | Any time mid-session | The same block, plus the accounts as JSON |
 | MCP tool `cswap_switch_preview` | Any time mid-session | `switch` with cswap's proposed account, `no-switch`, or `blocked` (every account exhausted) |
 | A `cswap proposes switching to account …` note before a prompt | After a rate-limit failure in this session | cswap's proposal, recorded when the failure happened |
-| A `cswap-connector: the switch … ended` or `the switch plan ended` report below the accounts block | Once, at the first session start after a registered switch or plan ended | What was switched and when, with the usage read then, what was skipped, and why it ended. Tell the user in your next reply. |
+| A report below the accounts block that starts with `cswap switch report:` | Once, at the first session start after a registered switch or plan ended | What was switched and when, with the usage read then, what was skipped, which accounts were never used and why, and why it ended. Tell the user in your next reply. |
 
-A line starting with `cswap-connector:` means cswap could not be read: it is not installed, it returned an error or timed out, or its version is unsupported. Say so in one sentence and carry on; do not retry in a loop.
+A line starting with `cswap-connector:` means there is no account usage: cswap is not installed, returned an error or timed out, its version is unsupported, or the plugin's own binary is not installed yet. A line starting with `cswap switch report:` is something else: it says how a registered switch or plan ended. Say so in one sentence and carry on; do not retry in a loop.
 
 ## When to look before acting
 
@@ -135,7 +135,7 @@ What the plan then does by itself, so do not ask the user again:
 
 It ends when it has switched to its last unused account, when its end time passes, when someone switches by hand, or with `--cancel`. It never switches back. While it is registered, a `cswap switch` by hand ends it, so say that before you run one.
 
-To change a registered plan: draft and confirm the new one, `--cancel` the old one, then register. `--status` shows the current step and, for each account, whether it was used, skipped or is still to come.
+To change a registered plan: draft and confirm the new one, `--cancel` the old one, then register. `--status` shows the current step and, for each account, whether it was used, skipped or is still to come, and why it could not be taken at the last reading.
 
 ## After a switch
 

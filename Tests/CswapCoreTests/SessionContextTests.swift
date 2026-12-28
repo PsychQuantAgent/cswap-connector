@@ -61,11 +61,11 @@ struct SessionContextTests {
 
     @Test func `A report is shown at one session start, after the accounts`() throws {
         let reports = reports()
-        reports.write("cswap-connector: the switch plan ended")
+        reports.write("cswap switch report: the switch plan ended")
         let (r, _) = reader(list: .result(0, Fixture.text("list_ok.json")))
         let first = try additionalContext(SessionContext.output(reader: r, block: block, reports: reports))
         #expect(first.hasPrefix("cswap accounts\n"))
-        #expect(first.hasSuffix("\n\ncswap-connector: the switch plan ended\n\n" + EndReports.instruction))
+        #expect(first.hasSuffix("\n\ncswap switch report: the switch plan ended\n\n" + EndReports.instruction))
         let second = try additionalContext(SessionContext.output(reader: r, block: block, reports: reports))
         #expect(second == block.render(try accounts()))
         #expect(try FileManager.default.contentsOfDirectory(atPath: reports.root.path).isEmpty)

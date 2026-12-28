@@ -2,6 +2,8 @@ import Foundation
 
 /// How runs of `switch-at` ended, kept until the next session start has told Claude.
 public struct EndReports: Sendable {
+    /// Starts every report. Not `cswap-connector:`, which starts the line that says cswap could not be read.
+    static let heading = "cswap switch report:"
     /// Appended by the hook, because its reader is Claude.
     static let instruction = "This is shown once. Tell the user about it in your next reply, and set up nothing new unless the user asks."
 

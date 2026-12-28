@@ -28,6 +28,11 @@ public struct PlannedSwitch: Codable, Equatable, Sendable {
     public var attempts = 1
     /// False while `cswap switch` runs. Still false in the file after a crash during the switch.
     public var finished = false
+    /// One of the tries was never seen to end, so it may still take effect.
+    var lingering = false
+    /// Every try ended by itself, and a later read still showed `from`. It can no longer turn out to
+    /// have worked, so if `to` is active after that, someone switched by hand.
+    var settled = false
     public var error: String?
 }
 
@@ -43,9 +48,11 @@ public struct PlanProgress: Codable, Equatable, Sendable {
     public private(set) var current: String
     public private(set) var since: Date
     public private(set) var switches: [PlannedSwitch] = []
-    /// Tried since the last switch that worked, at most one per account. Any of them can still turn
-    /// out to have worked, so none of these accounts counts as chosen by hand.
+    /// Tried since the last switch that worked, at most one per account. One that is not settled can
+    /// still turn out to have worked, so its account does not count as chosen by hand.
     public private(set) var attempts: [PlannedSwitch] = []
+    /// What the last read said about each account that was unused then.
+    private(set) var lastRead: [String: String] = [:]
     public private(set) var ended: Ended?
 
     init(plan: SwitchPlan, startedAt: Date) {
@@ -63,18 +70,44 @@ public struct PlanProgress: Codable, Equatable, Sendable {
     func trying(_ attempt: PlannedSwitch) -> PlanProgress {
         var next = self
         var attempt = attempt
-        attempt.attempts += attempts.first { $0.to == attempt.to }?.attempts ?? 0
+        if let earlier = attempts.first(where: { $0.to == attempt.to }) {
+            attempt.attempts += earlier.attempts
+            attempt.lingering = earlier.lingering || !earlier.finished
+        }
         next.attempts = attempts.filter { $0.to != attempt.to } + [attempt]
         return next
     }
 
-    /// The last attempt came back without `to` being active.
-    func failing(_ error: String) -> PlanProgress {
+    /// The last attempt came back without `to` being active. `exited` is false when cswap did not end by itself,
+    /// `active` is the active account in the read after it.
+    func failing(_ error: String, exited: Bool, active: String?) -> PlanProgress {
         var next = self
         guard var last = next.attempts.popLast() else { return self }
         last.finished = true
+        last.lingering = last.lingering || !exited
         last.error = error
         next.attempts.append(last)
+        return active == current ? next.settling() : next
+    }
+
+    /// A read after all attempts so far still shows `current` in use.
+    private func settling() -> PlanProgress {
+        var next = self
+        next.attempts = attempts.map { attempt in
+            var attempt = attempt
+            attempt.settled = attempt.settled || (attempt.finished && !attempt.lingering)
+            return attempt
+        }
+        return next
+    }
+
+    /// Takes in a read made after all attempts so far.
+    func noting(_ accounts: [Account], now: Date) -> PlanProgress {
+        var next = accounts.first { $0.active == true }?.email == current ? settling() : self
+        next.lastRead = Dictionary(uniqueKeysWithValues: unused.map { step in
+            let free = "free at \(PlanDecision.reading(step.email, accounts, now).text)"
+            return (step.email, PlanDecision.obstacle(step, accounts, now) ?? free)
+        })
         return next
     }
 
@@ -114,7 +147,7 @@ public struct PlanProgress: Codable, Equatable, Sendable {
 
     /// What the next session start tells Claude.
     public var report: String {
-        var lines = ["cswap-connector: the switch plan ended at \(SwitchAt.timestamp(ended?.at ?? since)): \(reasonText)."]
+        var lines = ["\(EndReports.heading) the switch plan ended at \(SwitchAt.timestamp(ended?.at ?? since)): \(reasonText)."]
         lines += switches.map { made in
             let skipped = made.skipped.map { "\($0.email) (\($0.reason))" }.joined(separator: ", ")
             return "  \(SwitchAt.timestamp(made.startedAt)) \(made.from) (\(made.fromUsed)) -> \(made.to) (\(made.toUsed))"
@@ -127,7 +160,7 @@ public struct PlanProgress: Codable, Equatable, Sendable {
             }
             return "  \(attempt.attempts) failed attempt\(attempt.attempts == 1 ? "" : "s") to switch to \(attempt.to); the last: \(attempt.error ?? "no reason given")"
         }
-        if !unused.isEmpty { lines.append("  never used: \(unused.map(\.email).joined(separator: ", "))") }
+        lines += unused.map { "  never used: \($0.email), \(read($0))" }
         return lines.joined(separator: "\n")
     }
 
@@ -137,6 +170,10 @@ public struct PlanProgress: Codable, Equatable, Sendable {
         return [step] + plan.steps.enumerated().map { "  \($0 + 1). \($1.email): \(state(of: $1))" }
     }
 
+    private func read(_ step: SwitchPlan.Step) -> String {
+        lastRead[step.email].map { "\($0) when last read" } ?? "not read yet"
+    }
+
     private func state(of step: SwitchPlan.Step) -> String {
         if step.email == current {
             return ended == nil ? "in use, leaves at \(step.leave.text)" : "in use when the plan ended"
@@ -144,11 +181,13 @@ public struct PlanProgress: Codable, Equatable, Sendable {
         if let left = switches.first(where: { $0.from == step.email }) {
             return "used, left \(SwitchAt.timestamp(left.startedAt)) at \(left.fromUsed)"
         }
+        guard ended == nil else { return "never used, \(read(step))" }
+        let unused = "not used yet, \(lastRead[step.email] == nil ? "" : read(step) + ", ")leaves at \(step.leave.text)"
         for made in switches.reversed() {
             guard let skipped = made.skipped.first(where: { $0.email == step.email }) else { continue }
-            return "skipped \(SwitchAt.timestamp(made.startedAt)) (\(skipped.reason)), not used yet, leaves at \(step.leave.text)"
+            return "skipped \(SwitchAt.timestamp(made.startedAt)) (\(skipped.reason)), \(unused)"
         }
-        return "not used yet, leaves at \(step.leave.text)"
+        return unused
     }
 }
 

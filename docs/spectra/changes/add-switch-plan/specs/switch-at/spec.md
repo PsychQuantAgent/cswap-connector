@@ -18,7 +18,7 @@
 
 ### Requirement: The end is reported at the next session start
 
-When a registered switch or plan has ended, also with `--cancel`, it SHALL leave one report: each switch with its time and the usage read then, the skipped accounts, and why it ended. A new registration SHALL keep a report that has not been shown.
+When a registered switch or plan has ended, also with `--cancel`, it SHALL leave one report: each switch with its time and the usage read then, the skipped accounts, each account that was never used with the reason it could not be taken at the last reading, and why it ended. The report SHALL start with `cswap switch report:` and not with `cswap-connector:`. A new registration SHALL keep a report that has not been shown.
 
 #### Scenario: Cancelled after it ended by itself
 

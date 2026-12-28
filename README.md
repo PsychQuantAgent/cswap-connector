@@ -47,7 +47,7 @@ cswap-connector switch-at --account a@example.com --account b@example.com --at 9
 - Progress is stored, so the plan goes on after a restart or a crash without repeating a switch. `--status` shows the current step and the state of every account.
 - One switch or one plan can be registered at a time.
 
-When a registered switch or plan has ended, the next Claude Code session start tells Claude once: each switch with its time and the usage read then, the skipped accounts, and why it ended.
+When a registered switch or plan has ended, the next Claude Code session start tells Claude once: each switch with its time and the usage read then, the skipped accounts, the accounts that were never used and why, and why it ended. This report starts with `cswap switch report:`.
 
 This repo is both the plugin and a single-plugin marketplace. Design: [PsychQuantAgent/claude-hot-limit#42](https://github.com/PsychQuantAgent/claude-hot-limit/issues/42).
 

@@ -21,7 +21,7 @@ func planUsage(active: String?, _ used: [Double?]) -> String {
 final class PlanHarness: CommandRunner, @unchecked Sendable {
     struct Crash: Error {}
     /// How one `cswap switch` goes.
-    enum SwitchBehaviour { case works, fails, worksButTimesOut }
+    enum SwitchBehaviour { case works, fails, timesOut, worksButTimesOut }
 
     let store = PlanProgressStore(root: temporaryDirectory(), label: "com.example.plan-test")
     var clock = start
@@ -48,6 +48,7 @@ final class PlanHarness: CommandRunner, @unchecked Sendable {
         switch behaviour.isEmpty ? .works : behaviour.removeFirst() {
         case .works: active = target
         case .fails: return CommandResult(exitCode: 1, stdout: Data(#"{"schemaVersion":1,"error":{"message":"Keychain locked"}}"#.utf8))
+        case .timesOut: throw CommandFailure.timedOut
         case .worksButTimesOut: active = target; throw CommandFailure.timedOut
         }
         return CommandResult(exitCode: 0, stdout: Data(#"{"schemaVersion":1,"switched":true}"#.utf8))

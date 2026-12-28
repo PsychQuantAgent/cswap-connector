@@ -28,7 +28,7 @@ struct SwitchPlanRunTests {
         }
         let progress = h.resume()
         #expect(h.switches == [c, b])
-        #expect(progress.switches.map(\.skipped) == [[SkippedAccount(email: b, reason: "100%")], []])
+        #expect(progress.switches.map(\.skipped) == [[SkippedAccount(email: b, reason: "full at 100%")], []])
         #expect(progress.switches.last?.startedAt == start + 3 * 3600)
         #expect(progress.ended?.reason == .lastAccount)
     }
@@ -82,6 +82,55 @@ struct SwitchPlanRunTests {
         #expect(progress.ended == PlanProgress.Ended(reason: .switchedByHand(c), at: start + 3600))
         #expect(h.switches.isEmpty)
         #expect(progress.endLine == "plan ended: c@example.com is active instead of a@example.com, so someone switched by hand")
+    }
+
+    @Test func `A manual switch to an account that a failed attempt did not reach ends the plan`() {
+        h.used[0] = 99
+        h.behaviour = [.fails]
+        h.beforeRead = { [h] in
+            // Full from then on, so that the plan does not try again.
+            if h.at(0.01) { h.used = [99, 100, 100] }
+            if h.at(1) { h.active = b }
+        }
+        let progress = h.resume()
+        #expect(h.switches == [b])
+        #expect(progress.switches.isEmpty)
+        #expect(progress.ended == PlanProgress.Ended(reason: .switchedByHand(b), at: start + 3600))
+    }
+
+    @Test func `A failed attempt without a reading since can still have worked`() {
+        h.used[0] = 99
+        h.behaviour = [.fails]
+        h.beforeRead = { [h] in
+            h.readable = h.switches.isEmpty || h.at(0.5)
+            if h.at(0.5) { h.active = b }
+            if h.at(1) { h.active = c }
+        }
+        #expect(h.resume().switches.map(\.to) == [b])
+    }
+
+    @Test func `The first reading after a failed attempt settles it`() {
+        h.used[0] = 99
+        h.behaviour = [.fails]
+        h.beforeRead = { [h] in
+            h.readable = h.switches.isEmpty || h.at(0.5)
+            if !h.switches.isEmpty { h.used = [99, 100, 100] }
+            if h.at(1) { h.active = b }
+        }
+        #expect(h.resume().ended?.reason == .switchedByHand(b))
+    }
+
+    @Test func `A switch that timed out can still take effect later`() {
+        h.used[0] = 99
+        h.behaviour = [.timesOut]
+        h.beforeRead = { [h] in
+            if h.at(0.01) { h.used = [99, 100, 100] }
+            if h.at(1) { h.active = b }
+            if h.at(2) { h.active = c }
+        }
+        let progress = h.resume()
+        #expect(progress.switches.map(\.to) == [b])
+        #expect(progress.ended?.reason == .switchedByHand(c))
     }
 
     @Test func `The deadline ends the plan`() {
@@ -190,7 +239,7 @@ struct SwitchPlanRunTests {
         h.used = [99, 100, 5]
         let outcome = preview(leaves: [.usage(99), .usage(99), .time(start + 7200)])
         #expect(outcome.exit == .switched)
-        #expect(outcome.line == "would switch: to c@example.com now, skipping b@example.com (100%)")
+        #expect(outcome.line == "would switch: to c@example.com now, skipping b@example.com (full at 100%)")
         #expect(h.lines == ["""
         plan until \(SwitchAt.timestamp(planEnd)), checking every 60 s:
           1. a@example.com: 99% now, leaves at 99%
@@ -205,7 +254,7 @@ struct SwitchPlanRunTests {
         h.used = [99, 100, nil]
         #expect(preview() == SwitchAtOutcome(
             exit: .wouldWait,
-            line: "would keep waiting: a@example.com is at 99%, but no unused account can be taken: b@example.com 100%, c@example.com unknown (unavailable)"))
+            line: "would keep waiting: a@example.com is at 99%, but no unused account can be taken: b@example.com full at 100%, c@example.com usage unknown (unavailable)"))
     }
 
     @Test func `The default deadline is the latest weekly reset in the plan`() {
@@ -238,10 +287,42 @@ struct SwitchPlanRunTests {
         h.beforeRead = { [h] in if h.at(2) { h.active = a } }
         let time = { SwitchAt.timestamp(start + $0) }
         #expect(h.resume().report == """
-        cswap-connector: the switch plan ended at \(time(7200)): a@example.com is active instead of c@example.com, so someone switched by hand.
-          \(time(0)) a@example.com (99%) -> c@example.com (5%), skipped b@example.com (100%)
-          never used: b@example.com
+        cswap switch report: the switch plan ended at \(time(7200)): a@example.com is active instead of c@example.com, so someone switched by hand.
+          \(time(0)) a@example.com (99%) -> c@example.com (5%), skipped b@example.com (full at 100%)
+          never used: b@example.com, full at 100% when last read
         """)
+    }
+
+    @Test func `The report and the status say why each account was never used`() {
+        let leave = start + 3600
+        let plan = SwitchPlan(steps: [a, b, c].map { .init(email: $0, leave: $0 == c ? .time(leave) : .usage(99)) }, until: planEnd, interval: 60)
+        h.used = [99, nil, 100]
+        let progress = h.resume(plan)
+        #expect(progress.report.contains("""
+          no switch was made
+          never used: b@example.com, usage unknown (unavailable) when last read
+          never used: c@example.com, its leave time \(SwitchAt.timestamp(leave)) has passed when last read
+        """))
+        #expect(progress.statusLines.dropFirst(2) == [
+            "  2. b@example.com: never used, usage unknown (unavailable) when last read",
+            "  3. c@example.com: never used, its leave time \(SwitchAt.timestamp(leave)) has passed when last read",
+        ])
+    }
+
+    @Test func `The report says when an unused account was free`() {
+        h.beforeRead = { [h] in if h.at(1) { h.active = c } }
+        #expect(h.resume().report.contains("\n  never used: b@example.com, free at 5% when last read\n"))
+    }
+
+    @Test func `The status of a running plan says why an account cannot be taken now`() {
+        h.used = [99, 100, 100]
+        var lines: [String] = []
+        h.beforeRead = { [h] in
+            if h.at(1), lines.isEmpty { lines = h.store.load()?.statusLines ?? [] }
+            if h.at(2) { h.active = c }
+        }
+        h.resume()
+        #expect(lines.last == "  3. c@example.com: not used yet, full at 100% when last read, leaves at 99%")
     }
 
     @Test func `The report names a switch that never worked`() {

@@ -53,7 +53,7 @@ An unreadable account is passed over for a later one that qualifies, and stays u
 
 The progress file gets the attempt first, then `cswap switch` runs, then the result is stored. After a crash in between, rule 2 finds the switch that worked. `cswap` runs in its own process group and can outlive the watcher, so rule 6 waits as long as one switch may take before it decides again. If the attempt cannot be stored, no switch is made.
 
-All accounts tried since the last successful switch count as the plan's own, because a switch that was reported as failed can still take effect. So a manual switch to exactly such an account cannot be told apart.
+A tried account counts as the plan's own only while the attempt can still turn out to have worked. An attempt is settled when `cswap` ended by itself every time it was tried and a later reading still showed the old account; if that account is active afterwards, someone switched by hand. An attempt stays open after a crash, after a timeout, when `cswap` may still be running, and until there is a reading. A manual switch to the account of an open attempt cannot be told apart.
 
 ### The end is stored before the LaunchAgent is removed
 
@@ -61,7 +61,11 @@ A crash between the two starts the run again. It then finds that the plan has en
 
 ### Reports are files that a session start takes
 
-The run writes one report file in the data directory before it removes itself, and `--cancel` writes one if the run had not ended by itself. The SessionStart hook renames a file before it reads it, so of several sessions that start at once only one gets it. It does so after `cswap list` has answered, because the hook can be stopped while it waits. A new registration keeps reports that nobody has seen.
+The run writes one report file in the data directory before it removes itself, and `--cancel` writes one if the run had not ended by itself. The SessionStart hook renames a file before it reads it, so of several sessions that start at once only one gets it. It does so after `cswap list` has answered, because the hook can be stopped while it waits. A new registration keeps reports that nobody has seen. Reports start with `cswap switch report:`, because `cswap-connector:` starts the line that says cswap could not be read.
+
+### The last reading of the unused accounts is stored
+
+The report and `--status` say why an unused account could not be taken. `--status` and `--cancel` run in another process, so the watcher stores what its last reading said about each unused account whenever that changes.
 
 ## Implementation Contract
 

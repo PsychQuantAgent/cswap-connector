@@ -235,7 +235,7 @@ public struct SwitchAt {
                 case .switchNow:
                     if failed.count == 0 { log("running `cswap switch \(options.to)`") }
                     failed.reached = used(options.from, accounts)
-                    guard let error = attempt(options.to) else { return switched(options, failed.reached) }
+                    guard let error = attempt(options.to)?.error else { return switched(options, failed.reached) }
                     if error != failed.last { log("switch attempt failed: \(error); trying again") }
                     failed.last = error
                     failed.count += 1
@@ -247,15 +247,25 @@ public struct SwitchAt {
         }
     }
 
+    struct FailedAttempt {
+        let error: String
+        /// Whether `cswap switch` ended by itself.
+        let exited: Bool
+        /// The active account in the read after it, if there was one.
+        let active: String?
+    }
+
     /// Switches and reads the list again. Returns nil when `to` is active, whatever cswap reported.
-    func attempt(_ to: String) -> String? {
-        let detail = switcher.switchTo(to).map { " (cswap: \($0))" } ?? ""
+    func attempt(_ to: String) -> FailedAttempt? {
+        let reply = switcher.switchTo(to)
+        let detail = reply.error.map { " (cswap: \($0))" } ?? ""
         switch reader.accounts() {
         case .failure(let failure):
-            return "no reading, \(failure.message)\(detail)"
+            return FailedAttempt(error: "no reading, \(failure.message)\(detail)", exited: reply.exited, active: nil)
         case .success(let accounts):
             let active = active(accounts)
-            return active == to ? nil : "\(active ?? "no account") is still active\(detail)"
+            return active == to ? nil : FailedAttempt(
+                error: "\(active ?? "no account") is still active\(detail)", exited: reply.exited, active: active)
         }
     }
 

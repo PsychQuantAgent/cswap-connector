@@ -36,7 +36,7 @@ struct PlanDecisionTests {
     }
 
     @Test func `A full account is skipped`() {
-        #expect(decide([99, 100, 5]) == .switchTo(c, skipping: [SkippedAccount(email: b, reason: "100%")]))
+        #expect(decide([99, 100, 5]) == .switchTo(c, skipping: [SkippedAccount(email: b, reason: "full at 100%")]))
     }
 
     @Test func `A skipped account is used later once it has reset`() {
@@ -55,7 +55,7 @@ struct PlanDecisionTests {
 
     @Test func `An unreadable account is neither full nor free`() {
         #expect(decide([99, nil, 100]) == .wait(.noneAvailable))
-        #expect(decide([99, nil, 5]) == .switchTo(c, skipping: [SkippedAccount(email: b, reason: "unknown (unavailable)")]))
+        #expect(decide([99, nil, 5]) == .switchTo(c, skipping: [SkippedAccount(email: b, reason: "usage unknown (unavailable)")]))
     }
 
     @Test func `Unreadable usage of the account in use never counts as its limit`() {
@@ -65,7 +65,7 @@ struct PlanDecisionTests {
     @Test func `Each account has its own limit`() {
         let plan = makePlan([.usage(80), .usage(60), .usage(99)])
         #expect(decide(plan, [79, 5, 5]) == .wait(.staying))
-        #expect(decide(plan, [80, 60, 61]) == .switchTo(c, skipping: [SkippedAccount(email: b, reason: "60%")]))
+        #expect(decide(plan, [80, 60, 61]) == .switchTo(c, skipping: [SkippedAccount(email: b, reason: "full at 60%")]))
     }
 
     @Test func `A reading from before a reset is not trusted`() {
@@ -100,7 +100,7 @@ struct PlanDecisionTests {
 
     @Test func `An account with a time condition is full at 99 percent`() {
         let plan = makePlan([.usage(99), .time(start + 3600), .usage(99)])
-        #expect(decide(plan, [99, 99, 5]) == .switchTo(c, skipping: [SkippedAccount(email: b, reason: "99%")]))
+        #expect(decide(plan, [99, 99, 5]) == .switchTo(c, skipping: [SkippedAccount(email: b, reason: "full at 99%")]))
     }
 
     // MARK: - Ending
@@ -135,7 +135,7 @@ struct PlanDecisionTests {
     @Test func `A failed switch is decided again`() {
         let progress = fresh().trying(attempt(a, b))
         #expect(decide(makePlan(), progress, [99, 5, 5]) == .switchTo(b, skipping: []))
-        #expect(decide(makePlan(), progress, [99, 100, 5]) == .switchTo(c, skipping: [SkippedAccount(email: b, reason: "100%")]))
+        #expect(decide(makePlan(), progress, [99, 100, 5]) == .switchTo(c, skipping: [SkippedAccount(email: b, reason: "full at 100%")]))
     }
 
     @Test func `Its own switch is not a manual one`() {
@@ -145,6 +145,24 @@ struct PlanDecisionTests {
         #expect(decide(makePlan(), progress, active: c, [99, 5, 5]) == .stop(.switchedByHand(c)))
         // An earlier attempt can still take effect after a later one to another account.
         #expect(decide(makePlan(), progress.trying(attempt(a, c)), active: b, [99, 5, 5]) == .confirmed(b))
+    }
+
+    @Test func `Only an attempt that can still have worked explains its account being active`() {
+        let started = fresh().trying(attempt(a, b, finished: false))
+        let still = accounts(planUsage(active: a, [99, 5, 5]))
+        let settled = started.failing("exit code 1", exited: true, active: a)
+        #expect(decide(makePlan(), settled, active: b, [99, 5, 5]) == .stop(.switchedByHand(b)))
+        #expect(decide(makePlan(), started.failing("", exited: true, active: nil).noting(still, now: start), active: b, [99, 5, 5]) == .stop(.switchedByHand(b)))
+
+        let open = [
+            started.failing("", exited: true, active: nil),
+            started.failing("", exited: false, active: a).noting(still, now: start),
+            started.noting(still, now: start),
+            // A second try that ended does not settle a first one that may still run.
+            started.trying(attempt(a, b, finished: false)).failing("", exited: true, active: a),
+            settled.trying(attempt(a, b, finished: false)),
+        ]
+        for progress in open { #expect(decide(makePlan(), progress, active: b, [99, 5, 5]) == .confirmed(b)) }
     }
 
     @Test func `An interrupted switch gets time to finish before the next one`() {
