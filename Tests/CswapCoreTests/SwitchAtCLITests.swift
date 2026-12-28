@@ -102,26 +102,46 @@ final class SwitchAtCLITests {
         try installFakeCswap(list: list(from), after: list(to))
         let store = PlanProgressStore(root: dir, label: "com.example.unused")
 
-        /// Runs what launchd runs until `done`, then kills it.
-        func runUntil(_ done: () -> Bool) throws {
-            let process = Process()
-            process.executableURL = MCPTests.binary
-            process.arguments = ["switch-at", "--account", from, "--account", to, "--account", third, "--until", far, "--interval", "1", "--registered"]
-            process.environment = ["PATH": "\(dir.path):/usr/bin:/bin", "HOME": dir.path].merging(planEnvironment) { $1 }
-            process.standardOutput = FileHandle.nullDevice
-            try process.run()
-            for _ in 0..<600 where !done() { Thread.sleep(forTimeInterval: 0.05) }
-            kill(process.processIdentifier, SIGKILL)
-            process.waitUntilExit()
-            #expect(done())
-        }
-
         try runUntil { store.load()?.current == to }
         let before = calls.count
         try runUntil { calls.count >= before + 2 }
         #expect(calls.filter { $0.hasPrefix("switch") } == ["switch b@example.com --json"])
         #expect(store.load()?.switches.map(\.to) == [to])
         #expect(store.load()?.ended == nil)
+    }
+
+    /// Runs what launchd runs, with three accounts, until `done`, then kills it.
+    func runUntil(rules: PlanRules = .expiringFirst, _ done: () -> Bool) throws {
+        let process = Process()
+        process.executableURL = MCPTests.binary
+        process.arguments = ["switch-at", "--rules", rules.rawValue, "--account", from, "--account", to, "--account", third,
+                             "--until", "2099-01-01T00:00:00+00:00", "--interval", "1", "--registered"]
+        process.environment = ["PATH": "\(dir.path):/usr/bin:/bin", "HOME": dir.path].merging(planEnvironment) { $1 }
+        process.standardOutput = FileHandle.nullDevice
+        try process.run()
+        for _ in 0..<600 where !done() { Thread.sleep(forTimeInterval: 0.05) }
+        kill(process.processIdentifier, SIGKILL)
+        process.waitUntilExit()
+        #expect(done())
+    }
+
+    /// HOME is the temporary folder, so the logs it reads are the ones written here.
+    @Test func `A registered plan leaves an account at 100 percent only once its limit stopped a request`() throws {
+        let far = "2099-01-01T00:00:00+00:00"
+        let list = { (active: String) in
+            listJSON(active: active, [(from, 100.0), (to, 5), (third, 5)].map { Row(email: $0.0, seven: $0.1, sevenResets: far) })
+        }
+        try installFakeCswap(list: list(from), after: list(to))
+        let project = dir.appendingPathComponent(".claude/projects/p")
+        try FileManager.default.createDirectory(at: project, withIntermediateDirectories: true)
+        let store = PlanProgressStore(root: dir, label: "com.example.unused")
+
+        try runUntil(rules: .everything) { store.load()?.notStopped == "100%" && calls.count >= 3 }
+        #expect(!calls.contains { $0.hasPrefix("switch") })
+        let error = FakeLogs.limitError("You've hit your weekly limit · resets Jan 1, 2099 at 8am (Asia/Taipei)", at: Date())
+        try (error + "\n").write(to: project.appendingPathComponent("s.jsonl"), atomically: true, encoding: .utf8)
+        try runUntil(rules: .everything) { store.load()?.current == to }
+        #expect(calls.filter { $0.hasPrefix("switch") } == ["switch b@example.com --json"])
     }
 
     @Test func `A question about a plan reaches the next prompt once, without cswap`() throws {

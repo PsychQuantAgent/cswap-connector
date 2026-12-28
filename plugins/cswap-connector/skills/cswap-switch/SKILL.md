@@ -124,19 +124,21 @@ Ask which accounts to use, in which order, and until when, unless the user has s
 - **The user names an order:** keep it. Choose the most suitable rules, conditions and end time for that order.
 - **The user names accounts but no order:** suggest one, the active account first and the others by weekly reset, soonest first. Say that it is your suggestion.
 
-Turn vague words into a number or a time and show it: "almost full" becomes 95%, "tonight" becomes a time with its date. If something can be read in more than one way, ask which one is meant; do not pick one silently. "Use up b first" can mean that b is next, or that b is used to 100%.
+Turn vague words into a number or a time and show it: "almost full" becomes 95%, "tonight" becomes a time with its date. If something can be read in more than one way, ask which one is meant; do not pick one silently. "Use up b first" can mean that b is next, or that b is used until its limit is reached.
 
 ### 2. Choose the rules
 
 | Rule set, `--rules` | An account without its own condition is left | Suits |
 |---|---|---|
-| `use-what-expires-first` (default) | at 99%, or at 100% in the last hour before its 7-day reset, and at the latest at that reset | losing as little as possible at the resets |
-| `use-everything-up` | at 100% at any time, and at the latest at its 7-day reset | using every percent; requests fail at 100% until the next check has switched |
+| `use-what-expires-first` (default) | at 99%, or at 100% (limit really reached) in the last hour before its 7-day reset, and at the latest at that reset | losing as little as possible at the resets |
+| `use-everything-up` | at 100% (limit really reached) at any time, and at the latest at its 7-day reset | using every percent; at least one request fails before each switch |
+
+**100% means that the limit was reached, not the percentage that is shown.** An account that shows 100% can still have quota. The plan leaves it at 100% only when cswap reports at least 99% and Claude Code's session logs on this Mac hold the error of a request that this account's 5-hour or weekly limit stopped. Explain 100% to the user in this sense, wherever it comes up.
 
 A condition for one account goes after its `--account` and replaces the rule set for that account, also at its reset:
 
 - `--at 95`: at exactly 95%. It stays in use over its reset until then.
-- `--at 2026-01-31T14:00:00+08:00`: at that time, or earlier at 99% (100% in the last hour before its reset).
+- `--at 2026-01-31T14:00:00+08:00`: at that time, or earlier at 99%, or at 100% (limit really reached) in the last hour before its reset.
 
 Use one only when the user asked for it or a recorded rule says so, and say which.
 
@@ -171,7 +173,8 @@ Show the last version once as a whole, with its effect, and ask for agreement:
 
 - it switches the login of **every** Claude Code session on this Mac, without asking again;
 - quota that has been spent does not come back;
-- what the program cannot check: use on other computers and claude.ai until cswap reports it, limits per model such as Fable, and the time between two checks, in which an account can pass its limit and requests can fail.
+- what the program cannot check: use on other computers and claude.ai until cswap reports it, limits per model such as Fable, and the time between two checks, in which an account can pass its limit and requests can fail;
+- if an account can be left at 100%: at least one request fails before that switch, and the user has to continue that session.
 
 If anything changes after the user agreed, show it and ask again.
 
@@ -182,6 +185,7 @@ Run the agreed command with `--background` instead of `--dry-run`. `--until` is 
 What the plan then does by itself, so do not ask the user again:
 
 - It leaves the active account when its condition is met and takes the first account in the list that was not used yet and is below its own limit (99% without a given usage). A full account is passed over, and taken at a later switch if it has reset by then. An account that was left is not used again.
+- At 100% it waits until the limit has stopped a request. An account that only shows 100% stays in use, at the latest until its reset; `--status` then says that no stopped request was found yet. If the logs cannot be read, it stays as well.
 - An account whose usage cannot be read is not taken. While no account can be taken, it stays on the one in use, also at its reset.
 - A failed switch is tried again after 1, 2, 5 and then every 10 minutes.
 

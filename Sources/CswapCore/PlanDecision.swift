@@ -9,6 +9,8 @@ public enum PlanDecision: Equatable, Sendable {
         case interruptedSwitch(String)
         /// The leave condition is not met, or the usage it needs is unknown.
         case staying
+        /// Its limit is 100% and it shows at least 99%, but no request was stopped by the limit yet.
+        case limitNotReached
         /// The leave condition is met, but every unused account is full or unreadable.
         case noneAvailable
         /// A switch failed not long ago.
@@ -34,7 +36,11 @@ public enum PlanDecision: Equatable, Sendable {
         if let last = progress.attempts.last, !last.finished, now < last.startedAt + SwitchAt.switchTimeout {
             return .wait(.interruptedSwitch(last.to))
         }
-        guard isMet(plan.leave(active), accounts.first { $0.email == active }, reset: progress.resets[active], now) else { return .wait(.staying) }
+        switch state(plan.leave(active), accounts.first { $0.email == active }, reset: progress.resets[active], errors: progress.limitErrors, now) {
+        case .notMet: return .wait(.staying)
+        case .limitNotReached: return .wait(.limitNotReached)
+        case .met: break
+        }
 
         var skipped: [SkippedAccount] = []
         for step in progress.queue(now) {
@@ -50,17 +56,26 @@ public enum PlanDecision: Equatable, Sendable {
         UsageReading(accounts.first { $0.email == email }, now: now)
     }
 
+    enum LeaveState { case notMet, limitNotReached, met }
+
     /// `reset` is the stored 7-day reset of the time the account has been in use. After it, cswap reports the next one.
-    static func isMet(_ condition: LeaveCondition, _ account: Account?, reset: Date?, _ now: Date) -> Bool {
-        if let time = condition.time, now >= time { return true }
-        if condition.leavesAtReset, let reset, now >= reset { return true }
-        guard case .known(let used) = UsageReading(account, now: now) else { return false }
-        return used >= condition.limit(weeklyReset: weekly(account, now)?.reset, now: now)
+    /// `errors` are the limit errors logged in that time. A limit of 100% is met by one of them: the reported percentage
+    /// is rounded, so an account that shows 100% can have quota left.
+    static func state(_ condition: LeaveCondition, _ account: Account?, reset: Date?, errors: LimitErrors?, _ now: Date) -> LeaveState {
+        if let time = condition.time, now >= time { return .met }
+        if condition.leavesAtReset, let reset, now >= reset { return .met }
+        guard case .known(let used) = UsageReading(account, now: now) else { return .notMet }
+        let limit = condition.limit(weeklyReset: weekly(account, now)?.reset, now: now)
+        guard limit >= LeaveCondition.lastHourLimit else { return used >= limit ? .met : .notMet }
+        guard used >= LeaveCondition.standardLimit else { return .notMet }
+        return errors?.stopped(account, now) == true ? .met : .limitNotReached
     }
 
     /// The 7-day window of a reading that is not from before a reset.
-    static func weekly(_ account: Account?, _ now: Date) -> (used: Double?, reset: Date)? {
-        guard account?.usageStatus == "ok", let window = account?.usage?.sevenDay,
+    static func weekly(_ account: Account?, _ now: Date) -> (used: Double?, reset: Date)? { window(\.sevenDay, account, now) }
+
+    static func window(_ path: KeyPath<Usage, UsageWindow?>, _ account: Account?, _ now: Date) -> (used: Double?, reset: Date)? {
+        guard account?.usageStatus == "ok", let window = account?.usage?[keyPath: path],
               let reset = window.resetsAt.flatMap(AccountsBlock.parseDate), reset > now else { return nil }
         return (window.pct, reset)
     }

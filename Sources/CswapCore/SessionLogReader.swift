@@ -11,10 +11,11 @@ package struct LoggedRequest: Equatable, Sendable {
     package let units: Double
 }
 
-/// Reads requests from one of Claude Code's session logs, from a given offset on.
+/// Reads one of Claude Code's session logs from a given offset on: requests, or errors.
 ///
 /// Only assistant records with token counts are decoded, and of those only the id, the model,
 /// the time and the counts. Of every other record, only the time is looked at.
+/// For limit errors, only records that Claude Code wrote for an API error are decoded.
 package final class SessionLogReader {
     package struct Position: Equatable, Sendable {
         /// Up to where complete lines were read.
@@ -49,7 +50,36 @@ package final class SessionLogReader {
     package func read(
         _ file: Int32, from position: Position, since: Double, stop: () -> Bool = { false }, _ body: (LoggedRequest) -> Void
     ) -> Position {
-        var position = position
+        var lastTime = position.lastTime
+        var next = SessionLogReader.Position(offset: lines(file, from: position.offset, stop: stop) { Self.request($0, &lastTime, since, body) })
+        next.lastTime = lastTime
+        return next
+    }
+
+    private struct ErrorRecord: Decodable {
+        struct Message: Decodable { let content: [Content] }
+        struct Content: Decodable { let text: String? }
+        let isApiErrorMessage: Bool
+        let error: String
+        let apiErrorStatus: Int
+        let timestamp: String
+        let message: Message
+    }
+
+    /// Passes on the text and the time of each record of a rate-limit error, and returns up to where it read.
+    /// The same words in a conversation are not such a record.
+    func readLimitErrors(_ file: Int32, from offset: Int64, _ body: (String, Date) -> Void) -> Int64 {
+        lines(file, from: offset) { bytes in
+            guard Self.find(Self.apiError, in: bytes) != nil, let record = try? JSONDecoder().decode(ErrorRecord.self, from: Data(bytes)),
+                  record.isApiErrorMessage, record.error == "rate_limit", record.apiErrorStatus == 429,
+                  let logged = AccountsBlock.parseDate(record.timestamp) else { return }
+            for text in record.message.content.compactMap(\.text) { body(text, logged) }
+        }
+    }
+
+    /// Calls `body` with each complete line, and returns up to where it read.
+    private func lines(_ file: Int32, from offset: Int64, stop: () -> Bool = { false }, _ body: (UnsafeRawBufferPointer) -> Void) -> Int64 {
+        var offset = offset
         var filled = 0
         var skipping = false
         while !stop() {
@@ -57,13 +87,13 @@ package final class SessionLogReader {
                 if buffer.count < Self.longestLine {
                     buffer.append(contentsOf: [UInt8](repeating: 0, count: buffer.count))
                 } else {
-                    position.offset += Int64(filled)
+                    offset += Int64(filled)
                     filled = 0
                     skipping = true
                 }
             }
             let count = buffer.withUnsafeMutableBytes { bytes in
-                pread(file, bytes.baseAddress! + filled, bytes.count - filled, off_t(position.offset) + off_t(filled))
+                pread(file, bytes.baseAddress! + filled, bytes.count - filled, off_t(offset) + off_t(filled))
             }
             guard count > 0 else { break }
             filled += count
@@ -75,7 +105,7 @@ package final class SessionLogReader {
                     if skipping {
                         skipping = false
                     } else {
-                        Self.line(UnsafeRawBufferPointer(rebasing: bytes[start..<end]), &position.lastTime, since, body)
+                        body(UnsafeRawBufferPointer(rebasing: bytes[start..<end]))
                     }
                     start = end + 1
                 }
@@ -83,13 +113,13 @@ package final class SessionLogReader {
                     memmove(UnsafeMutableRawPointer(mutating: bytes.baseAddress!), bytes.baseAddress! + start, filled - start)
                 }
             }
-            position.offset += Int64(start)
+            offset += Int64(start)
             filled -= start
         }
-        return position
+        return offset
     }
 
-    private static func line(
+    private static func request(
         _ bytes: UnsafeRawBufferPointer, _ lastTime: inout Double, _ since: Double, _ body: (LoggedRequest) -> Void
     ) {
         guard let time = time(in: bytes) else { return }
@@ -125,6 +155,7 @@ package final class SessionLogReader {
 
     private static let assistant = Array(#""type":"assistant""#.utf8)
     private static let usage = Array(#""usage":{"#.utf8)
+    private static let apiError = Array(#""isApiErrorMessage":true"#.utf8)
     private static let timestamp = Array(#""timestamp":""#.utf8)
 
     private static func find(_ needle: [UInt8], in bytes: UnsafeRawBufferPointer) -> Int? {

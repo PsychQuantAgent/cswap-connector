@@ -29,13 +29,13 @@ struct PlanRoutesTests {
         h.resets[a] = hours(5)
         h.beforeRead = { [h] in
             if h.at(1) { h.used[0] = 99 }
-            if h.at(2) { h.used[0] = 100 }
+            if h.at(2) { h.used[0] = 100; h.stop(a) }
             resetA(at: 5)
             endByHand(8)
         }
         let progress = h.resume(plan(rules))
         #expect(progress.switches.map(\.to) == [b])
-        // At 99% only "use what expires first" leaves; "use everything up" goes on to 100%.
+        // At 99% only "use what expires first" leaves; "use everything up" goes on until the limit stops a request.
         #expect(progress.switches.map(\.startedAt) == [hours(rules == .everything ? 2 : 1)])
         #expect(progress.ended?.reason == .switchedByHand(a))
     }
@@ -70,7 +70,7 @@ struct PlanRoutesTests {
         h.switchTakes = 10
         h.behaviour = [behaviour]
         h.beforeRead = { [h] in
-            if h.at(2) { h.used[0] = 100 }
+            if h.at(2) { h.used[0] = 100; h.stop(a) }
             if h.clock >= reset { h.used[1] = 0; h.resets[b] = reset + 7 * 86400 }
             endByHand(8)
         }
@@ -97,6 +97,7 @@ struct PlanRoutesTests {
     @Test(arguments: sets)
     func `R5 A full next account is passed over`(rules: PlanRules) {
         h.used = [100, 99, 5]
+        h.stop(a)
         h.beforeRead = { endByHand(1) }
         let progress = h.resume(plan(rules))
         #expect(progress.switches.map(\.to) == [c])
@@ -120,11 +121,13 @@ struct PlanRoutesTests {
     @Test(arguments: sets)
     func `R6 An unreadable next account is passed over, or waited for`(rules: PlanRules) {
         h.used = [100, nil, 5]
+        h.stop(a)
         h.beforeRead = { endByHand(1) }
         #expect(h.resume(plan(rules)).switches.map(\.to) == [c])
 
         let waiting = PlanHarness()
         waiting.used = [100, nil, nil]
+        waiting.stop(a)
         waiting.beforeRead = { if waiting.at(1) { waiting.used[1] = 5 }; if waiting.at(2) { waiting.active = a } }
         let progress = waiting.resume(plan(rules))
         #expect(progress.switches.map(\.to) == [b])

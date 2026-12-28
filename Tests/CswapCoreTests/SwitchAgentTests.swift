@@ -449,7 +449,7 @@ struct SwitchAgentTests {
         let cswap = PlanHarness()
         cswap.used = [99, 100, 5]
         cswap.beforeRead = { if cswap.at(1) { cswap.used = [99, 0, 99] } }
-        let ended = agent.run(makePlan(), with: cswap.subject)
+        let ended = agent.run(makePlan(), with: cswap.subject, limits: cswap.limits)
         agent.finish(reporting: ended.report)
         #expect(cswap.switches == [c, b])
         #expect(ended.line == "plan ended: it switched to its last unused account, b@example.com")

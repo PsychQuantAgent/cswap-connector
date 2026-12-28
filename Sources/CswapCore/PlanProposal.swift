@@ -5,9 +5,16 @@ struct PlanProposal {
     let plan: SwitchPlan
     let accounts: [Account]
     let now: Date
+    /// Known only when the plan is to replace one that runs. A proposal does not read the logs.
+    var limitErrors: LimitErrors?
 
     private var leavesNow: Bool {
-        PlanDecision.isMet(plan.steps[0].leave, accounts.first { $0.email == plan.steps[0].email }, reset: nil, now)
+        PlanDecision.state(plan.steps[0].leave, accounts.first { $0.email == plan.steps[0].email }, reset: nil, errors: limitErrors, now) == .met
+    }
+
+    /// Whether 100% is the limit of an account at any time.
+    private var usesLimit: Bool {
+        plan.steps.contains { if case .usage = $0.leave { return false } else { return true } }
     }
 
     /// The order as given, and a better one if there is one.
@@ -26,6 +33,7 @@ struct PlanProposal {
                 "  use on another computer or claude.ai counts only once cswap reports it",
                 "  limits per model, such as Fable, are not counted",
                 "  between two checks (\(Int(plan.interval)) s) an account can pass its limit, and requests can fail until the switch",
+            ] + (usesLimit ? ["  at 100% at least one request fails before the switch, and the user has to continue that session"] : []) + [
                 "  quota that is spent does not come back",
             ]).joined(separator: "\n")
     }
@@ -38,7 +46,8 @@ struct PlanProposal {
                 + "7-day reset \(reset.map(SwitchAt.timestamp) ?? "unknown"), leaves at \(step.leave.text)"
             if index > 0, let choice = step.afterReset { line += "; if it resets before its turn, it \(choice.text)" }
             return line
-        } + ["  the account that is taken last stays in use after the plan"]
+        } + (usesLimit ? ["  100% means that a request was stopped by the limit, not the percentage that is shown"] : [])
+            + ["  the account that is taken last stays in use after the plan"]
     }
 
     private var questionLines: [String] {
@@ -81,7 +90,8 @@ struct PlanProposal {
             return "\(names(steps)): \(open)keep the place, and Claude asks if another order can then save more quota"
         }
         return [
-            Route(id: "R1", when: "an account meets its limit before its reset", result: "one switch to the next free account; its reset then changes nothing"),
+            Route(id: "R1", when: "an account meets its limit before its reset", result: "one switch to the next free account; its reset then changes nothing"
+                + (usesLimit ? "; an account that only shows 100% is not left yet" : "")),
             Route(id: "R2", when: "an account reaches its reset below its limit", result: atReset),
             Route(id: "R3", when: "the user switches to the next account by hand", result: "the plan ends without a switch"),
             Route(id: "R4", when: "the user switches to another account by hand", result: "the plan ends and does not switch back"),

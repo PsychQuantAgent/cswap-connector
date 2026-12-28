@@ -111,7 +111,7 @@ func runSwitchAt(_ arguments: [String]) -> Int32 {
         // launchd starts it again after any other exit code.
         return 0
     case .success(.resumePlan(let plan)):
-        let ended = agent.run(plan, with: switchAt)
+        let ended = agent.run(plan, with: switchAt, limits: LimitErrorSearch(environment: environment))
         stamped(ended.line)
         agent.finish(reporting: ended.report)
         return 0

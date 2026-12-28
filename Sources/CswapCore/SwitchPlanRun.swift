@@ -8,7 +8,7 @@ extension SwitchAt {
     /// `replacing` is the progress of the plan it is to replace.
     public func check(_ plan: SwitchPlan, replacing: PlanProgress? = nil) -> Result<String, SwitchAtOutcome> {
         firstRead().mapError { SwitchAtOutcome(exit: .cannotRead, line: $0.message) }
-            .flatMap { accounts in check(plan, accounts, replacing).map { failed in .failure(failed) } ?? .success(describe(plan, accounts)) }
+            .flatMap { accounts in check(plan, accounts, replacing).map { failed in .failure(failed) } ?? .success(describe(plan, accounts, replacing)) }
     }
 
     /// Reads once, prints the plan, and returns what it would do now.
@@ -23,9 +23,9 @@ extension SwitchAt {
         }
         let plan = SwitchPlan(steps: steps, until: until, interval: interval)
         if let failed = check(plan, accounts, replacing) { return failed }
-        log(describe(plan, accounts))
+        log(describe(plan, accounts, replacing))
 
-        let progress = PlanProgress(plan: plan, startedAt: now()).noting(accounts, now: now())
+        let progress = PlanProgress(plan: plan, startedAt: now(), limitErrors: replacing?.limitErrors).noting(accounts, now: now())
         let status = "\(progress.current) is at \(used(progress.current, accounts))"
         switch PlanDecision.decide(plan: plan, progress: progress, accounts: accounts, now: now()) {
         case .switchTo(let email, let skipped):
@@ -58,8 +58,8 @@ extension SwitchAt {
             exit: .activeChanged, line: "not started: the active account is \(active), not \(first), the first account of the plan")
     }
 
-    private func describe(_ plan: SwitchPlan, _ accounts: [Account]) -> String {
-        PlanProposal(plan: plan, accounts: accounts, now: now()).text
+    private func describe(_ plan: SwitchPlan, _ accounts: [Account], _ replacing: PlanProgress?) -> String {
+        PlanProposal(plan: plan, accounts: accounts, now: now(), limitErrors: replacing?.limitErrors).text
     }
 
     private func obstacles(_ progress: PlanProgress, _ accounts: [Account]) -> String {
@@ -71,7 +71,7 @@ extension SwitchAt {
     /// Starts or continues a registered plan and returns its progress once it has ended.
     /// `cancel` ends it from outside, so it never returns with that reason.
     /// `ask` gets a question for the user, which changes nothing in the plan.
-    func resume(_ plan: SwitchPlan, store: PlanProgressStore, ask: (String) -> Void = { _ in }) -> PlanProgress {
+    func resume(_ plan: SwitchPlan, store: PlanProgressStore, limits: LimitErrorSearch, ask: (String) -> Void = { _ in }) -> PlanProgress {
         var progress = PlanProgress(plan: plan, startedAt: now())
         if let stored = store.load(), stored.plan == plan {
             progress = stored
@@ -98,13 +98,22 @@ extension SwitchAt {
             // Each read creates Foundation process and pipe objects; free them now, since this can run for days.
             let reading = over ? nil : autoreleasepool { reader.accounts() }
             let accounts = try? reading?.get()
-            let decision = PlanDecision.decide(plan: plan, progress: progress, accounts: accounts, now: now())
+            var read = progress
+            var decision = PlanDecision.decide(plan: plan, progress: read, accounts: accounts, now: now())
+            var canReadLogs = true
+            // The logs can be large, so they are read only when a limit error would decide.
+            if decision == .wait(.limitNotReached) {
+                let errors = limits.look(since: read.countsErrorsFrom, now: now())
+                canReadLogs = errors != nil
+                read = read.finding(errors ?? LimitErrors(), now: now())
+                decision = PlanDecision.decide(plan: plan, progress: read, accounts: accounts, now: now())
+            }
             if let reading {
-                let status = statusLine(reading, progress, decision)
+                let status = statusLine(reading, progress, decision, canReadLogs: canReadLogs)
                 if status != lastStatus { log(status) }
                 lastStatus = status
             }
-            var noted = accounts.map { progress.noting($0, now: now()) } ?? progress
+            var noted = accounts.map { read.noting($0, now: now()) } ?? read
             if let accounts, case .wait = decision {
                 let (considered, question) = PlanQuestion.consider(noted, accounts, now: now())
                 if let question {
@@ -155,7 +164,7 @@ extension SwitchAt {
         }
     }
 
-    private func statusLine(_ reading: Result<[Account], ReaderFailure>, _ progress: PlanProgress, _ decision: PlanDecision) -> String {
+    private func statusLine(_ reading: Result<[Account], ReaderFailure>, _ progress: PlanProgress, _ decision: PlanDecision, canReadLogs: Bool) -> String {
         switch reading {
         case .failure(let failure):
             return "no reading, still checking: \(failure.message)"
@@ -164,6 +173,9 @@ extension SwitchAt {
             switch decision {
             case .wait(.noActiveAccount): return line + "; cswap reports no active account"
             case .wait(.interruptedSwitch(let email)): return line + "; the switch to \(email) was interrupted and may still finish"
+            case .wait(.limitNotReached):
+                return "\(line); \(progress.current) shows \(used(progress.current, accounts)), but "
+                    + (canReadLogs ? "no request stopped by its limit was found yet" : "Claude Code's session logs cannot be read, so it stays")
             case .wait(.noneAvailable): return "\(line); \(progress.current) can be left, but no unused account can be taken"
             default: return line
             }

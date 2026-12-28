@@ -56,6 +56,11 @@ public struct SwitchAt {
                                7-day reset, and at the latest at that reset
       use-everything-up        at 100, and at the latest at its 7-day reset
 
+    100 means that the limit was reached, not the percentage that is shown: the account
+    shows at least 99, and Claude Code's session logs on this Mac hold the error of a
+    request that its 5-hour or weekly limit stopped. So at least one request fails before
+    the switch. If the logs cannot be read, the account stays.
+
     Each --at belongs to the --account before it and replaces these rules for that
     account: a usage, which holds exactly, or a time, or earlier at 99 (100 in the last
     hour before the reset). Then the plan switches to the first account in the list that

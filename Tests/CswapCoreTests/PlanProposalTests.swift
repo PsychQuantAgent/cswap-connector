@@ -101,9 +101,10 @@ struct PlanProposalTests {
         let text = proposal(steps(), [a: hours(20), b: hours(30), c: hours(10)]).text
         #expect(text.hasPrefix("""
         plan until \(SwitchAt.timestamp(planEnd)), checking every 60 s, rules: use what expires first
-          1. a@example.com: 50% now, 7-day reset \(t(20)), leaves at 99% (100% in the last hour before its 7-day reset), at the latest at that reset
-          2. b@example.com: 20% now, 7-day reset \(t(30)), leaves at 99% (100% in the last hour before its 7-day reset), at the latest at that reset
-          3. c@example.com: 5% now, 7-day reset \(t(10)), leaves at 99% (100% in the last hour before its 7-day reset), at the latest at that reset
+          1. a@example.com: 50% now, 7-day reset \(t(20)), leaves at 99%, or 100% (limit really reached) in the last hour before its 7-day reset, at the latest at that reset
+          2. b@example.com: 20% now, 7-day reset \(t(30)), leaves at 99%, or 100% (limit really reached) in the last hour before its 7-day reset, at the latest at that reset
+          3. c@example.com: 5% now, 7-day reset \(t(10)), leaves at 99%, or 100% (limit really reached) in the last hour before its 7-day reset, at the latest at that reset
+          100% means that a request was stopped by the limit, not the percentage that is shown
           the account that is taken last stays in use after the plan
         ask the user what to do after a reset before the account's turn, keep its place or move to the end (--after-reset keep | end):
           c@example.com resets \(t(10)) and may reset before its turn
@@ -153,6 +154,6 @@ struct PlanProposalTests {
     @Test func `Use everything up is written out`() {
         let text = proposal(steps(.everything), [a: hours(20)]).text
         #expect(text.contains("rules: use everything up\n"))
-        #expect(text.contains("leaves at 100%, at the latest at its 7-day reset\n"))
+        #expect(text.contains("leaves at 100% (limit really reached), at the latest at its 7-day reset\n"))
     }
 }

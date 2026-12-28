@@ -193,7 +193,7 @@ struct SwitchPlanRunTests {
         h.firstResets = SwitchAt.timestamp(start + 3600)
         h.used[0] = 99
         h.beforeRead = { [h] in
-            if h.at(0.5) { h.used[0] = 100 }
+            if h.at(0.5) { h.used[0] = 100; h.stop(a) }
             if h.at(0.8) { h.active = a }
         }
         #expect(h.resume(makePlan([.standard, .standard, .standard])).switches.map(\.startedAt) == [start + 1800])
@@ -298,8 +298,9 @@ struct SwitchPlanRunTests {
         #expect(h.lines[0].hasPrefix("""
         plan until \(SwitchAt.timestamp(planEnd)), checking every 60 s, rules: use what expires first
           1. a@example.com: 99% now, 7-day reset \(far), leaves at 99%
-          2. b@example.com: 100% now, 7-day reset \(far), leaves at 99% (100% in the last hour before its 7-day reset), at the latest at that reset
-          3. c@example.com: 5% now, 7-day reset \(far), leaves at \(SwitchAt.timestamp(start + 7200)), or earlier at 99% (100% in the last hour before its 7-day reset)
+          2. b@example.com: 100% now, 7-day reset \(far), leaves at 99%, or 100% (limit really reached) in the last hour before its 7-day reset, at the latest at that reset
+          3. c@example.com: 5% now, 7-day reset \(far), leaves at \(SwitchAt.timestamp(start + 7200)), or earlier at 99%, or 100% (limit really reached) in the last hour before its 7-day reset
+          100% means that a request was stopped by the limit, not the percentage that is shown
           the account that is taken last stays in use after the plan
 
         """))

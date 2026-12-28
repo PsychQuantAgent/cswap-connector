@@ -78,19 +78,24 @@ struct PlanDecisionTests {
     // MARK: - The last hour before the weekly reset
 
     /// `a` is in use at `used`, this long before its 7-day reset. nil: cswap gives no reset time.
-    func lastHour(_ leave: LeaveCondition, _ used: Double, minutesLeft: Double?, b other: Double = 5) -> PlanDecision {
+    /// `stopped`: a request was stopped by its weekly limit.
+    func lastHour(_ leave: LeaveCondition, _ used: Double, minutesLeft: Double?, stopped: Bool = false, b other: Double = 5) -> PlanDecision {
         let plan = makePlan([leave, .standard, .standard])
+        let errors = LimitErrors(weekly: stopped ? [start + (minutesLeft ?? 0) * 60] : [])
         let json = planUsage(active: a, [used, other, 5], firstResets: minutesLeft.map { SwitchAt.timestamp(start + $0 * 60) })
-        return PlanDecision.decide(plan: plan, progress: fresh(plan), accounts: accounts(json), now: start)
+        return PlanDecision.decide(plan: plan, progress: fresh(plan).finding(errors, now: start), accounts: accounts(json), now: start)
     }
 
     @Test(arguments: [LeaveCondition.standard, .time(start + 7200)])
-    func `Without a percentage an account is left at 100 percent in its last hour`(leave: LeaveCondition) {
+    func `Without a percentage an account is left in its last hour once its limit was reached`(leave: LeaveCondition) {
         #expect(lastHour(leave, 98.9, minutesLeft: 61) == .wait(.staying))
         #expect(lastHour(leave, 99, minutesLeft: 61) == .switchTo(b, skipping: []))
-        #expect(lastHour(leave, 99, minutesLeft: 60) == .wait(.staying))
-        #expect(lastHour(leave, 99, minutesLeft: 59) == .wait(.staying))
-        #expect(lastHour(leave, 100, minutesLeft: 59) == .switchTo(b, skipping: []))
+        #expect(lastHour(leave, 98.9, minutesLeft: 60, stopped: true) == .wait(.staying))
+        for used in [99.0, 100] {
+            #expect(lastHour(leave, used, minutesLeft: 60) == .wait(.limitNotReached))
+            #expect(lastHour(leave, used, minutesLeft: 59) == .wait(.limitNotReached))
+            #expect(lastHour(leave, used, minutesLeft: 59, stopped: true) == .switchTo(b, skipping: []))
+        }
     }
 
     @Test func `Without a known weekly reset the limit is 99 percent`() {

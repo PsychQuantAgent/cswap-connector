@@ -169,7 +169,7 @@ public struct SwitchAgent {
             if let asked { try? asked.write(to: question.url, options: .atomic) }
             return goOn(message)
         }
-        if let error = progress.save(PlanProgress(plan: plan, startedAt: now(), usedBefore: old.left)) {
+        if let error = progress.save(PlanProgress(plan: plan, startedAt: now(), usedBefore: old.left, limitErrors: old.limitErrors)) {
             return undone("could not store the new plan: \(error)")
         }
         do {
@@ -404,8 +404,8 @@ public struct SwitchAgent {
 
 extension SwitchAgent {
     /// Runs a registered plan to its end and returns the last line for the log and the report.
-    public func run(_ plan: SwitchPlan, with switchAt: SwitchAt) -> (line: String, report: String) {
-        let ended = switchAt.resume(plan, store: progress, ask: question.write)
+    public func run(_ plan: SwitchPlan, with switchAt: SwitchAt, limits: LimitErrorSearch) -> (line: String, report: String) {
+        let ended = switchAt.resume(plan, store: progress, limits: limits, ask: question.write)
         return (ended.endLine, ended.report)
     }
 }
