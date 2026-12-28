@@ -54,22 +54,27 @@ public struct SwitchAgent {
     public func register(
         _ options: SwitchAtOptions, binary: String, cswap: String, environment: [String: String]
     ) -> Result<String, SwitchAgentError> {
+        withLock(for: Self.commandWait) { registerLocked(options, binary: binary, cswap: cswap, environment: environment) }
+    }
+
+    private func registerLocked(
+        _ options: SwitchAtOptions, binary: String, cswap: String, environment: [String: String]
+    ) -> Result<String, SwitchAgentError> {
         guard let until = options.until else { return fail("no end time") }
         let state = jobState()
         if let existing = registration(), state == .running || (existing.options?.until ?? .distantPast) > now() {
             return fail("one is already registered: \(existing.text); remove it with `switch-at --cancel`")
         }
+        guard state != .unknown else { return fail(Self.noAnswer) }
 
         do {
             // What is left of one that has ended.
             try removeFileIfPresent()
-            if state != .absent { bootOut() }
-            try FileManager.default.createDirectory(at: dataRoot, withIntermediateDirectories: true)
+            if state != .absent, bootOut() != .absent { return fail(Self.notStopped) }
             try FileManager.default.createDirectory(at: launchAgents, withIntermediateDirectories: true)
             try Data().write(to: logURL)
             let plist = try PropertyListSerialization.data(
                 fromPropertyList: definition(options, binary: binary, cswap: cswap, environment: environment), format: .xml, options: 0)
-            // Fails if another registration got here first.
             try plist.write(to: plistURL, options: .withoutOverwriting)
             // launchd refuses a file that others can write to.
             try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: plistURL.path)
@@ -79,51 +84,105 @@ public struct SwitchAgent {
 
         let code = run(["bootstrap", "gui/\(uid)", plistURL.path])?.exitCode
         guard code == 0 else {
-            finish()
-            return fail("launchd did not accept the LaunchAgent (launchctl exit code \(code.map(String.init) ?? "none"))")
+            return undo("launchd did not accept the LaunchAgent (launchctl exit code \(code.map(String.init) ?? "none"))")
         }
         for _ in 0..<Self.polls {
+            if !hasFile {
+                bootOut()
+                return .success("ended at once: \(lastLogLine() ?? "no output")")
+            }
             if jobState() == .running { return .success("registered: " + SwitchAt.announcement(options, until)) }
-            if !hasFile { return .success("ended at once: \(lastLogLine() ?? "no output")") }
             sleep(0.5)
         }
-        finish()
-        return fail("launchd did not start the LaunchAgent")
+        return undo("launchd did not start the LaunchAgent")
+    }
+
+    private func undo(_ message: String) -> Result<String, SwitchAgentError> {
+        removeFile()
+        return fail(bootOut() == .absent ? message : "\(message); \(Self.notStopped)")
     }
 
     public func status() -> String {
+        let state = jobState()
         guard let registration = registration() else {
-            guard let line = lastLogLine() else { return "nothing is registered" }
-            return "nothing is registered; the last one ended with:\n  \(line)"
+            let last = lastLogLine()
+            switch state {
+            case .running: return "a switch is still running without its LaunchAgent file; stop it with `switch-at --cancel`" + (last.map { "\nlast line: \($0)" } ?? "")
+            case .unknown: return "launchd did not say whether a switch is running" + (last.map { "\nlast line: \($0)" } ?? "")
+            case .absent, .stopped: return "nothing is registered" + (last.map { "; the last one ended with:\n  \($0)" } ?? "")
+            }
         }
-        let state: String
-        switch jobState() {
-        case .running: state = "registered and running"
-        case .stopped: state = "registered, waiting for launchd to start it again"
-        case .absent: state = "registered but not running, starts again at the next login"
+        let text: String
+        switch state {
+        case .running: text = "registered and running"
+        case .stopped: text = "registered, waiting for launchd to start it again"
+        case .absent: text = "registered but not running, starts again at the next login"
+        case .unknown: text = "registered, but launchd did not say whether it is running"
         }
         let log = registration.log ?? logURL
-        return "\(state): \(registration.text)\nlog: \(log.path)\nlast line: \(lastLogLine(of: log) ?? "none")"
+        return "\(text): \(registration.text)\nlog: \(log.path)\nlast line: \(lastLogLine(of: log) ?? "none")"
     }
 
     public func cancel() -> Result<String, SwitchAgentError> {
-        let registration = registration()
-        guard registration != nil || jobState() != .absent else { return .success("nothing is registered") }
-        do {
-            try removeFileIfPresent()
-        } catch {
-            return fail("could not remove \(plistURL.path): \(error.localizedDescription)")
+        withLock(for: Self.commandWait) {
+            let registration = registration()
+            if registration == nil {
+                switch jobState() {
+                case .absent: return .success("nothing is registered")
+                case .unknown: return fail(Self.noAnswer)
+                case .stopped, .running: break
+                }
+            }
+            do {
+                try removeFileIfPresent()
+            } catch {
+                return fail("could not remove \(plistURL.path): \(error.localizedDescription)")
+            }
+            guard bootOut() == .absent else { return fail(Self.notStopped) }
+            return .success("cancelled: \(registration?.text ?? "a run without a LaunchAgent file")")
         }
-        bootOut()
-        guard jobState() == .absent else { return fail("launchd did not stop it; it will not start again at the next login") }
-        return .success("cancelled: \(registration?.text ?? "a run without a LaunchAgent file")")
     }
 
     /// Ends the registration from inside the run itself. launchd then ends this
     /// process, so the outcome must be logged before.
+    ///
+    /// The file goes first and needs no lock. `register` may hold the lock while
+    /// it waits for this very run, so the wait is short: without the lock the job
+    /// stays behind, stopped, and the next command removes it.
     public func finish() {
         removeFile()
-        bootOut()
+        _ = withLock(for: Self.finishWait) {
+            if !hasFile { bootOut() }
+            return .success("")
+        }
+    }
+
+    // MARK: - Lock
+
+    static let commandWait: TimeInterval = 60
+    static let finishWait: TimeInterval = 5
+    static let noAnswer = "launchd did not say whether a switch is running; try again"
+    static let notStopped = "could not confirm that the switch stopped; it may still be running, so run `switch-at --cancel` again"
+
+    var lockURL: URL { dataRoot.appendingPathComponent("\(label).lock") }
+
+    /// Runs `body` while no other command registers or removes this label.
+    private func withLock(for seconds: TimeInterval, _ body: () -> Result<String, SwitchAgentError>) -> Result<String, SwitchAgentError> {
+        do {
+            try FileManager.default.createDirectory(at: dataRoot, withIntermediateDirectories: true)
+        } catch {
+            return fail("could not create \(dataRoot.path): \(error.localizedDescription)")
+        }
+        let file = open(lockURL.path, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
+        guard file >= 0 else { return fail("could not open \(lockURL.path): \(String(cString: strerror(errno)))") }
+        // Closing the file releases the lock, and so does the end of the process.
+        defer { close(file) }
+        let step = 0.25
+        for _ in 0..<Int(seconds / step) {
+            if flock(file, LOCK_EX | LOCK_NB) == 0 { return body() }
+            sleep(step)
+        }
+        return fail("another `switch-at --background` or `--cancel` is still running; try again")
     }
 
     // MARK: - LaunchAgent file
@@ -183,22 +242,36 @@ public struct SwitchAgent {
 
     // MARK: - launchd
 
-    private enum JobState { case absent, stopped, running }
+    private enum JobState { case absent, stopped, running, unknown }
+    /// What `launchctl print` exits with when the domain has no such service.
+    static let notFound: Int32 = 113
 
     private func jobState() -> JobState {
-        guard let result = run(["print", target]), result.exitCode == 0 else { return .absent }
-        // Nested sections have their own, deeper indented `state` lines.
-        return String(decoding: result.stdout, as: UTF8.self).contains("\n\tstate = running\n") ? .running : .stopped
+        guard let result = run(["print", target]) else { return .unknown }
+        switch result.exitCode {
+        case 0:
+            // Nested sections have their own, deeper indented `state` lines.
+            return String(decoding: result.stdout, as: UTF8.self).contains("\n\tstate = running\n") ? .running : .stopped
+        case Self.notFound: return .absent
+        default: return .unknown
+        }
     }
 
-    /// `bootout` can return before the job is gone, and a `bootstrap` in that window fails.
-    private func bootOut() {
+    /// Returns `.absent` only when launchd confirmed that the job is gone.
+    /// `bootout` can return before that, and a `bootstrap` in that window fails.
+    @discardableResult
+    private func bootOut() -> JobState {
         _ = run(["bootout", target])
-        for _ in 0..<Self.polls where jobState() != .absent { sleep(0.5) }
+        var state = jobState()
+        for _ in 0..<Self.polls where state == .running || state == .stopped {
+            sleep(0.5)
+            state = jobState()
+        }
+        return state
     }
 
     private func run(_ arguments: [String]) -> CommandResult? {
-        try? runner.run(Self.launchctl, arguments, timeout: 30)
+        try? runner.run(Self.launchctl, arguments, timeout: 10)
     }
 
     private func fail(_ message: String) -> Result<String, SwitchAgentError> {

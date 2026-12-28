@@ -4,18 +4,32 @@ import Testing
 
 /// A fake launchctl: `bootstrap` loads the job, `bootout` unloads it. It never starts a process.
 final class FakeLaunchctl: CommandRunner, @unchecked Sendable {
+    enum Trouble { case timeout, exit(Int32) }
+    private let lock = NSRecursiveLock()
     var loaded = false
     var running = false
     var bootstrapExit: Int32 = 0
+    /// `print` does not say whether the job exists.
+    var printTrouble: Trouble?
+    var bootoutWorks = true
+    /// Makes calls from several threads overlap.
+    var delay: TimeInterval = 0
     /// What the job does as soon as launchd starts it.
     var onStart: () -> Void = {}
     private(set) var calls: [[String]] = []
 
     func run(_ executable: String, _ arguments: [String], timeout: TimeInterval) throws -> CommandResult {
         #expect(executable == "/bin/launchctl")
+        Thread.sleep(forTimeInterval: delay)
+        lock.lock(); defer { lock.unlock() }
         calls.append(arguments)
         switch arguments.first {
         case "print":
+            switch printTrouble {
+            case .timeout: throw CommandFailure.timedOut
+            case .exit(let code): return CommandResult(exitCode: code, stdout: Data())
+            case nil: break
+            }
             let text = "gui/501/test = {\n\tstate = \(running ? "running" : "not running")\n\(running ? "\tpid = 42\n" : "")}"
             return CommandResult(exitCode: loaded ? 0 : 113, stdout: Data((loaded ? text : "").utf8))
         case "bootstrap":
@@ -24,6 +38,7 @@ final class FakeLaunchctl: CommandRunner, @unchecked Sendable {
             running = true
             onStart()
         case "bootout":
+            guard bootoutWorks else { return CommandResult(exitCode: 5, stdout: Data()) }
             loaded = false
             running = false
         default:
@@ -45,7 +60,15 @@ struct SwitchAgentTests {
 
     func agent(at now: Date) -> SwitchAgent {
         SwitchAgent(label: Self.label, launchAgents: root.appendingPathComponent("LaunchAgents"), dataRoot: root.appendingPathComponent("data"),
-                    runner: launchctl, uid: 501, now: { now }, sleep: { _ in })
+                    runner: launchctl, uid: 501, now: { now }, sleep: { Thread.sleep(forTimeInterval: min($0, 0.005)) })
+    }
+
+    /// Another process that holds the lock. Closing the file releases it.
+    func holdLock() throws -> FileHandle {
+        try FileManager.default.createDirectory(at: agent.dataRoot, withIntermediateDirectories: true)
+        let fd = open(agent.lockURL.path, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
+        try #require(flock(fd, LOCK_EX) == 0)
+        return FileHandle(fileDescriptor: fd, closeOnDealloc: true)
     }
 
     func log(_ text: String) {
@@ -168,6 +191,106 @@ struct SwitchAgentTests {
         #expect(!launchctl.loaded)
         #expect(!FileManager.default.fileExists(atPath: agent.plistURL.path))
         #expect(launchctl.changes.last == ["bootout", "gui/501/\(Self.label)"])
+    }
+
+    // MARK: - Two commands at once
+
+    @Test func `Of several registrations at once, one wins and the others report it`() {
+        launchctl.delay = 0.02
+        let options = options
+        nonisolated(unsafe) let shared = agent
+        nonisolated(unsafe) var results: [Result<String, SwitchAgentError>?] = [nil, nil, nil, nil]
+        let guardResults = NSLock()
+        let done = DispatchGroup()
+        for index in 0..<4 {
+            done.enter()
+            Thread.detachNewThread {
+                let result = shared.register(options, binary: "/b", cswap: "/c/cswap", environment: [:])
+                guardResults.withLock { results[index] = result }
+                done.leave()
+            }
+        }
+        done.wait()
+        let errors = results.compactMap { result -> String? in
+            if case .failure(let error)? = result { return error.message }
+            return nil
+        }
+        #expect(errors.count == 3)
+        #expect(errors.allSatisfy { $0.hasPrefix("one is already registered: from a@example.com to b@example.com") }, "\(errors)")
+        #expect(launchctl.changes.map(\.first) == ["bootstrap"])
+        #expect(launchctl.running)
+    }
+
+    @Test func `Register and cancel change nothing while another command holds the lock`() throws {
+        let held = try holdLock()
+        guard case .failure(let refused) = register(), case .failure(let cancelled) = agent.cancel() else {
+            Issue.record("expected failures"); return
+        }
+        #expect(refused.message == "another `switch-at --background` or `--cancel` is still running; try again")
+        #expect(cancelled == refused)
+        #expect(launchctl.calls.isEmpty)
+        try held.close()
+        #expect(throws: Never.self) { try register().get() }
+    }
+
+    @Test func `A run that ends while the lock is held still removes its file`() throws {
+        _ = register()
+        let held = try holdLock()
+        agent.finish()
+        #expect(!FileManager.default.fileExists(atPath: agent.plistURL.path))
+        // The holder removes the job, or the run's exit code 0 leaves it stopped.
+        #expect(launchctl.changes.map(\.first) == ["bootstrap"])
+        try held.close()
+    }
+
+    @Test func `A job that ends at once is also removed from launchd`() throws {
+        launchctl.onStart = { log("T2 switched: x\n"); agent.removeFile() }
+        _ = try agent.register(options, binary: "/b", cswap: "/c/cswap", environment: [:]).get()
+        #expect(!launchctl.loaded)
+    }
+
+    // MARK: - launchd does not answer
+
+    static let troubles: [FakeLaunchctl.Trouble] = [.timeout, .exit(112), .exit(1)]
+
+    @Test(arguments: troubles)
+    func `Cancel never reports success when launchd does not answer`(trouble: FakeLaunchctl.Trouble) {
+        launchctl.printTrouble = trouble
+        guard case .failure(let nothing) = agent.cancel() else { Issue.record("expected a failure"); return }
+        #expect(nothing.message == "launchd did not say whether a switch is running; try again")
+
+        launchctl.printTrouble = nil
+        _ = register()
+        launchctl.printTrouble = trouble
+        guard case .failure(let error) = agent.cancel() else { Issue.record("expected a failure"); return }
+        #expect(error.message == "could not confirm that the switch stopped; it may still be running, so run `switch-at --cancel` again")
+    }
+
+    @Test func `A job that cannot be stopped is not reported as cancelled, and stays visible`() throws {
+        _ = register()
+        launchctl.bootoutWorks = false
+        guard case .failure = agent.cancel() else { Issue.record("expected a failure"); return }
+        #expect(agent.status().hasPrefix("a switch is still running without its LaunchAgent file; stop it with `switch-at --cancel`"))
+        launchctl.bootoutWorks = true
+        #expect(try agent.cancel().get() == "cancelled: a run without a LaunchAgent file")
+        #expect(!launchctl.loaded)
+    }
+
+    @Test(arguments: troubles)
+    func `Nothing is registered when launchd does not answer`(trouble: FakeLaunchctl.Trouble) {
+        launchctl.printTrouble = trouble
+        guard case .failure(let error) = register() else { Issue.record("expected a failure"); return }
+        #expect(error.message == "launchd did not say whether a switch is running; try again")
+        #expect(launchctl.changes.isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: agent.plistURL.path))
+    }
+
+    @Test func `Status says when launchd does not answer`() {
+        _ = register()
+        launchctl.printTrouble = .timeout
+        #expect(agent.status().hasPrefix("registered, but launchd did not say whether it is running: from a@example.com"))
+        agent.removeFile()
+        #expect(agent.status().hasPrefix("launchd did not say whether a switch is running"))
     }
 
     @Test func `Finishing removes the file before the job`() {
