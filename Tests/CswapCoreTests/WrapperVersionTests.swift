@@ -114,6 +114,32 @@ extension WrapperInstallTests {
         #expect(result.err == "")
     }
 
+    /// As when the clean-up of another session removes the file at that moment: it is there, but does not start.
+    @Test(arguments: [("session-context", Int32(0)), ("stop-failure", 0), ("pending-hint", 0), ("mcp", 0), ("switch-at", 7)])
+    func `A program that is gone when it is started does not make a hook fail`(command: String, code: Int32) throws {
+        _ = try wrapper("mcp").finish()
+        try write("data/versions/9.9.9/cswap-connector", "#!/nonexistent\n")
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.appendingPathComponent("cswap-connector").path)
+        let result = try wrapper(command).finish()
+        #expect(result.code == code)
+        #expect(result.out == (command == "session-context" ? "cswap-connector: the v9.9.9 binary could not be started\n" : ""))
+    }
+
+    @Test func `An installer that comes second does not download again`() throws {
+        _ = try wrapper("__install").finish()
+        _ = try wrapper("__install").finish()
+        #expect(downloads(of: version) == 1)
+        #expect(!locked)
+    }
+
+    @Test func `Nobody waits when the folder cannot be created`() throws {
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: data.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: data.path) }
+        let result = try wrapper("switch-at", "--status").finish()
+        #expect(result.code == 7)
+        #expect(result.err == "cswap-connector: cannot create the folder for the binary\n")
+    }
+
     @Test func `A version that was removed is downloaded again`() throws {
         _ = try wrapper("mcp").finish()
         try FileManager.default.removeItem(at: folder)

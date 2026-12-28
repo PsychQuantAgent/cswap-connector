@@ -35,13 +35,22 @@ public struct ProgramVersions {
         guard names.contains(where: { isOld($0) }) else { return [] }
         // Held while `--replace` may still put the registration of an old version back.
         return withFileLock(agent.lockURL, waiting: 1) {
-            guard let running = running(), !running.isEmpty, let registered = registered() else { return [] }
+            guard !otherLabelIsLocked(), let running = running(), !running.isEmpty, let registered = registered() else { return [] }
             let used = Set(running.union(registered).map(Self.realPath))
             return names.filter { name in
                 let program = root.appendingPathComponent(name).appendingPathComponent(Self.program)
                 return isOld(name) && !used.contains(Self.realPath(program.path)) && remove(name)
             }
         } ?? []
+    }
+
+    /// A trial registers under a label of its own, which has its own lock.
+    private func otherLabelIsLocked() -> Bool {
+        let files = (try? FileManager.default.contentsOfDirectory(atPath: agent.dataRoot.path)) ?? []
+        return files.contains { file in
+            file.hasSuffix(".lock") && !file.hasPrefix("usage-") && file != agent.lockURL.lastPathComponent
+                && withFileLock(agent.dataRoot.appendingPathComponent(file), waiting: 0) { true } == nil
+        }
     }
 
     static func isVersion(_ name: String) -> Bool {
@@ -67,10 +76,13 @@ public struct ProgramVersions {
                 guard Self.changed(path, S_IFDIR) != nil,
                       (try? FileManager.default.contentsOfDirectory(atPath: path))?.allSatisfy({ $0 == "pid" }) == true else { return false }
             } else {
-                guard [Self.program, Self.lastUsed, "last-download-failure"].contains(file) || file.hasPrefix("download."),
+                guard [Self.program, Self.lastUsed, "last-download-failure"].contains(file)
+                        || file.wholeMatch(of: /download\.[A-Za-z0-9]{6}/) != nil,
                       Self.changed(path, S_IFREG) != nil else { return false }
             }
         }
+        // Again, because a session may have started it in the meantime.
+        guard isOld(name) else { return false }
         // The program first: without it the version counts as not installed, whatever happens then.
         for file in files.sorted(by: { a, b in a == Self.program && b != Self.program }) {
             let path = folder.appendingPathComponent(file).path
@@ -93,9 +105,10 @@ public struct ProgramVersions {
         for file in files where file.hasSuffix(".plist") {
             let plist = (try? Data(contentsOf: folder.appendingPathComponent(file)))
                 .flatMap { try? PropertyListSerialization.propertyList(from: $0, format: nil) } as? [String: Any]
-            if let arguments = plist?["ProgramArguments"] as? [String], let program = arguments.first {
-                programs.append(program)
-            } else if file == agent.plistURL.lastPathComponent || file.contains(Self.program) {
+            // launchd starts `Program` when both are there.
+            let named = [plist?["Program"] as? String, (plist?["ProgramArguments"] as? [String])?.first].compactMap { $0 }
+            programs += named
+            if named.isEmpty, file == agent.plistURL.lastPathComponent || file.contains(Self.program) {
                 return nil
             }
         }

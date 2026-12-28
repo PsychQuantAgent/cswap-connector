@@ -35,7 +35,7 @@ A run of the wrapper sets the date of `last-used`, with builtins of the shell on
 
 ### Registered and running versions stay, whatever their age
 
-A watcher is started by launchd, not by the wrapper, so its use is not noted. The clean-up reads the LaunchAgent files of every label, because a trial has its own, and asks the system for the paths of running programs. It does both only when a version is old. It holds the lock of `switch-at` meanwhile, because `--replace` may put an older registration back.
+A watcher is started by launchd, not by the wrapper, so its use is not noted. The clean-up reads the LaunchAgent files of every label, because a trial has its own, and asks the system for the paths of running programs. It does both only when a version is old. It holds the lock of `switch-at` meanwhile, because `--replace` may put an older registration back, and it does nothing while the lock of another label is held.
 
 ### In doubt a version stays
 
@@ -47,6 +47,6 @@ Session starts, `cswap_usage` and `--status` start this process in the backgroun
 
 ## Risks / Trade-offs
 
-- [A session starts the program in the moment between the last check and the deletion] → One hook fails once; the next one downloads the program again. The version must have been unused for 14 days until that moment.
+- [A session starts the program in the moment between the last check and the deletion] → The date of `last-used` is checked again directly before the program is deleted, so this window is a few milliseconds long, for a version that was unused for 14 days until then. The hook then ends without an error, and the next one that needs the program downloads it again.
 - [`bin/` stays, about 11 MB] → It cannot be told from outside whether an old session or registration still needs it.
 - [An old session stays on its old version] → This is what the change is for. A new session uses the installed version.

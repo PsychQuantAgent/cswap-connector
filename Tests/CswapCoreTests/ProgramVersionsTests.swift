@@ -30,9 +30,10 @@ struct ProgramVersionsTests {
         try date(path(version), days + 1)
     }
 
-    func register(_ name: String, _ program: String) throws {
+    func register(_ name: String, _ program: String, key: String? = nil) throws {
         try FileManager.default.createDirectory(at: launchAgents, withIntermediateDirectories: true)
-        try PropertyListSerialization.data(fromPropertyList: ["Label": name, "ProgramArguments": [program, "switch-at"]], format: .xml, options: 0)
+        try PropertyListSerialization.data(fromPropertyList: key.map { ["Label": name, $0: program, "ProgramArguments": ["cswap", "switch-at"]] }
+            ?? ["Label": name, "ProgramArguments": [program, "switch-at"]], format: .xml, options: 0)
             .write(to: launchAgents.appendingPathComponent("\(name).plist"))
     }
 
@@ -86,6 +87,23 @@ struct ProgramVersionsTests {
         #expect(exists("0.8.0"))
     }
 
+    @Test func `A program named by the key Program is registered`() throws {
+        try install("0.7.0", used: 100)
+        try register("com.example.another", program("0.7.0").path, key: "Program")
+        #expect(cleanUp().isEmpty)
+    }
+
+    /// The wrapper sets the date before it starts the program.
+    @Test func `A version that is started during the clean-up stays`() throws {
+        try install("0.7.0", used: 100)
+        let removed = ProgramVersions(agent: agent, running: {
+            try? date(path("0.7.0").appendingPathComponent("last-used"), 0)
+            return ["/bin/sh"]
+        }).removeUnused()
+        #expect(removed.isEmpty)
+        #expect(exists("0.7.0"))
+    }
+
     @Test func `A path through a symbolic link is the same path`() throws {
         try install("0.7.0", used: 100)
         try install("0.8.0", used: 100)
@@ -132,9 +150,10 @@ struct ProgramVersionsTests {
     }
 
     /// `--replace` puts the old registration back when the new one fails, so it is not gone before the lock is free.
-    @Test func `Nothing goes while a registration is being changed`() throws {
+    @Test(arguments: ["com.example.versions", "com.example.another"])
+    func `Nothing goes while a registration is being changed`(label: String) throws {
         try install("0.7.0", used: 100)
-        let file = open(agent.lockURL.path, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
+        let file = open(data.appendingPathComponent("\(label).lock").path, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
         try #require(flock(file, LOCK_EX) == 0)
         #expect(cleanUp().isEmpty)
         close(file)
@@ -146,6 +165,7 @@ struct ProgramVersionsTests {
     @Test func `Anything that is not one of our version folders stays as it is`() throws {
         for name in ["notes", "0.7", "0.7.0.1", "0.7.0-beta", "v0.7.0", "0.7.x", ".7.0", "０.7.0"] { try install(name, used: 100) }
         try install("0.7.0", used: 100, extra: "my file")
+        try install("0.7.3", used: 100, extra: "download.notes.txt")
         try Data().write(to: path("0.7.1"))
         let elsewhere = root.appendingPathComponent("elsewhere")
         try FileManager.default.createDirectory(at: elsewhere, withIntermediateDirectories: true)

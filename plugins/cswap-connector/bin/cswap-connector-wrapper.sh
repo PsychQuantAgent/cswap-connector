@@ -90,6 +90,8 @@ install() {
     release_lock
     mkdir "$LOCK" 2>/dev/null || return 2
   fi
+  # Another installer may have finished just before.
+  installed && { release_lock; return 0; }
   echo $$ > "$LOCK/pid"
   TMP=""
   trap 'rm -f "$TMP"; release_lock; exit 1' INT TERM HUP
@@ -150,6 +152,7 @@ if ! installed; then
       # background install as the hooks (or join the one already running,
       # usually the SessionStart hook's) and wait until DEADLINE. If Claude
       # Code stops the server, the download still finishes.
+      mkdir -p "$BIN_DIR" 2>/dev/null || fail "cannot create the folder for the binary"
       while ! installed; do
         recently_failed && fail "binary download failed recently; retry in under 15 min"
         lock_alive || { nohup "$0" __install </dev/null >/dev/null 2>&1 & }
@@ -168,4 +171,8 @@ if ! installed; then
   esac
 fi
 
+# The clean-up of another session can remove an old version at this moment. A
+# failed exec would end the script with an error; with execfail it goes on.
+shopt -s execfail 2>/dev/null
 exec "$BIN" "$@"
+fail "the v$VERSION binary could not be started"
