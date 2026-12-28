@@ -66,6 +66,69 @@ final class SwitchAtCLITests {
         #expect(calls == ["list --json"])
     }
 
+    // MARK: - Plans
+
+    /// No test gives a plan the default label, and none reaches launchd with a change.
+    var planEnvironment: [String: String] { ["CSWAP_CONNECTOR_AGENT_LABEL": "com.example.unused", "CLAUDE_PLUGIN_DATA": dir.path] }
+
+    @Test func `Dry run of a plan shows it and does not switch`() throws {
+        try installFakeCswap(list: Self.list(99), after: Self.list(99))
+        let result = try run(["switch-at", "--account", from, "--account", to, "--at", "95", "--until", "2098-01-01T00:00:00+00:00", "--dry-run"],
+                             environment: planEnvironment)
+        #expect(result.code == 0)
+        #expect(result.out.contains("\n  1. a@example.com: 99% now, leaves at 99%\n  2. b@example.com: 5% now, leaves at 95%\n"))
+        #expect(result.out.contains(" would switch: to b@example.com now\n"))
+        #expect(calls == ["list --json"])
+    }
+
+    @Test func `A plan whose first account is not active registers nothing`() throws {
+        try installFakeCswap(list: Self.list(50, active: to), after: Self.list(50))
+        let result = try run(["switch-at", "--account", from, "--account", to, "--until", "2098-01-01T00:00:00+00:00", "--background"],
+                             environment: planEnvironment)
+        #expect(result.code == 4)
+        #expect(result.out.contains("not started: the active account is b@example.com, not a@example.com"))
+        #expect(calls == ["list --json"])
+    }
+
+    /// A plan of three accounts with one switch to make, so this run never reaches its end, where it would call `launchctl`.
+    /// The end is tested in SwitchAgentTests with a fake launchctl.
+    @Test func `A registered plan that is killed goes on without repeating its switch`() throws {
+        let far = "2099-01-01T00:00:00+00:00"
+        let list = { (active: String) in
+            listJSON(active: active, [(from, 99.0), (to, 5), (third, 5)].map { Row(email: $0.0, seven: $0.1, sevenResets: far) })
+        }
+        try installFakeCswap(list: list(from), after: list(to))
+        let store = PlanProgressStore(root: dir, label: "com.example.unused")
+
+        /// Runs what launchd runs until `done`, then kills it.
+        func runUntil(_ done: () -> Bool) throws {
+            let process = Process()
+            process.executableURL = MCPTests.binary
+            process.arguments = ["switch-at", "--account", from, "--account", to, "--account", third, "--until", far, "--interval", "1", "--registered"]
+            process.environment = ["PATH": "\(dir.path):/usr/bin:/bin", "HOME": dir.path].merging(planEnvironment) { $1 }
+            process.standardOutput = FileHandle.nullDevice
+            try process.run()
+            for _ in 0..<600 where !done() { Thread.sleep(forTimeInterval: 0.05) }
+            kill(process.processIdentifier, SIGKILL)
+            process.waitUntilExit()
+            #expect(done())
+        }
+
+        try runUntil { store.load()?.current == to }
+        let before = calls.count
+        try runUntil { calls.count >= before + 2 }
+        #expect(calls.filter { $0.hasPrefix("switch") } == ["switch b@example.com --json"])
+        #expect(store.load()?.switches.map(\.to) == [to])
+        #expect(store.load()?.ended == nil)
+    }
+
+    @Test func `The session start hook reports an ended run once`() throws {
+        try installFakeCswap(list: Self.list(50), after: Self.list(50))
+        EndReports(root: dir, label: "com.example.unused").write("the plan ended")
+        #expect(try run(["session-context"], environment: planEnvironment).out.contains("the plan ended"))
+        #expect(try !run(["session-context"], environment: planEnvironment).out.contains("the plan ended"))
+    }
+
     @Test func `Status of a label nobody uses`() throws {
         let result = try run(["switch-at", "--status"], environment: ["CSWAP_CONNECTOR_AGENT_LABEL": "com.example.unused", "CLAUDE_PLUGIN_DATA": dir.path])
         #expect(result.code == 0)

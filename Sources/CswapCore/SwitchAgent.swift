@@ -4,10 +4,11 @@ public struct SwitchAgentError: Error, Equatable, Sendable {
     public let message: String
 }
 
-/// Keeps one `switch-at` running outside any terminal or Claude session, as a per-user LaunchAgent.
+/// Keeps one `switch-at`, a single switch or a plan, running outside any terminal or Claude session, as a per-user LaunchAgent.
 ///
 /// The LaunchAgent file is the registration: launchd starts it again at the next
 /// login while the file exists, and the run removes the file when it ends.
+/// How it ended waits in `reports` for the next session start.
 public struct SwitchAgent {
     public static let defaultLabel = "com.psychquantagent.cswap-connector.switch-at"
     /// Overrides the label, so a trial never touches the user's own registration.
@@ -45,6 +46,8 @@ public struct SwitchAgent {
 
     var plistURL: URL { launchAgents.appendingPathComponent("\(label).plist") }
     var logURL: URL { dataRoot.appendingPathComponent("switch-at.log") }
+    var progress: PlanProgressStore { PlanProgressStore(root: dataRoot, label: label) }
+    var reports: EndReports { EndReports(root: dataRoot, label: label) }
     private var target: String { "gui/\(uid)/\(label)" }
 
     // MARK: - Commands
@@ -54,15 +57,27 @@ public struct SwitchAgent {
     public func register(
         _ options: SwitchAtOptions, binary: String, cswap: String, environment: [String: String]
     ) -> Result<String, SwitchAgentError> {
-        withLock(for: Self.commandWait) { registerLocked(options, binary: binary, cswap: cswap, environment: environment) }
+        register(.single(options), binary: binary, cswap: cswap, environment: environment)
+    }
+
+    public func register(
+        _ plan: SwitchPlan, binary: String, cswap: String, environment: [String: String]
+    ) -> Result<String, SwitchAgentError> {
+        register(.plan(plan), binary: binary, cswap: cswap, environment: environment)
+    }
+
+    private func register(
+        _ job: AgentJob, binary: String, cswap: String, environment: [String: String]
+    ) -> Result<String, SwitchAgentError> {
+        withLock(for: Self.commandWait) { registerLocked(job, binary: binary, cswap: cswap, environment: environment) }
     }
 
     private func registerLocked(
-        _ options: SwitchAtOptions, binary: String, cswap: String, environment: [String: String]
+        _ job: AgentJob, binary: String, cswap: String, environment: [String: String]
     ) -> Result<String, SwitchAgentError> {
-        guard let until = options.until else { return fail("no end time") }
+        guard job.until != nil else { return fail("no end time") }
         let state = jobState()
-        if let existing = registration(), state == .running || (existing.options?.until ?? .distantPast) > now() {
+        if let existing = registration(), state == .running || (existing.job?.until ?? .distantPast) > now() {
             return fail("one is already registered: \(existing.text); remove it with `switch-at --cancel`")
         }
         guard state != .unknown else { return fail(Self.noAnswer) }
@@ -73,8 +88,13 @@ public struct SwitchAgent {
             if state != .absent, bootOut() != .absent { return fail(Self.notStopped) }
             try FileManager.default.createDirectory(at: launchAgents, withIntermediateDirectories: true)
             try Data().write(to: logURL)
+            reports.setAside()
+            progress.remove()
+            if case .plan(let plan) = job, let error = progress.save(PlanProgress(plan: plan, startedAt: now())) {
+                return fail("could not store the plan: \(error)")
+            }
             let plist = try PropertyListSerialization.data(
-                fromPropertyList: definition(options, binary: binary, cswap: cswap, environment: environment), format: .xml, options: 0)
+                fromPropertyList: definition(job, binary: binary, cswap: cswap, environment: environment), format: .xml, options: 0)
             try plist.write(to: plistURL, options: .withoutOverwriting)
             // launchd refuses a file that others can write to.
             try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: plistURL.path)
@@ -91,7 +111,7 @@ public struct SwitchAgent {
                 bootOut()
                 return .success("ended at once: \(lastLogLine() ?? "no output")")
             }
-            if jobState() == .running { return .success("registered: " + SwitchAt.announcement(options, until)) }
+            if jobState() == .running { return .success("registered: " + job.announcement) }
             sleep(0.5)
         }
         return undo("launchd did not start the LaunchAgent")
@@ -99,6 +119,7 @@ public struct SwitchAgent {
 
     private func undo(_ message: String) -> Result<String, SwitchAgentError> {
         removeFile()
+        progress.remove()
         return fail(bootOut() == .absent ? message : "\(message); \(Self.notStopped)")
     }
 
@@ -109,7 +130,10 @@ public struct SwitchAgent {
             switch state {
             case .running: return "a switch is still running without its LaunchAgent file; stop it with `switch-at --cancel`" + (last.map { "\nlast line: \($0)" } ?? "")
             case .unknown: return "launchd did not say whether a switch is running" + (last.map { "\nlast line: \($0)" } ?? "")
-            case .absent, .stopped: return "nothing is registered" + (last.map { "; the last one ended with:\n  \($0)" } ?? "")
+            case .absent, .stopped:
+                let ended = progress.load().flatMap { $0.ended == nil ? nil : $0 }
+                return (["nothing is registered" + (last.map { "; the last one ended with:\n  \($0)" } ?? "")]
+                    + (ended?.statusLines ?? [])).joined(separator: "\n")
             }
         }
         let text: String
@@ -120,7 +144,10 @@ public struct SwitchAgent {
         case .unknown: text = "registered, but launchd did not say whether it is running"
         }
         let log = registration.log ?? logURL
-        return "\(text): \(registration.text)\nlog: \(log.path)\nlast line: \(lastLogLine(of: log) ?? "none")"
+        var lines = ["\(text): \(registration.text)"]
+        if case .plan(let plan)? = registration.job, let stored = progress.load(), stored.plan == plan { lines += stored.statusLines }
+        lines += ["log: \(log.path)", "last line: \(lastLogLine(of: log) ?? "none")"]
+        return lines.joined(separator: "\n")
     }
 
     public func cancel() -> Result<String, SwitchAgentError> {
@@ -139,8 +166,29 @@ public struct SwitchAgent {
                 return fail("could not remove \(plistURL.path): \(error.localizedDescription)")
             }
             guard bootOut() == .absent else { return fail(Self.notStopped) }
+            recordCancel(registration?.job)
             return .success("cancelled: \(registration?.text ?? "a run without a LaunchAgent file")")
         }
+    }
+
+    /// Leaves a report, unless the run had already ended by itself. Only once the run is gone, because it writes the same files.
+    /// `job` is nil when its file was already removed; the stored progress then tells whether it was a plan.
+    private func recordCancel(_ job: AgentJob?) {
+        let line = "cancelled"
+        if let stored = progress.load() {
+            guard stored.ended == nil else { return }
+            let ended = stored.ending(.cancelled, at: now())
+            progress.save(ended)
+            reports.write(ended.report)
+        } else if case .single(let options)? = job, !reports.hasCurrent {
+            reports.write(options.report(line, at: now()))
+        } else {
+            return
+        }
+        guard let log = try? FileHandle(forWritingTo: logURL) else { return }
+        defer { try? log.close() }
+        _ = try? log.seekToEnd()
+        try? log.write(contentsOf: Data("\(SwitchAt.timestamp(now())) \(line)\n".utf8))
     }
 
     /// Ends the registration from inside the run itself. launchd then ends this
@@ -149,7 +197,8 @@ public struct SwitchAgent {
     /// The file goes first and needs no lock. `register` may hold the lock while
     /// it waits for this very run, so the wait is short: without the lock the job
     /// stays behind, stopped, and the next command removes it.
-    public func finish() {
+    public func finish(reporting report: String? = nil) {
+        if let report { reports.write(report) }
         removeFile()
         _ = withLock(for: Self.finishWait) {
             if !hasFile { bootOut() }
@@ -188,17 +237,14 @@ public struct SwitchAgent {
     // MARK: - LaunchAgent file
 
     private struct Registration {
-        let options: SwitchAtOptions?
+        let job: AgentJob?
         let log: URL?
 
-        var text: String {
-            guard let options, let until = options.until else { return "a LaunchAgent file that cannot be read" }
-            return "from \(options.from) to \(options.to) at \(AccountsBlock.formatPercent(options.at)), until \(SwitchAt.timestamp(until))"
-        }
+        var text: String { job?.text ?? "a LaunchAgent file that cannot be read" }
     }
 
     private func definition(
-        _ options: SwitchAtOptions, binary: String, cswap: String, environment: [String: String]
+        _ job: AgentJob, binary: String, cswap: String, environment: [String: String]
     ) -> [String: Any] {
         var variables = environment.filter { Self.passedVariables.contains($0.key) }
         variables["PATH"] = "\(URL(fileURLWithPath: cswap).deletingLastPathComponent().path):/usr/bin:/bin:/usr/sbin:/sbin"
@@ -206,7 +252,7 @@ public struct SwitchAgent {
         variables[Self.labelVariable] = label
         return [
             "Label": label,
-            "ProgramArguments": [binary, "switch-at"] + options.registeredArguments,
+            "ProgramArguments": [binary, "switch-at"] + job.arguments,
             "EnvironmentVariables": variables,
             "RunAtLoad": true,
             // Start again after a crash, not after a normal end.
@@ -223,9 +269,7 @@ public struct SwitchAgent {
         let plist = (try? Data(contentsOf: plistURL))
             .flatMap { try? PropertyListSerialization.propertyList(from: $0, format: nil) } as? [String: Any]
         let arguments = (plist?["ProgramArguments"] as? [String] ?? []).dropFirst(2)
-        var options: SwitchAtOptions?
-        if case .success(.resume(let found)) = SwitchAtCommand.parse(Array(arguments), now: now()) { options = found }
-        return Registration(options: options, log: (plist?["StandardOutPath"] as? String).map(URL.init(fileURLWithPath:)))
+        return Registration(job: AgentJob(registered: Array(arguments), now: now()), log: (plist?["StandardOutPath"] as? String).map(URL.init(fileURLWithPath:)))
     }
 
     private func removeFileIfPresent() throws {
@@ -276,5 +320,13 @@ public struct SwitchAgent {
 
     private func fail(_ message: String) -> Result<String, SwitchAgentError> {
         .failure(SwitchAgentError(message: message))
+    }
+}
+
+extension SwitchAgent {
+    /// Runs a registered plan to its end and returns the last line for the log and the report.
+    public func run(_ plan: SwitchPlan, with switchAt: SwitchAt) -> (line: String, report: String) {
+        let ended = switchAt.resume(plan, store: progress)
+        return (ended.endLine, ended.report)
     }
 }

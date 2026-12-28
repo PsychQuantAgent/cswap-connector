@@ -301,6 +301,157 @@ struct SwitchAgentTests {
         #expect(FileManager.default.fileExists(atPath: agent.logURL.path))
     }
 
+    // MARK: - Plans
+
+    func registerPlan(_ plan: SwitchPlan = makePlan()) -> Result<String, SwitchAgentError> {
+        launchctl.onStart = { self.log("T1 a plan\n") }
+        return agent.register(plan, binary: "/data/bin/cswap-connector", cswap: "/opt/tools/cswap", environment: [:])
+    }
+
+    func message(_ result: Result<String, SwitchAgentError>) -> String? {
+        if case .failure(let error) = result { return error.message }
+        return nil
+    }
+
+    @Test func `A plan uses the same LaunchAgent and starts with fresh progress`() throws {
+        let plan = makePlan()
+        agent.progress.save(PlanProgress(plan: plan, startedAt: start).ending(.deadline, at: start))
+        #expect(try registerPlan(plan).get() == "registered: a plan of 3 accounts (a@example.com, b@example.com, c@example.com), until \(SwitchAt.timestamp(planEnd))")
+        #expect(try plist()["Label"] as? String == Self.label)
+        #expect(try plist()["ProgramArguments"] as? [String] == ["/data/bin/cswap-connector", "switch-at"] + plan.registeredArguments)
+        #expect(agent.progress.load() == PlanProgress(plan: plan, startedAt: start))
+    }
+
+    @Test func `A plan is refused while a single switch is registered, and the other way round`() throws {
+        _ = register()
+        #expect(message(registerPlan())?.hasPrefix("one is already registered: from a@example.com to b@example.com at 99%") == true)
+        #expect(agent.progress.load() == nil)
+        _ = agent.cancel()
+        #expect(throws: Never.self) { try registerPlan().get() }
+        #expect(message(register())?.hasPrefix("one is already registered: a plan of 3 accounts (a@example.com, ") == true)
+        #expect(message(registerPlan())?.hasPrefix("one is already registered: a plan of 3 accounts") == true)
+        #expect(agent.progress.load() != nil)
+        #expect(launchctl.changes.filter { $0.first == "bootstrap" }.count == 2)
+    }
+
+    @Test func `A plan that cannot be registered leaves nothing behind`() {
+        launchctl.bootstrapExit = 5
+        #expect(message(registerPlan()) != nil)
+        #expect(!FileManager.default.fileExists(atPath: agent.plistURL.path))
+        #expect(agent.progress.load() == nil)
+    }
+
+    @Test func `Status shows the step and every account of a plan`() {
+        _ = registerPlan()
+        let made = PlannedSwitch(from: a, to: c, startedAt: start + 60, fromUsed: "99%", toUsed: "5%", skipped: [SkippedAccount(email: b, reason: "100%")])
+        let progress = agent.progress.load()!.trying(made).confirming(c)
+        agent.progress.save(progress)
+        let time = SwitchAt.timestamp(start + 60)
+        #expect(agent.status() == """
+        registered and running: \(makePlan().text)
+        step 2 of 3: c@example.com since \(time)
+          1. a@example.com: used, left \(time) at 99%
+          2. b@example.com: skipped \(time) (100%), not used yet, leaves at 99%
+          3. c@example.com: in use, leaves at 99%
+        log: \(agent.logURL.path)
+        last line: T1 a plan
+        """)
+
+        agent.progress.save(progress.ending(.deadline, at: planEnd))
+        agent.finish()
+        #expect(agent.status().hasPrefix("nothing is registered; the last one ended with:\n  T1 a plan\nstep 2 of 3: c@example.com since "))
+        #expect(agent.status().hasSuffix("  3. c@example.com: in use when the plan ended"))
+    }
+
+    @Test func `A single switch does not show the plan before it`() {
+        agent.progress.save(PlanProgress(plan: makePlan(), startedAt: start).ending(.deadline, at: start))
+        _ = register()
+        #expect(!agent.status().contains("step"))
+        agent.finish()
+        #expect(!agent.status().contains("step"))
+    }
+
+    // MARK: - Reports
+
+    @Test func `Cancelling a plan ends it and leaves a report`() throws {
+        _ = registerPlan()
+        #expect(try agent.cancel().get() == "cancelled: \(makePlan().text)")
+        #expect(agent.progress.load()?.ended?.reason == .cancelled)
+        #expect(agent.reports.take() == ["""
+        cswap-connector: the switch plan ended at \(SwitchAt.timestamp(start)): it was cancelled.
+          no switch was made
+          never used: b@example.com, c@example.com
+        """])
+        #expect(agent.status().hasPrefix("nothing is registered; the last one ended with:\n  \(SwitchAt.timestamp(start)) cancelled\n"))
+    }
+
+    @Test func `Cancelling a single switch leaves a report`() {
+        _ = register()
+        _ = agent.cancel()
+        #expect(agent.reports.take() == [
+            "cswap-connector: the switch from a@example.com to b@example.com at 99% ended at \(SwitchAt.timestamp(start)): cancelled",
+        ])
+    }
+
+    @Test func `Cancelling a plan during a switch says that it may still finish`() {
+        _ = registerPlan()
+        agent.progress.save(agent.progress.load()!.trying(
+            PlannedSwitch(from: a, to: b, startedAt: start, fromUsed: "99%", toUsed: "5%", skipped: [])))
+        _ = agent.cancel()
+        #expect(agent.reports.take().first?.contains("a switch to b@example.com had started and may still have finished") == true)
+    }
+
+    @Test func `Cancelling a run that has just ended keeps its own report`() {
+        _ = registerPlan()
+        agent.progress.save(agent.progress.load()!.ending(.lastAccount, at: start))
+        agent.reports.write("its own report")
+        _ = agent.cancel()
+        #expect(agent.reports.take() == ["its own report"])
+        #expect(agent.progress.load()?.ended?.reason == .lastAccount)
+
+        _ = register()
+        agent.reports.write("its own report")
+        _ = agent.cancel()
+        #expect(agent.reports.take() == ["its own report"])
+    }
+
+    @Test func `A failed cancel writes no report, and the retry does`() {
+        _ = registerPlan()
+        launchctl.bootoutWorks = false
+        _ = agent.cancel()
+        #expect(agent.reports.take().isEmpty)
+        launchctl.bootoutWorks = true
+        _ = agent.cancel()
+        #expect(agent.reports.take().count == 1)
+    }
+
+    @Test func `A plan runs to its end, removes its LaunchAgent and is reported once`() throws {
+        _ = registerPlan()
+        let cswap = PlanHarness()
+        cswap.used = [99, 100, 5]
+        cswap.beforeRead = { if cswap.at(1) { cswap.used = [99, 0, 99] } }
+        let ended = agent.run(makePlan(), with: cswap.subject)
+        agent.finish(reporting: ended.report)
+        #expect(cswap.switches == [c, b])
+        #expect(ended.line == "plan ended: it switched to its last unused account, b@example.com")
+        #expect(!FileManager.default.fileExists(atPath: agent.plistURL.path))
+        #expect(!launchctl.loaded)
+
+        let (reader, _) = reader()
+        #expect(SessionContext.output(reader: reader, reports: agent.reports).contains("c@example.com (99%) -> b@example.com (0%)"))
+        #expect(!SessionContext.output(reader: reader, reports: agent.reports).contains("plan ended"))
+        #expect(try agent.cancel().get() == "nothing is registered")
+        #expect(agent.reports.take().isEmpty)
+    }
+
+    @Test func `A new registration keeps a report nobody has seen`() {
+        _ = register()
+        agent.finish(reporting: "the first")
+        _ = registerPlan()
+        agent.finish(reporting: "the second")
+        #expect(Set(agent.reports.take()) == ["the first", "the second"])
+    }
+
     @Test func `The default label is not the test label`() {
         #expect(SwitchAgent.defaultLabel == "com.psychquantagent.cswap-connector.switch-at")
     }

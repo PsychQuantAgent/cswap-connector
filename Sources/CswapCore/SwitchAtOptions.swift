@@ -20,14 +20,15 @@ public struct SwitchAtOptions: Equatable, Sendable {
 
     /// Checks that `from` and `to` each name one account.
     func check(against accounts: [Account]) -> SwitchAtArgumentError? {
-        for (name, email) in [("--from", from), ("--to", to)] {
-            switch accounts.filter({ $0.email == email }).count {
-            case 1: continue
-            case 0: return SwitchAtArgumentError(message: "\(name) \(email) is not in `cswap list`")
-            default: return SwitchAtArgumentError(message: "\(name) \(email) matches more than one account in `cswap list`")
-            }
+        Self.check("--from", from, in: accounts) ?? Self.check("--to", to, in: accounts)
+    }
+
+    static func check(_ name: String, _ email: String, in accounts: [Account]) -> SwitchAtArgumentError? {
+        switch accounts.filter({ $0.email == email }).count {
+        case 1: return nil
+        case 0: return SwitchAtArgumentError(message: "\(name) \(email) is not in `cswap list`")
+        default: return SwitchAtArgumentError(message: "\(name) \(email) matches more than one account in `cswap list`")
         }
-        return nil
     }
 
     /// The command line that launchd runs. `until` must be set: a later start must not compute a new one.
@@ -48,6 +49,11 @@ public enum SwitchAtCommand: Equatable, Sendable {
     case register(SwitchAtOptions)
     /// Started by launchd from a LaunchAgent that `register` wrote.
     case resume(SwitchAtOptions)
+    /// A dry run; without `until`, the account list decides it.
+    case previewPlan(steps: [SwitchPlan.Step], until: Date?, interval: TimeInterval)
+    case registerPlan(SwitchPlan)
+    /// Started by launchd, like `resume`.
+    case resumePlan(SwitchPlan)
     case status
     case cancel
 
@@ -63,20 +69,30 @@ public enum SwitchAtCommand: Equatable, Sendable {
 
         var values: [String: String] = [:]
         var flags: Set<String> = []
+        // The accounts of a plan, each with the `--at` that follows it.
+        var accounts: [(email: String, at: String?)] = []
         var rest = arguments[...]
         while let name = rest.popFirst() {
             switch name {
             case "--dry-run", "--background", "--registered":
                 flags.insert(name)
-            case "--from", "--to", "--at", "--until", "--interval":
-                guard let value = rest.first, !value.hasPrefix("--") else { return fail("\(name) needs a value") }
-                guard values.updateValue(value, forKey: name) == nil else { return fail("\(name) is given twice") }
-                rest.removeFirst()
+            case "--account", "--from", "--to", "--at", "--until", "--interval":
+                guard let value = rest.popFirst(), !value.hasPrefix("--") else { return fail("\(name) needs a value") }
+                if name == "--account" {
+                    guard !accounts.contains(where: { $0.email == value }) else { return fail("--account \(value) is given twice") }
+                    accounts.append((value, nil))
+                } else if name == "--at", let last = accounts.last {
+                    guard last.at == nil else { return fail("--at is given twice for \(last.email)") }
+                    accounts[accounts.count - 1].at = value
+                } else if values.updateValue(value, forKey: name) != nil {
+                    return fail("\(name) is given twice")
+                }
             default:
                 return fail("unknown argument \(name)")
             }
         }
         if flags.count > 1 { return fail("\(flags.sorted().joined(separator: " and ")) cannot be combined") }
+        if !accounts.isEmpty { return parsePlan(accounts, values, flags, now: now) }
 
         guard let from = values["--from"] else { return fail("--from is required") }
         guard let to = values["--to"] else { return fail("--to is required") }
@@ -85,24 +101,69 @@ public enum SwitchAtCommand: Equatable, Sendable {
         guard let at = Double(atText), SwitchAtOptions.thresholds.contains(at) else {
             return fail("--at must be a number from 40 to 99.9")
         }
-        guard let interval = Double(values["--interval"] ?? "60"), SwitchAtOptions.intervals.contains(interval) else {
-            return fail("--interval must be a number of seconds from 1 to 3600")
-        }
         let registered = flags.contains("--registered")
-        var until: Date?
-        if let text = values["--until"] {
-            guard let date = AccountsBlock.parseDate(text) else {
-                return fail("--until must be an ISO 8601 time with an offset, such as 2026-01-31T14:00:00+08:00")
-            }
-            // launchd may start a registered run after its end time; that run must end normally.
-            guard registered || date > now else { return fail("--until is in the past") }
-            until = date
+        return parseTimes(values, registered: registered, now: now).flatMap { until, interval in
+            if registered, until == nil { return fail("--registered needs --until") }
+            let options = SwitchAtOptions(
+                from: from, to: to, at: at, until: until, interval: interval, dryRun: flags.contains("--dry-run"))
+            if registered { return .success(.resume(options)) }
+            return .success(flags.contains("--background") ? .register(options) : .watch(options))
         }
-        if registered, until == nil { return fail("--registered needs --until") }
+    }
 
-        let options = SwitchAtOptions(
-            from: from, to: to, at: at, until: until, interval: interval, dryRun: flags.contains("--dry-run"))
-        if registered { return .success(.resume(options)) }
-        return .success(flags.contains("--background") ? .register(options) : .watch(options))
+    private static func parseTimes(
+        _ values: [String: String], registered: Bool, now: Date
+    ) -> Result<(until: Date?, interval: TimeInterval), SwitchAtArgumentError> {
+        guard let interval = Double(values["--interval"] ?? "60"), SwitchAtOptions.intervals.contains(interval) else {
+            return .failure(SwitchAtArgumentError(message: "--interval must be a number of seconds from 1 to 3600"))
+        }
+        guard let text = values["--until"] else { return .success((nil, interval)) }
+        guard let until = AccountsBlock.parseDate(text) else {
+            return .failure(SwitchAtArgumentError(message: "--until must be \(timeFormat)"))
+        }
+        // launchd may start a registered run after its end time; that run must end normally.
+        guard registered || until > now else { return .failure(SwitchAtArgumentError(message: "--until is in the past")) }
+        return .success((until, interval))
+    }
+
+    private static let timeFormat = "an ISO 8601 time with an offset, such as 2026-01-31T14:00:00+08:00"
+
+    private static func parsePlan(
+        _ accounts: [(email: String, at: String?)], _ values: [String: String], _ flags: Set<String>, now: Date
+    ) -> Result<SwitchAtCommand, SwitchAtArgumentError> {
+        func fail(_ message: String) -> Result<SwitchAtCommand, SwitchAtArgumentError> {
+            .failure(SwitchAtArgumentError(message: message))
+        }
+        if values["--from"] != nil || values["--to"] != nil { return fail("--account cannot be combined with --from or --to") }
+        if values["--at"] != nil { return fail("in a plan, --at must follow the --account it belongs to") }
+        guard accounts.count > 1 else { return fail("a plan needs two or more --account") }
+
+        let registered = flags.contains("--registered")
+        var steps: [SwitchPlan.Step] = []
+        for (email, at) in accounts {
+            let leave: LeaveCondition
+            if at == nil {
+                leave = .usage(LeaveCondition.defaultLimit)
+            } else if let percent = at.flatMap(Double.init), SwitchAtOptions.thresholds.contains(percent) {
+                leave = .usage(percent)
+            } else if let time = at.flatMap(AccountsBlock.parseDate) {
+                guard registered || time > now else { return fail("the leave time of \(email) is in the past") }
+                leave = .time(time)
+            } else {
+                return fail("--at must be a number from 40 to 99.9, or in a plan \(timeFormat)")
+            }
+            steps.append(SwitchPlan.Step(email: email, leave: leave))
+        }
+        return parseTimes(values, registered: registered, now: now).flatMap { until, interval in
+            if flags.contains("--dry-run") { return .success(.previewPlan(steps: steps, until: until, interval: interval)) }
+            guard registered || flags.contains("--background") else { return fail("a plan needs --background or --dry-run") }
+            // The user agreed to a deadline that was shown; a default computed now could be another one.
+            guard let until else {
+                return fail(registered ? "--registered needs --until" : "a plan needs --until with --background; --dry-run shows the default")
+            }
+            let plan = SwitchPlan(steps: steps, until: until, interval: interval)
+            if let error = plan.lateLeaveTime { return .failure(error) }
+            return .success(registered ? .resumePlan(plan) : .registerPlan(plan))
+        }
     }
 }

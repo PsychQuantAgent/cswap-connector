@@ -1,0 +1,15 @@
+# Changelog
+
+Notes for released versions are on the [releases page](https://github.com/PsychQuantAgent/cswap-connector/releases).
+
+## Unreleased
+
+### Added
+
+- **A plan of several switches** (#13). `switch-at --account <email> [--at <pct or time>] --account … --until <time> --background` uses two or more accounts in order. Full accounts are skipped and used later once they have reset, a failed switch is tried again, and progress survives a restart or a crash. `--dry-run` shows the plan and `--status` its current step. One switch or one plan can be registered at a time.
+- **A report when a registered switch or plan has ended** (#13). The next session start tells Claude once what was switched, when and at which usage, what was skipped, and why it ended. This includes `--cancel`.
+- The `cswap-switch` skill drafts a plan, soonest weekly reset first, and registers it after one confirmation.
+
+### Changed
+
+- `switch-at --cancel` adds a line to the log, so `--status` shows that the last run was cancelled.

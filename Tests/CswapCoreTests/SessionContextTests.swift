@@ -53,6 +53,59 @@ struct SessionContextTests {
         #expect(context == "cswap-connector: cswap not found; install claude-swap to see account usage")
     }
 
+    // MARK: - How a registered switch or plan ended
+
+    static let label = "com.example.report-test"
+
+    func reports() -> EndReports { EndReports(root: temporaryDirectory(), label: Self.label) }
+
+    @Test func `A report is shown at one session start, after the accounts`() throws {
+        let reports = reports()
+        reports.write("cswap-connector: the switch plan ended")
+        let (r, _) = reader(list: .result(0, Fixture.text("list_ok.json")))
+        let first = try additionalContext(SessionContext.output(reader: r, block: block, reports: reports))
+        #expect(first.hasPrefix("cswap accounts\n"))
+        #expect(first.hasSuffix("\n\ncswap-connector: the switch plan ended\n\n" + EndReports.instruction))
+        let second = try additionalContext(SessionContext.output(reader: r, block: block, reports: reports))
+        #expect(second == block.render(try accounts()))
+        #expect(try FileManager.default.contentsOfDirectory(atPath: reports.root.path).isEmpty)
+    }
+
+    @Test func `A report is shown even when cswap cannot be read`() throws {
+        let reports = reports()
+        reports.write("the end")
+        let (r, _) = reader()
+        #expect(try additionalContext(SessionContext.output(reader: r, reports: reports)).contains("\n\nthe end\n\n"))
+    }
+
+    @Test func `Of several sessions that start at once, one gets the report`() {
+        let reports = reports()
+        reports.write("the end")
+        let taken = NSLock(), done = DispatchGroup()
+        nonisolated(unsafe) var all: [String] = []
+        for _ in 0..<8 {
+            done.enter()
+            Thread.detachNewThread {
+                let mine = reports.take()
+                taken.withLock { all += mine }
+                done.leave()
+            }
+        }
+        done.wait()
+        #expect(all == ["the end"])
+    }
+
+    @Test func `A new run keeps an unseen report, and the first report of a run stays`() {
+        let reports = reports()
+        reports.write("first run")
+        reports.write("first run, started again after its end")
+        reports.setAside()
+        #expect(!reports.hasCurrent)
+        reports.write("second run")
+        #expect(Set(reports.take()) == ["first run", "second run"])
+        #expect(EndReports(root: reports.root, label: "com.example.other").take().isEmpty)
+    }
+
     private func additionalContext(_ output: String) throws -> String {
         let object = try #require(JSONSerialization.jsonObject(with: Data(output.utf8)) as? [String: Any])
         let specific = try #require(object["hookSpecificOutput"] as? [String: Any])

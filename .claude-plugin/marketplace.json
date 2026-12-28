@@ -10,7 +10,7 @@
     {
       "name": "cswap-connector",
       "version": "0.4.0",
-      "description": "Shows claude-swap (cswap) account usage to Claude at session start and proposes account switches. Switches only at the user's request, now or once at a usage the user names. Requires cswap.",
+      "description": "Shows claude-swap (cswap) account usage to Claude at session start and proposes account switches. Switches only at the user's request, now or as set up in advance: once at a named usage, or through several accounts in order. Requires cswap.",
       "author": {
         "name": "Che Cheng"
       },

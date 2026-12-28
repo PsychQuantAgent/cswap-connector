@@ -1,0 +1,65 @@
+import Foundation
+@testable import CswapCore
+
+let a = from, b = to, c = third
+let farReset = "2027-01-04T08:00:00+08:00"
+let planEnd = start + 48 * 3600
+
+func makePlan(_ leaves: [LeaveCondition] = [.usage(99), .usage(99), .usage(99)], until: Date = planEnd) -> SwitchPlan {
+    SwitchPlan(steps: zip([a, b, c], leaves).map { SwitchPlan.Step(email: $0, leave: $1) }, until: until, interval: 60)
+}
+
+/// The accounts a, b and c at these percentages of their 7-day windows. nil means unreadable usage.
+func planUsage(active: String?, _ used: [Double?]) -> String {
+    listJSON(active: active, zip([a, b, c], used).map {
+        Row(email: $0, seven: $1 ?? 50, status: $1 == nil ? "unavailable" : "ok", sevenResets: farReset)
+    })
+}
+
+/// Runs a plan against a cswap that behaves: `switch` makes the named account active.
+/// The clock moves only with `sleep`. The progress file is real, in a temporary directory.
+final class PlanHarness: CommandRunner, @unchecked Sendable {
+    struct Crash: Error {}
+    /// How one `cswap switch` goes.
+    enum SwitchBehaviour { case works, fails, worksButTimesOut }
+
+    let store = PlanProgressStore(root: temporaryDirectory(), label: "com.example.plan-test")
+    var clock = start
+    var active: String? = a
+    var used: [Double?] = [50, 5, 5]
+    var readable = true
+    var behaviour: [SwitchBehaviour] = []
+    /// Runs before each read, to move usage or time on.
+    var beforeRead: () -> Void = {}
+    private(set) var switches: [String] = []
+    private(set) var reads = 0
+    private(set) var lines: [String] = []
+
+    func run(_ executable: String, _ arguments: [String], timeout: TimeInterval) throws -> CommandResult {
+        if arguments.first == "list" {
+            reads += 1
+            if reads > 10_000 { fatalError("the plan never ends") }
+            beforeRead()
+            guard readable else { throw CommandFailure.timedOut }
+            return CommandResult(exitCode: 0, stdout: Data(planUsage(active: active, used).utf8))
+        }
+        let target = arguments[1]
+        switches.append(target)
+        switch behaviour.isEmpty ? .works : behaviour.removeFirst() {
+        case .works: active = target
+        case .fails: return CommandResult(exitCode: 1, stdout: Data(#"{"schemaVersion":1,"error":{"message":"Keychain locked"}}"#.utf8))
+        case .worksButTimesOut: active = target; throw CommandFailure.timedOut
+        }
+        return CommandResult(exitCode: 0, stdout: Data(#"{"schemaVersion":1,"switched":true}"#.utf8))
+    }
+
+    var subject: SwitchAt {
+        SwitchAt(reader: Reader(runner: self, platformSupported: true), switcher: AccountSwitcher(runner: self),
+                 now: { self.clock }, sleep: { self.clock += $0 }, log: { self.lines.append($0) })
+    }
+
+    @discardableResult
+    func resume(_ plan: SwitchPlan = makePlan()) -> PlanProgress { subject.resume(plan, store: store) }
+
+    func at(_ hours: Double) -> Bool { clock >= start + hours * 3600 }
+}

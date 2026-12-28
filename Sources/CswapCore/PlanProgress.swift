@@ -1,0 +1,186 @@
+import Foundation
+
+/// The closed list of ways a plan ends.
+public enum PlanEnd: Codable, Equatable, Sendable {
+    /// The plan switched to its last unused account.
+    case lastAccount
+    case deadline
+    /// This account is active, and the plan did not put it there.
+    case switchedByHand(String)
+    case cancelled
+}
+
+public struct SkippedAccount: Codable, Equatable, Sendable {
+    public let email: String
+    public let reason: String
+}
+
+/// One switch of a plan, tried or made, with what was read when it was decided.
+public struct PlannedSwitch: Codable, Equatable, Sendable {
+    public let from: String
+    public let to: String
+    public let startedAt: Date
+    public let fromUsed: String
+    public let toUsed: String
+    /// The unused accounts before `to` in the plan that could not be taken.
+    public let skipped: [SkippedAccount]
+    /// How often a switch to this account was tried for this step.
+    public var attempts = 1
+    /// False while `cswap switch` runs. Still false in the file after a crash during the switch.
+    public var finished = false
+    public var error: String?
+}
+
+/// How far a plan has come. A value; every change returns a new one.
+public struct PlanProgress: Codable, Equatable, Sendable {
+    public struct Ended: Codable, Equatable, Sendable {
+        public let reason: PlanEnd
+        public let at: Date
+    }
+
+    public let plan: SwitchPlan
+    /// The account the plan last put in use, at first the one it started with.
+    public private(set) var current: String
+    public private(set) var since: Date
+    public private(set) var switches: [PlannedSwitch] = []
+    /// Tried since the last switch that worked, at most one per account. Any of them can still turn
+    /// out to have worked, so none of these accounts counts as chosen by hand.
+    public private(set) var attempts: [PlannedSwitch] = []
+    public private(set) var ended: Ended?
+
+    init(plan: SwitchPlan, startedAt: Date) {
+        self.plan = plan
+        current = plan.steps.first?.email ?? ""
+        since = startedAt
+    }
+
+    /// The accounts the plan has never put in use, in plan order.
+    var unused: [SwitchPlan.Step] {
+        let used = Set(switches.map(\.from) + [current])
+        return plan.steps.filter { !used.contains($0.email) }
+    }
+
+    func trying(_ attempt: PlannedSwitch) -> PlanProgress {
+        var next = self
+        var attempt = attempt
+        attempt.attempts += attempts.first { $0.to == attempt.to }?.attempts ?? 0
+        next.attempts = attempts.filter { $0.to != attempt.to } + [attempt]
+        return next
+    }
+
+    /// The last attempt came back without `to` being active.
+    func failing(_ error: String) -> PlanProgress {
+        var next = self
+        guard var last = next.attempts.popLast() else { return self }
+        last.finished = true
+        last.error = error
+        next.attempts.append(last)
+        return next
+    }
+
+    /// The attempt to switch to `email` worked.
+    func confirming(_ email: String) -> PlanProgress {
+        guard var made = attempts.first(where: { $0.to == email }) else { return self }
+        made.finished = true
+        made.error = nil
+        var next = self
+        next.switches.append(made)
+        next.attempts = []
+        next.current = email
+        next.since = made.startedAt
+        return next
+    }
+
+    func ending(_ reason: PlanEnd, at date: Date) -> PlanProgress {
+        var next = self
+        next.ended = Ended(reason: reason, at: date)
+        return next
+    }
+
+    // MARK: - Text
+
+    private var reasonText: String {
+        switch ended?.reason {
+        case .lastAccount: return "it switched to its last unused account, \(current)"
+        case .deadline: return "the deadline \(SwitchAt.timestamp(plan.until)) passed"
+        case .switchedByHand(let active): return "\(active) is active instead of \(current), so someone switched by hand"
+        case .cancelled: return "it was cancelled"
+        case nil: return "it has not ended"
+        }
+    }
+
+    /// The last line of the log.
+    public var endLine: String { "plan ended: \(reasonText)" }
+
+    /// What the next session start tells Claude.
+    public var report: String {
+        var lines = ["cswap-connector: the switch plan ended at \(SwitchAt.timestamp(ended?.at ?? since)): \(reasonText)."]
+        lines += switches.map { made in
+            let skipped = made.skipped.map { "\($0.email) (\($0.reason))" }.joined(separator: ", ")
+            return "  \(SwitchAt.timestamp(made.startedAt)) \(made.from) (\(made.fromUsed)) -> \(made.to) (\(made.toUsed))"
+                + (skipped.isEmpty ? "" : ", skipped \(skipped)")
+        }
+        if switches.isEmpty { lines.append("  no switch was made") }
+        lines += attempts.map { attempt in
+            guard attempt.finished else {
+                return "  a switch to \(attempt.to) had started and may still have finished; check which account is active"
+            }
+            return "  \(attempt.attempts) failed attempt\(attempt.attempts == 1 ? "" : "s") to switch to \(attempt.to); the last: \(attempt.error ?? "no reason given")"
+        }
+        if !unused.isEmpty { lines.append("  never used: \(unused.map(\.email).joined(separator: ", "))") }
+        return lines.joined(separator: "\n")
+    }
+
+    /// The current step and the state of every account, for `--status`.
+    var statusLines: [String] {
+        let step = "step \(switches.count + 1) of \(plan.steps.count): \(current) since \(SwitchAt.timestamp(since))"
+        return [step] + plan.steps.enumerated().map { "  \($0 + 1). \($1.email): \(state(of: $1))" }
+    }
+
+    private func state(of step: SwitchPlan.Step) -> String {
+        if step.email == current {
+            return ended == nil ? "in use, leaves at \(step.leave.text)" : "in use when the plan ended"
+        }
+        if let left = switches.first(where: { $0.from == step.email }) {
+            return "used, left \(SwitchAt.timestamp(left.startedAt)) at \(left.fromUsed)"
+        }
+        for made in switches.reversed() {
+            guard let skipped = made.skipped.first(where: { $0.email == step.email }) else { continue }
+            return "skipped \(SwitchAt.timestamp(made.startedAt)) (\(skipped.reason)), not used yet, leaves at \(step.leave.text)"
+        }
+        return "not used yet, leaves at \(step.leave.text)"
+    }
+}
+
+/// The progress file of the registered plan, so that a restart or a crash repeats no switch.
+struct PlanProgressStore {
+    let root: URL
+    let label: String
+
+    var url: URL { root.appendingPathComponent("\(label).plan.json") }
+
+    func load() -> PlanProgress? {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return (try? Data(contentsOf: url)).flatMap { try? decoder.decode(PlanProgress.self, from: $0) }
+    }
+
+    /// Returns nil, or why the progress could not be stored.
+    @discardableResult
+    func save(_ progress: PlanProgress) -> String? {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        do {
+            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+            try encoder.encode(progress).write(to: url, options: .atomic)
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
+    func remove() {
+        try? FileManager.default.removeItem(at: url)
+    }
+}

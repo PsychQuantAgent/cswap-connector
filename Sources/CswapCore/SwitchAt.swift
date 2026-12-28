@@ -31,7 +31,13 @@ public struct SwitchAt {
     usage: cswap-connector switch-at --from <email> --to <email> --at <pct>
                                      [--until <time>] [--interval <seconds>]
                                      [--background | --dry-run]
+           cswap-connector switch-at --account <email> [--at <pct> | --at <time>]
+                                     --account <email> [--at <pct> | --at <time>] ...
+                                     [--until <time>] [--interval <seconds>]
+                                     --background | --dry-run
            cswap-connector switch-at --status | --cancel
+
+    One switch (--from, --to)
 
     Waits until the active account --from has used --at percent of its 5-hour or
     7-day window, whichever is higher, then runs `cswap switch <to>` and ends. If
@@ -39,15 +45,32 @@ public struct SwitchAt {
     read. The switch affects every Claude Code session on this machine. Per-model
     windows (such as Fable) are not counted.
 
-      --at          40 to 99.9
+    A plan (two or more --account, in order)
+
+    Starts on the first account, which must be the active one. Each --at belongs to
+    the --account before it: a usage at which to leave that account (default: 99),
+    or a time at which to leave it whatever its usage is. Then the plan switches to
+    the first account in the list that it has not used yet and that is below its
+    own limit (99 for an account with a time). A full account is passed over and
+    can be taken at a later switch, once its window has reset. An account whose
+    usage cannot be read is not taken. While no account can be taken, the plan
+    waits. A failed switch is tried again at the next read. The plan ends when it
+    has switched to its last unused account, when --until passes, when someone
+    switches by hand, or with --cancel.
+
+    Options
+
+      --at          40 to 99.9; in a plan also a time, ISO 8601 with an offset
       --until       stop at this time; ISO 8601 with an offset, such as
-                    2026-01-31T14:00:00+08:00 (default: the 7-day reset of --from)
+                    2026-01-31T14:00:00+08:00 (default: the 7-day reset of --from;
+                    for a plan, the latest 7-day reset of its accounts, which
+                    --dry-run shows and --background needs spelled out)
       --interval    seconds between reads, 1 to 3600 (default: 60)
       --background  keep watching after this terminal or session closes, also
-                    after a restart; launchd runs it, one at a time, and it
-                    removes itself when it ends
+                    after a restart; launchd runs it, one switch or plan at a
+                    time, and it removes itself when it ends
       --dry-run     read once, print what it would do now, and exit
-      --status      show the one started with --background
+      --status      show the one started with --background, and how far a plan is
       --cancel      stop and remove it; a switch already running still finishes
 
     Exit codes (the last line says the same in words):
@@ -55,7 +78,8 @@ public struct SwitchAt {
          with --background: registered; also for --status and --cancel)
       2  wrong arguments
       3  not switched: --to is at or above --at, or no longer in `cswap list`
-      4  not switched: --from is no longer the active account
+      4  not switched: --from is no longer the active account; for a plan, not
+         started: its first account is not the active one
       5  not switched: --until passed
       6  switch failed: every attempt failed until --until passed
       7  cswap could not be read at the start
@@ -66,6 +90,8 @@ public struct SwitchAt {
 
     static let retryDelay: TimeInterval = 5
     static let attempts = 3
+    /// How long one `cswap switch` can run.
+    static let switchTimeout = AccountSwitcher.timeout
 
     let reader: Reader
     let switcher: AccountSwitcher
@@ -209,7 +235,7 @@ public struct SwitchAt {
                 case .switchNow:
                     if failed.count == 0 { log("running `cswap switch \(options.to)`") }
                     failed.reached = used(options.from, accounts)
-                    guard let error = attempt(options) else { return switched(options, failed.reached) }
+                    guard let error = attempt(options.to) else { return switched(options, failed.reached) }
                     if error != failed.last { log("switch attempt failed: \(error); trying again") }
                     failed.last = error
                     failed.count += 1
@@ -222,14 +248,14 @@ public struct SwitchAt {
     }
 
     /// Switches and reads the list again. Returns nil when `to` is active, whatever cswap reported.
-    private func attempt(_ options: SwitchAtOptions) -> String? {
-        let detail = switcher.switchTo(options.to).map { " (cswap: \($0))" } ?? ""
+    func attempt(_ to: String) -> String? {
+        let detail = switcher.switchTo(to).map { " (cswap: \($0))" } ?? ""
         switch reader.accounts() {
         case .failure(let failure):
             return "no reading, \(failure.message)\(detail)"
         case .success(let accounts):
             let active = active(accounts)
-            return active == options.to ? nil : "\(active ?? "no account") is still active\(detail)"
+            return active == to ? nil : "\(active ?? "no account") is still active\(detail)"
         }
     }
 
@@ -237,7 +263,7 @@ public struct SwitchAt {
         SwitchDecision.decide(accounts: accounts, from: options.from, to: options.to, at: options.at, until: until, now: now())
     }
 
-    private func active(_ accounts: [Account]) -> String? {
+    func active(_ accounts: [Account]) -> String? {
         accounts.first { $0.active == true }?.email
     }
 
@@ -265,7 +291,7 @@ public struct SwitchAt {
     }
 
     /// Reads the list up to three times, unless cswap is missing or unsupported.
-    private func firstRead() -> Result<[Account], ReaderFailure> {
+    func firstRead() -> Result<[Account], ReaderFailure> {
         var result = reader.accounts()
         for _ in 1..<Self.attempts {
             switch result {
@@ -279,7 +305,7 @@ public struct SwitchAt {
     }
 
     /// A reset time stays valid when the percentage next to it is stale.
-    private func weeklyReset(of email: String, in accounts: [Account]) -> Date? {
+    func weeklyReset(of email: String, in accounts: [Account]) -> Date? {
         let account = accounts.first { $0.email == email }
         let window = account?.usage?.sevenDay ?? account?.lastGoodUsage?.sevenDay
         return window?.resetsAt.flatMap(AccountsBlock.parseDate).flatMap { $0 > now() ? $0 : nil }
@@ -302,7 +328,7 @@ public struct SwitchAt {
         }
     }
 
-    private func used(_ email: String, _ accounts: [Account]) -> String {
+    func used(_ email: String, _ accounts: [Account]) -> String {
         UsageReading(accounts.first { $0.email == email }, now: now()).text
     }
 
