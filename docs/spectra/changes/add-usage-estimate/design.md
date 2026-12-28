@@ -51,7 +51,16 @@ Use in neighbouring bins is correlated, and GCV takes that for signal: without a
 
 ### The range is not a promise
 
-The range is the pace plus and minus two standard errors. It covers the uncertainty of the pace now, not a change of it: in the replay, the use of the next hour fell inside 63% of the time. The text says "about" and "at the current pace".
+The range is the pace plus and minus 3.5 standard errors (`UsagePace.rangeErrors`). The standard error covers the uncertainty of the pace now, not a change of it, so two standard errors would promise too much. The factor was chosen in the replay so that the range contains the use of the next hour about 80% of the time:
+
+| Standard errors | Inside | Above | Below | Inside, first half | Second half |
+|---|---|---|---|---|---|
+| 2 | 64% | 15% | 20% | 62% | 67% |
+| 3 | 77% | 11% | 12% | 76% | 79% |
+| **3.5** | **81%** | 9% | 10% | 80% | 83% |
+| 4 | 85% | 8% | 7% | 85% | 85% |
+
+The range is wide: its half-width is typically 1.15 times the pace. Then the slow end has no time before the reset, and only the earliest time is shown. When the pace itself reaches the limit after the reset but the fast end before it, the line says "probably not before its reset" with that earliest time. Beyond the next hour the share is not known.
 
 ### Calibration uses changes of the percentage
 

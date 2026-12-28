@@ -57,13 +57,13 @@ When a registered switch or plan has ended, the next Claude Code session start t
 Below the active account, the block at session start and `cswap_usage` show a line like this:
 
 ```
-estimate: 7d reaches 100% about 12-29 16:10 (12-29 14:20 to 12-29 19:05), at the current pace of this Mac
+estimate: 7d reaches 100% about 12-29 16:10 (12-29 13:15 to 12-30 02:40), at the current pace of this Mac
 ```
 
-`switch-at --status` shows it too while a switch or a plan is registered. It says "not before its reset" when the reset comes first, and "not enough data yet" until the percentage of the account has changed twice while it was in use.
+`switch-at --status` shows it too while a switch or a plan is registered. It says "not before its reset" when the reset comes first, "probably not before its reset" with the earliest time when only a faster pace would reach the limit before, and "not enough data yet" until the percentage of the account has changed twice while it was in use.
 
 - **How.** The connector reads the time, model and token counts of your requests from Claude Code's session logs on this Mac, weighted by API price. A kernel regression over the last 24 hours gives the pace now. The percentages that cswap reports show how much use equals 1%.
-- **It is an estimate.** The range covers how well the pace now is known, not that you may work faster or slower later.
+- **It is an estimate, and the range is rough.** In a replay of 28 days on one Mac, the use of the next hour lay in the range 81% of the time. Further ahead it says less, because you may work faster or slower later.
 - **It only sees this Mac.** Use from another computer or claude.ai is missing. When the percentage rises clearly more than the local use explains, the line says that the estimate is probably too late. A terminal started with `cswap run` is counted as use of the active account.
 - **It never decides a switch.** `switch-at` and plans use only the percentages and reset times that cswap reports.
 

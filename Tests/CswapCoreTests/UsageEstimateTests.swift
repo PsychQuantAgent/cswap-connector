@@ -102,7 +102,7 @@ struct UsageEstimateTests {
         var line = calibrated()
         line.readings = UsageReadings()
         for (minutes, pct) in [(200.0, 50.0), (120, 51), (60, 52)] { line.read(minutes, pct, resets: line.now + 3600) }
-        #expect(line.outcome() == .notBeforeReset)
+        #expect(line.outcome() == .notBeforeReset(earliest: nil))
         #expect(line.estimate?.text { _ in "T" } == "estimate: 7d not before its reset, at the current pace of this Mac")
     }
 
@@ -165,7 +165,33 @@ struct UsageEstimateTests {
         var line = Timeline(perMinute: 0)
         line.log.calibration = [UsageCalibration.key(a, .sevenDay): 60]
         line.read(0, 95)
-        #expect(line.outcome() == .notBeforeReset)
+        #expect(line.outcome() == .notBeforeReset(earliest: nil))
+    }
+
+    @Test func `A limit that only the fast end of the range reaches before the reset is pointed out`() throws {
+        // 48% left at 1% per hour lasts 48 hours, and the reset comes after 24.
+        var line = calibrated()
+        line.readings = UsageReadings()
+        for (minutes, pct) in [(200.0, 50.0), (120, 51), (60, 52)] { line.read(minutes, pct, resets: line.now + 24 * 3600) }
+        let pace = try #require(line.log.pace)
+        line.log.pace = UsagePace(rate: pace.rate, error: pace.rate)
+        guard case .notBeforeReset(let earliest?) = line.outcome() else { Issue.record("not pointed out"); return }
+        #expect(earliest > line.now && earliest < line.now + 24 * 3600)
+        #expect(line.estimate?.text { _ in "T" }
+            == "estimate: 7d probably not before its reset, T at the earliest, at the current pace of this Mac")
+        line.log.pace = UsagePace(rate: pace.rate, error: pace.rate / 100)
+        #expect(line.outcome() == .notBeforeReset(earliest: nil))
+    }
+
+    @Test func `The range is the pace plus and minus the measured number of standard errors`() {
+        var line = calibrated()
+        line.log.pace = UsagePace(rate: 1.0 / 60, error: 0.1 / 60)
+        guard case .reaches(let at, let earliest, let latest?) = line.outcome() else { Issue.record("no time"); return }
+        let left = at.timeIntervalSince(line.now)
+        #expect(abs(earliest.timeIntervalSince(line.now) - left / 1.35) < 1)
+        #expect(abs(latest.timeIntervalSince(line.now) - left / 0.65) < 1)
+        line.log.pace = UsagePace(rate: 1.0 / 60, error: 0.5 / 60)
+        guard case .reaches(_, _, nil) = line.outcome() else { Issue.record("an end after the reset is shown"); return }
     }
 
     @Test func `Both windows are shown`() {

@@ -8,6 +8,10 @@ package struct UsagePace: Codable, Equatable, Sendable {
     package let error: Double
 
     package static let binMinutes = 5
+    /// The shown range is the pace plus and minus this many standard errors. In `replay-evaluation` it contained
+    /// the use of the next hour 81% of the time; two standard errors contained only 64%, because the
+    /// standard error does not cover that the pace itself changes.
+    package static let rangeErrors = 3.5
     /// How far back bins are used.
     static let historyHours = 24
     /// Candidate bandwidths in minutes. GCV chooses, nearly always the smallest: use in neighbouring bins

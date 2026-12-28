@@ -51,12 +51,17 @@ The units that equal 1% SHALL come from the use between changes of the percentag
 
 ### Requirement: The estimate is a time, a range or a reason
 
-For each window of the active account the estimate SHALL say one of: about when it reaches 100%, with a range from the standard error of the pace; not before its reset; full; or not enough data yet. It SHALL call itself an estimate. When the percentage rose at least 2 points more within three hours than the use on this Mac explains, it SHALL say that it is probably too late.
+For each window of the active account the estimate SHALL say one of: about when it reaches 100%, with a range from the standard error of the pace; not before its reset; probably not before its reset, with the earliest time, when only the fast end of the range reaches 100% before it; full; or not enough data yet. It SHALL call itself an estimate. When the percentage rose at least 2 points more within three hours than the use on this Mac explains, it SHALL say that it is probably too late.
 
 #### Scenario: The reset comes first
 
 - **WHEN** the limit would be reached after the reset
 - **THEN** it says that the limit is not reached before the reset
+
+#### Scenario: Only a faster pace reaches the limit in time
+
+- **WHEN** the pace reaches 100% after the reset and the fast end of the range before it
+- **THEN** it says that the limit is probably not reached before the reset, and gives the earliest time
 
 #### Scenario: Use on another computer
 

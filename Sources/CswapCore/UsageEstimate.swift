@@ -3,9 +3,10 @@ import Foundation
 /// When the account in use reaches 100%, at the current pace of this Mac. For display only: nothing that decides a switch reads it.
 struct UsageEstimate: Equatable {
     enum Outcome: Equatable {
-        /// The range is the pace plus and minus two standard errors. `latest` is nil when that end lies after the reset.
+        /// The range is the pace plus and minus `UsagePace.rangeErrors` standard errors. `latest` is nil when that end lies after the reset.
         case reaches(Date, earliest: Date, latest: Date?)
-        case notBeforeReset
+        /// `earliest` is set when the fast end of the range still lies before the reset.
+        case notBeforeReset(earliest: Date?)
         case full
         case notEnoughData
     }
@@ -56,8 +57,10 @@ struct UsageEstimate: Equatable {
             guard rate > 0, left / rate < reset.timeIntervalSince(now) else { return nil }
             return now + left / rate
         }
-        guard let at = time(pace.rate), let earliest = time(pace.rate + 2 * pace.error) else { return .notBeforeReset }
-        return .reaches(at, earliest: earliest, latest: time(pace.rate - 2 * pace.error))
+        let error = UsagePace.rangeErrors * pace.error
+        let earliest = time(pace.rate + error)
+        guard let at = time(pace.rate) else { return .notBeforeReset(earliest: earliest) }
+        return .reaches(at, earliest: earliest ?? at, latest: time(pace.rate - error))
     }
 
     // MARK: - Text
@@ -68,7 +71,8 @@ struct UsageEstimate: Equatable {
             case .reaches(let at, let earliest, let latest):
                 let range = latest.map { "\(time(earliest)) to \(time($0))" } ?? "\(time(earliest)) at the earliest"
                 return "\(window.kind.rawValue) reaches 100% about \(time(at)) (\(range))"
-            case .notBeforeReset: return "\(window.kind.rawValue) not before its reset"
+            case .notBeforeReset(nil): return "\(window.kind.rawValue) not before its reset"
+            case .notBeforeReset(let earliest?): return "\(window.kind.rawValue) probably not before its reset, \(time(earliest)) at the earliest"
             case .full: return "\(window.kind.rawValue) is full"
             case .notEnoughData: return "\(window.kind.rawValue) not enough data yet"
             }

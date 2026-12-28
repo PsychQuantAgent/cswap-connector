@@ -163,12 +163,22 @@ for (index, method) in methods.enumerated() {
     print(method.name.padding(toLength: 34, withPad: " ", startingAt: 0) + cells.map(column).joined())
 }
 
-// How often the use of the next hour lay in the range of two standard errors around the pace.
-let covered = all.filter { moment in
-    guard let pace = UsagePace.now(bins: moment.bins) else { return false }
-    return abs(moment.next60 / 60 - pace.rate) <= 2 * pace.error
+// How often the use of the next hour lay in a range of so many standard errors around the pace.
+// The two halves of the replay show how much this depends on the period.
+let paces = all.map { UsagePace.now(bins: $0.bins) }
+print("next hour in the range: standard errors, inside, above, below, inside in the first and second half; median half-width / pace")
+for multiplier in [UsagePace.rangeErrors, 1.5, 2, 2.5, 3, 3.5, 4, 5] {
+    let sides = zip(all, paces).map { moment, pace -> Int in
+        guard let pace else { return 1 }
+        let off = moment.next60 - pace.rate * 60 // per minute
+        return abs(off) <= multiplier * pace.error * 60 ? 0 : (off > 0 ? 1 : -1)
+    }
+    let share = { (sides: ArraySlice<Int>, side: Int) in 100 * Double(sides.filter { $0 == side }.count) / Double(sides.count) }
+    let half = sides.count / 2
+    let widths = paces.compactMap { $0 }.filter { $0.rate > 0 }.map { multiplier * $0.error / $0.rate }.sorted()
+    print(String(format: "%4.1f %6.1f%% %6.1f%% %6.1f%% %6.1f%% %6.1f%%   %.2f", multiplier, share(sides[...], 0), share(sides[...], 1), share(sides[...], -1),
+                 share(sides[..<half], 0), share(sides[half...], 0), widths[widths.count / 2]))
 }
-print(String(format: "next hour within 2 standard errors: %.1f%%", 100 * Double(covered.count) / Double(all.count)))
 for least in [0, UsagePace.bandwidths[0]] {
     let chosen = all.map { UsagePace.bandwidth(bins: $0.bins, among: candidates.filter { $0 >= least }) ?? 0 }
     let shares = Dictionary(grouping: chosen) { $0 }.sorted { $0.key < $1.key }
