@@ -124,19 +124,23 @@ public struct SwitchAt {
     let now: () -> Date
     let sleep: (TimeInterval) -> Void
     let log: (String) -> Void
+    /// Gets the notice of each switch that worked.
+    let announce: (SwitchNotice) -> Void
 
     public init(
         reader: Reader = Reader(),
         switcher: AccountSwitcher = AccountSwitcher(),
         now: @escaping () -> Date = { Date() },
         sleep: @escaping (TimeInterval) -> Void = { Thread.sleep(forTimeInterval: $0) },
-        log: @escaping (String) -> Void
+        log: @escaping (String) -> Void,
+        announce: @escaping (SwitchNotice) -> Void = { _ in }
     ) {
         self.reader = reader
         self.switcher = switcher
         self.now = now
         self.sleep = sleep
         self.log = log
+        self.announce = announce
     }
 
     public func run(_ options: SwitchAtOptions, limits: LimitErrorSearch) -> SwitchAtOutcome {
@@ -210,6 +214,8 @@ public struct SwitchAt {
         var last = ""
         /// The usage of `from` at the last attempt.
         var reached = ""
+        /// For running sessions, if the last attempt turns out to have worked.
+        var notice: SwitchNotice?
         var retry = RetryWait()
     }
 
@@ -242,7 +248,7 @@ public struct SwitchAt {
             let reading = pending ?? autoreleasepool { reader.accounts() }
             pending = nil
             if case .success(let accounts) = reading, failed.count > 0, active(accounts) == options.to {
-                return switched(options, failed.reached)
+                return switched(options, failed.reached, failed.notice)
             }
             if ended { return deadline() }
 
@@ -274,7 +280,10 @@ public struct SwitchAt {
                 case .switchNow:
                     if failed.count == 0 { log("running `cswap switch \(options.to)`") }
                     failed.reached = reached(options, accounts)
-                    guard let error = attempt(options.to)?.error else { return switched(options, failed.reached) }
+                    failed.notice = SwitchNotice(
+                        from: options.from, to: options.to, why: why(options.leave, options.from, accounts, reset: nil, errors: errors),
+                        toUsed: used(options.to, accounts), at: now(), limits: LimitErrors.resets(of: accounts.first { $0.email == options.from }, now: now()))
+                    guard let error = attempt(options.to)?.error else { return switched(options, failed.reached, failed.notice) }
                     if error != failed.last { log("switch attempt failed: \(error); trying again") }
                     failed.last = error
                     failed.count += 1
@@ -317,8 +326,16 @@ public struct SwitchAt {
         accounts.first { $0.active == true }?.email
     }
 
-    private func switched(_ options: SwitchAtOptions, _ reached: String) -> SwitchAtOutcome {
-        SwitchAtOutcome(exit: .switched, line: "switched: \(options.to) is now active (\(options.from) reached \(reached))")
+    /// Why this account is left now, for running sessions.
+    func why(_ leave: LeaveCondition, _ email: String, _ accounts: [Account], reset: Date?, errors: LimitErrors?) -> String? {
+        let state = PlanDecision.state(leave, accounts.first { $0.email == email }, reset: reset, errors: errors, now())
+        guard case .met(let reason) = state else { return nil }
+        return reason.text(email, used: used(email, accounts))
+    }
+
+    private func switched(_ options: SwitchAtOptions, _ reached: String, _ notice: SwitchNotice?) -> SwitchAtOutcome {
+        notice.map(announce)
+        return SwitchAtOutcome(exit: .switched, line: "switched: \(options.to) is now active (\(options.from) reached \(reached))")
     }
 
     private func stopped(_ reason: SwitchDecision.Stop, _ accounts: [Account], _ options: SwitchAtOptions, _ until: Date) -> SwitchAtOutcome {

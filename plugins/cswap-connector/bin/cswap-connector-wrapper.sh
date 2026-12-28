@@ -17,6 +17,24 @@
 # install and wait for it: the MCP server for at most 25 s, under Claude
 # Code's MCP startup timeout, and the other two for at most 150 s.
 
+# switch-notice runs after the tool calls of every session, so it starts no
+# program, not even a subshell, unless this session or agent has a notice to get.
+# The start of the input says which agent it is; the tool results come after that.
+if [ "${1:-}" = "switch-notice" ]; then
+  NOTICE="${CLAUDE_PLUGIN_DATA:-$HOME/.claude/plugins/data/cswap-connector}/switch-notice/current"
+  [ -e "$NOTICE/notice.json" ] || exit 0
+  IFS= read -r -n 4000 HEAD
+  FIELDS="${HEAD%%\"tool_calls\"*}"
+  if [ "$FIELDS" != "$HEAD" ]; then
+    case "$FIELDS" in
+      *'"agent_id":"'*) AGENT="${FIELDS#*\"agent_id\":\"}"; AGENT=".${AGENT%%\"*}" ;;
+      *) AGENT="" ;;
+    esac
+    [ -e "$NOTICE/seen-${CLAUDE_CODE_SESSION_ID:-}$AGENT" ] && exit 0
+  fi
+  set -- switch-notice "$HEAD"
+fi
+
 SUB="${1:-}"
 REPO="PsychQuantAgent/cswap-connector"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -134,9 +152,9 @@ fi
 
 if ! installed; then
   case "$SUB" in
-    pending-hint)
-      # Runs before every prompt; nothing to deliver until stop-failure (which
-      # needs the binary) has run.
+    pending-hint|switch-notice)
+      # Run before every prompt and after tool calls; nothing to deliver until
+      # stop-failure or switch-at (which need the binary) has run.
       exit 0 ;;
     mcp|switch-at|plan-rules)
       # These never download in the foreground either: they start the same

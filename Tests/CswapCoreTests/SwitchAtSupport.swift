@@ -92,6 +92,7 @@ final class SwitchAtHarness {
     private(set) var sleeps: [TimeInterval] = []
     private(set) var lines: [String] = []
     private(set) var switchTimes: [Date] = []
+    private(set) var notices: [SwitchNotice] = []
     /// Claude Code's session logs. Empty until `stop`.
     let logs = FakeLogs()
     private(set) lazy var limits = LimitErrorSearch(folder: logs.folder)
@@ -119,7 +120,8 @@ final class SwitchAtHarness {
             switcher: AccountSwitcher(runner: cswap),
             now: { self.clock },
             sleep: { self.sleeps.append($0); self.clock += $0 },
-            log: { self.lines.append($0) }
+            log: { self.lines.append($0) },
+            announce: { self.notices.append($0) }
         )
     }
 

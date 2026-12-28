@@ -26,6 +26,9 @@ public struct PlannedSwitch: Codable, Equatable, Sendable {
     public let toUsed: String
     /// The unused accounts before `to` in the plan that could not be taken.
     public let skipped: [SkippedAccount]
+    /// For the notice to running sessions. nil in files from 0.6.0 and older.
+    var why: String?
+    var limits: LimitErrors?
     /// How often a switch to this account was tried for this step.
     public var attempts = 1
     /// False while `cswap switch` runs. Still false in the file after a crash during the switch.

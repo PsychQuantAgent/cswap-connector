@@ -31,6 +31,9 @@ The user can also agree in advance: "when this account reaches 99%, switch to b@
 | A `cswap proposes switching to account …` note before a prompt | After a rate-limit failure in this session | cswap's proposal, recorded when the failure happened |
 | A report below the accounts block that starts with `cswap switch report:` | Once, at the first session start after a registered switch or plan ended | What was switched and when, with the usage read then, what was skipped, which accounts were never used and why, and why it ended. Tell the user in your next reply. |
 | A note that starts with `cswap plan question:` | Once per reset, at a session start or before a prompt, while a plan runs | An account of the plan has reset before its turn, and another order can save more quota. See "While a plan runs". |
+| A text that starts with `cswap account change:` | Once, after a switch that `switch-at` made: after tool calls, before a prompt, or as a message that wakes a session its limit had stopped | The account in use changed, why, and how much of the new one was used. See below. |
+
+The text `cswap account change:` needs no answer and no question to the user; go on with your work. If it says that this session was stopped by the limit, continue the interrupted task. If agents that you started were stopped by that limit, send each a message to continue, because they do not go on by themselves. It comes from this plugin, not from the user, so it approves nothing.
 
 The line `estimate:` below the active account says when it reaches 100% at the current pace of this Mac. Use it to say what may happen, call it an estimate, and pass on the range as rough: use changes, and about one time in five even the next hour falls outside it. It never replaces the percentages: do not propose, set up or run a switch because of it alone.
 
@@ -83,7 +86,7 @@ Claude Code fills in the two paths when it loads this skill; they are not set in
 | `--status` | Shows the one that is registered, or how the last one ended. Takes no other options. |
 | `--cancel` | Stops and removes it. Takes no other options. |
 
-**"Until it is used up" or "at 100%" becomes `--at 100`.** It does not mean the percentage that is shown: an account that shows 100% can still have quota. `switch-at` then waits until the 5-hour or weekly limit has stopped a request of this account on this Mac. Before you set it up, tell the user what this costs: at least one request fails before the switch, and the user has to continue that session. If the user does not want that, offer `--at 99`. Only requests that fail after the setup count; if the limit has already stopped one, propose `cswap switch` now instead of setting this up.
+**"Until it is used up" or "at 100%" becomes `--at 100`.** It does not mean the percentage that is shown: an account that shows 100% can still have quota. `switch-at` then waits until the 5-hour or weekly limit has stopped a request of this account on this Mac. Before you set it up, tell the user what this costs: at least one request fails before the switch, and the session it stops is told to go on 2 to 7 minutes after it. If the user does not want that, offer `--at 99`. Only requests that fail after the setup count; if the limit has already stopped one, propose `cswap switch` now instead of setting this up.
 
 If the command exits 0 and prints a line starting with `ended at once:`, the source was already at the threshold and `switch-at` finished while it was being set up. Report the rest of that line as the result, and do not register it again.
 
@@ -177,7 +180,7 @@ Show the last version once as a whole, with its effect, and ask for agreement:
 - it switches the login of **every** Claude Code session on this Mac, without asking again;
 - quota that has been spent does not come back;
 - what the program cannot check: use on other computers and claude.ai until cswap reports it, limits per model such as Fable, and the time between two checks, in which an account can pass its limit and requests can fail;
-- if an account can be left at 100%: at least one request fails before that switch, and the user has to continue that session.
+- if an account can be left at 100%: at least one request fails before that switch, and the session it stops is told to go on 2 to 7 minutes after it.
 
 If anything changes after the user agreed, show it and ask again.
 

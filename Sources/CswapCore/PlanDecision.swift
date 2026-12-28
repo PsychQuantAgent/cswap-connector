@@ -56,19 +56,38 @@ public enum PlanDecision: Equatable, Sendable {
         UsageReading(accounts.first { $0.email == email }, now: now)
     }
 
-    enum LeaveState { case notMet, limitNotReached, met }
+    enum LeaveState: Equatable {
+        case notMet, limitNotReached
+        case met(LeaveReason)
+
+        var isMet: Bool { if case .met = self { true } else { false } }
+    }
+
+    enum LeaveReason {
+        case time, reset, usage, limit
+
+        /// The end of a sentence with "because".
+        func text(_ email: String, used: String) -> String {
+            switch self {
+            case .time: "the time to leave \(email) had come"
+            case .reset: "the 7-day window of \(email) had reset"
+            case .usage: "\(email) had used \(used)"
+            case .limit: "\(email) had reached its limit"
+            }
+        }
+    }
 
     /// `reset` is the stored 7-day reset of the time the account has been in use. After it, cswap reports the next one.
     /// `errors` are the limit errors logged in that time. A limit of 100% is met by one of them: the reported percentage
     /// is rounded, so an account that shows 100% can have quota left.
     static func state(_ condition: LeaveCondition, _ account: Account?, reset: Date?, errors: LimitErrors?, _ now: Date) -> LeaveState {
-        if let time = condition.time, now >= time { return .met }
-        if condition.leavesAtReset, let reset, now >= reset { return .met }
+        if let time = condition.time, now >= time { return .met(.time) }
+        if condition.leavesAtReset, let reset, now >= reset { return .met(.reset) }
         guard case .known(let used) = UsageReading(account, now: now) else { return .notMet }
         let limit = condition.limit(weeklyReset: weekly(account, now)?.reset, now: now)
-        guard limit >= LeaveCondition.lastHourLimit else { return used >= limit ? .met : .notMet }
+        guard limit >= LeaveCondition.lastHourLimit else { return used >= limit ? .met(.usage) : .notMet }
         guard used >= LeaveCondition.standardLimit else { return .notMet }
-        return errors?.stopped(account, now) == true ? .met : .limitNotReached
+        return errors?.stopped(account, now) == true ? .met(.limit) : .limitNotReached
     }
 
     /// The 7-day window of a reading that is not from before a reset.

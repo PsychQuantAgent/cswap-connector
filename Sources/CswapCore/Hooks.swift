@@ -76,7 +76,7 @@ public struct PendingStore: Sendable {
     /// so they are measured against the wall clock, not an injected test time.
     public func sweep(now: Date = Date()) {
         let fm = FileManager.default
-        for (folder, limit) in [("pending", Self.maxAge), ("notified", Self.notifiedMaxAge)] {
+        for (folder, limit) in [("pending", Self.maxAge), ("notified", Self.notifiedMaxAge), (StoppedSession.Store.folder, Self.notifiedMaxAge)] {
             let dir = root.appendingPathComponent(folder)
             guard let files = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey]) else { continue }
             for file in files {
@@ -86,6 +86,15 @@ public struct PendingStore: Sendable {
                 try? fm.removeItem(at: file)
             }
         }
+    }
+
+    /// Removes the proposal of this session if it is from before `date`.
+    func discard(_ sessionID: String, before date: Date) {
+        let url = pendingURL(sessionID)
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        guard let proposal = (try? Data(contentsOf: url)).flatMap({ try? decoder.decode(PendingProposal.self, from: $0) }), proposal.createdAt < date else { return }
+        try? FileManager.default.removeItem(at: url)
     }
 
     /// Session ids come from Claude Code; anything outside a conservative
@@ -163,19 +172,37 @@ public enum PendingHintHook {
 public struct HookInput: Decodable, Sendable {
     public let sessionID: String?
     public let error: String?
+    /// The text of the API error, for StopFailure.
+    let errorDetails: String?
+    let lastAssistantMessage: String?
+    /// Set inside an agent. `sessionID` and `transcriptPath` are those of the session that started it.
+    let agentID: String?
+    let transcriptPath: String?
+    let prompt: String?
 
     enum CodingKeys: String, CodingKey {
         case sessionID = "session_id"
         case error
+        case errorDetails = "error_details"
+        case lastAssistantMessage = "last_assistant_message"
+        case agentID = "agent_id"
+        case transcriptPath = "transcript_path"
+        case prompt
     }
 
     public static func read(from data: Data) -> HookInput {
         (try? JSONDecoder().decode(HookInput.self, from: data)) ?? HookInput(sessionID: nil, error: nil)
     }
 
-    public init(sessionID: String?, error: String?) {
+    init(sessionID: String?, error: String?, errorDetails: String? = nil, lastAssistantMessage: String? = nil,
+         agentID: String? = nil, transcriptPath: String? = nil, prompt: String? = nil) {
         self.sessionID = sessionID
         self.error = error
+        self.errorDetails = errorDetails
+        self.lastAssistantMessage = lastAssistantMessage
+        self.agentID = agentID
+        self.transcriptPath = transcriptPath
+        self.prompt = prompt
     }
 }
 

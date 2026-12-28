@@ -9,7 +9,7 @@ struct PlanProposal {
     var limitErrors: LimitErrors?
 
     private var leavesNow: Bool {
-        PlanDecision.state(plan.steps[0].leave, accounts.first { $0.email == plan.steps[0].email }, reset: nil, errors: limitErrors, now) == .met
+        PlanDecision.state(plan.steps[0].leave, accounts.first { $0.email == plan.steps[0].email }, reset: nil, errors: limitErrors, now).isMet
     }
 
     /// Whether 100% is the limit of an account at any time.
@@ -33,7 +33,7 @@ struct PlanProposal {
                 "  use on another computer or claude.ai counts only once cswap reports it",
                 "  limits per model, such as Fable, are not counted",
                 "  between two checks (\(Int(plan.interval)) s) an account can pass its limit, and requests can fail until the switch",
-            ] + (usesLimit ? ["  at 100% at least one request fails before the switch, and the user has to continue that session"] : []) + [
+            ] + (usesLimit ? ["  at 100% at least one request fails before the switch; the session it stops is told to go on 2 to 7 minutes after it"] : []) + [
                 "  quota that is spent does not come back",
             ]).joined(separator: "\n")
     }

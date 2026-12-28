@@ -6,7 +6,7 @@ A Claude Code plugin that connects to [claude-swap](https://github.com/realiti4/
 - **Mid-session**, Claude can re-check through two read-only MCP tools: `cswap_usage` and `cswap_switch_preview`.
 - **After a rate-limit failure**, if cswap's own auto-switch strategy would move to another account, you get one desktop notification per session, and Claude proposes that account on your next message.
 
-- **When you ask for it**, Claude can set up one switch in advance: "when this account reaches 99%, switch to b@example.com". It can also set up a plan that uses several accounts in order.
+- **When you ask for it**, Claude can set up one switch in advance: "when this account reaches 99%, switch to b@example.com". It can also set up a plan that uses several accounts in order. After such a switch, running sessions learn about it, and sessions that the old account's limit stopped go on.
 
 The plugin never switches accounts unasked. Claude shows `cswap switch <email>` (all sessions) or `cswap run <email>` (this terminal only) and runs it only after you agree. Spending another account's quota is your decision.
 
@@ -51,7 +51,7 @@ The first account must be the active one. When is an account left?
 | `--at <pct>` after an account | exactly that usage, and at `--at 100` when the limit is really reached; it stays in use over its reset |
 | `--at <time>` after an account, with a UTC offset | that time, or earlier at 99%, or 100% (limit really reached) in the last hour before its reset |
 
-**100% means that the limit was reached, not the percentage that is shown.** The percentage is rounded, so an account that shows 100% can have quota left. It is left at 100% only when two things hold: cswap reports at least 99%, and Claude Code's session logs hold the error of a request that this account's 5-hour or weekly limit stopped, with the same reset time. So at least one request fails before the switch, and you have to continue that session. While an account shows 100% without such an error, `--status` says so. If the logs cannot be read, the account stays until its reset or the end time. Limits per model, such as Fable, do not count.
+**100% means that the limit was reached, not the percentage that is shown.** The percentage is rounded, so an account that shows 100% can have quota left. It is left at 100% only when two things hold: cswap reports at least 99%, and Claude Code's session logs hold the error of a request that this account's 5-hour or weekly limit stopped, with the same reset time. So at least one request fails before the switch. The session it stops is told to go on a few minutes after the switch; see [What running sessions see after a switch](#what-running-sessions-see-after-a-switch). While an account shows 100% without such an error, `--status` says so. If the logs cannot be read, the account stays until its reset or the end time. Limits per model, such as Fable, do not count.
 
 What happens in each case:
 
@@ -84,6 +84,25 @@ cswap-connector plan-rules --list | --remove <number>
 They are stored on this Mac in your words, with the options that carry them out. A rule without options is a note, because the program cannot carry it out. A recorded rule never starts or changes a plan; it only goes into the next proposal.
 
 When a registered switch or plan has ended, the next Claude Code session start tells Claude once: each switch with its time and the usage read then, the skipped accounts, the accounts that were never used and why, and why it ended. This report starts with `cswap switch report:`.
+
+### What running sessions see after a switch
+
+After each switch that `switch-at` made, for one switch or a plan, Claude gets one or two sentences: from which account to which, why, how much of the new one was used, and that nothing needs to be done.
+
+| Session | What happens |
+|---|---|
+| Working | Claude gets the text after its next tool calls. Each subagent and teammate gets it too, once |
+| Idle | Claude gets the text with your next message. The session is not woken |
+| Stopped by the 5-hour or weekly limit of the account that was left | 2 to 7 minutes after the switch it gets one message to continue the interrupted task. The time is random, so that many sessions do not start at once |
+| Subagent or teammate stopped by that limit | It cannot be woken from outside. Its session is told that it goes on only after a message, and can send one |
+| Started after the switch | Nothing: the block at the session start shows the new account |
+
+- Only a session that a limit has stopped has a waiting process. It sleeps, and it ends when the session goes on, when the session ends, or one minute before the limit resets, because Claude Code can continue by itself then.
+- After that message, Claude Code would start the task once more when the old limit resets. The plugin blocks this once and shows a line that says why. Claude Code adds that automatic continue did not run and asks for a prompt; nothing needs to be done.
+- The message goes to the session's own [inbox](https://code.claude.com/docs/en/cross-session-messaging#the-sessions-inbox-socket), so it needs Claude Code 2.1.224 or later. Claude Code shows it as a message from another session; it cannot approve anything. With `crossSessionInbound` set to `refuse` or `hold` the session is not woken. If a message did not arrive, Claude is told so with your next message.
+- The text is given for five hours after the switch.
+- A switch that you make yourself with `cswap switch` is not noticed, because cswap offers no interface for that.
+- Sessions that were open while the plugin was updated need `/reload-plugins` once.
 
 ### Estimate of when the account runs out
 
@@ -122,8 +141,9 @@ On first use the plugin downloads its signed, notarized binary from this repo's 
 - For the estimate, it reads Claude Code's session logs (`~/.claude/projects`, or under `CLAUDE_CONFIG_DIR`) in a short background process that a session start, `cswap_usage` or `switch-at --status` starts. The first read covers 48 hours; later ones only what was added. It keeps times and numbers: use per minute, how far each file was read, hashes of request ids, and the percentages of the active account with its email address. It never stores, prints or sends prompts, replies, tool output, project names or paths.
 - A running switch or plan reads the same logs for limit errors, only while the account in use shows at least 99% and its limit is 100%: first back to when the account was taken or the switch or plan was set up, then only what was added. It keeps the reset times that the errors name, and nothing else.
 - `switch-at` also runs `cswap switch <email> --json`: once for a single switch, and once per step for a plan. No hook and no MCP tool starts it.
+- After a switch, a stopped session gets one message through its own inbox socket on this Mac, from a process that its own hook started. No other session gets a message.
 - Every failure (cswap missing, an error, a 5-second timeout, an unsupported version) produces at most one line and never blocks a session. `switch-at` is not a hook: it retries failed reads and reports its outcome in its exit code.
-- Writes only under the plugin data directory: the downloaded binary, the data for the estimate (`usage-*`, up to 8 days), the progress of a plan, a question about a running plan and a report of how a registered switch or plan ended (both deleted when shown), your recorded rules for plans (`plan-rules.json`), and a short-lived proposal file per session that is deleted when delivered or after 30 minutes. The one exception is `switch-at --background`: besides its log and lock file there, it writes one LaunchAgent, `~/Library/LaunchAgents/com.psychquantagent.cswap-connector.switch-at.plist`, and removes it when it ends.
+- Writes only under the plugin data directory: the downloaded binary, the data for the estimate (`usage-*`, up to 8 days), the progress of a plan, a question about a running plan and a report of how a registered switch or plan ended (both deleted when shown), your recorded rules for plans (`plan-rules.json`), a short-lived proposal file per session that is deleted when delivered or after 30 minutes, the notice of the last switch with one empty file per session or agent that has seen it (`switch-notice`), and one small file per session that a limit has stopped (`stopped`), with the time and the reset and nothing of the conversation. The one exception is `switch-at --background`: besides its log and lock file there, it writes one LaunchAgent, `~/Library/LaunchAgents/com.psychquantagent.cswap-connector.switch-at.plist`, and removes it when it ends.
 - Sends nothing over the network itself, apart from downloading its own binary; cswap does its usual usage queries.
 
 ## Development

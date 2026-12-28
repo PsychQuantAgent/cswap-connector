@@ -43,6 +43,7 @@ final class PlanHarness: CommandRunner, @unchecked Sendable {
     var looks: Int { limits.looks }
     private var logged: Set<String> = []
     private(set) var questions: [String] = []
+    private(set) var notices: [SwitchNotice] = []
     var readable = true
     var behaviour: [SwitchBehaviour] = []
     /// How long each `cswap switch` runs.
@@ -77,7 +78,7 @@ final class PlanHarness: CommandRunner, @unchecked Sendable {
 
     var subject: SwitchAt {
         SwitchAt(reader: Reader(runner: self, platformSupported: true), switcher: AccountSwitcher(runner: self),
-                 now: { self.clock }, sleep: { self.clock += $0 }, log: { self.lines.append($0) })
+                 now: { self.clock }, sleep: { self.clock += $0 }, log: { self.lines.append($0) }, announce: { self.notices.append($0) })
     }
 
     @discardableResult

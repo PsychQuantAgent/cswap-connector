@@ -57,15 +57,21 @@ final class WrapperInstallTests {
         }
     }
 
-    func start(_ executable: String, _ arguments: [String]) throws -> Run {
+    func start(_ executable: String, _ arguments: [String], input: String? = nil) throws -> Run {
         let run = Run()
         run.process.executableURL = URL(fileURLWithPath: executable)
         run.process.arguments = arguments
         run.process.environment = [
             "PATH": "\(root.path)/stubs:/usr/bin:/bin:/usr/sbin", "HOME": root.path,
             "CLAUDE_PLUGIN_DATA": data.path, "CLAUDE_PLUGIN_ROOT": plugin.path,
+            "CLAUDE_CODE_SESSION_ID": "s1",
         ]
         run.process.standardInput = FileHandle.nullDevice
+        if let input {
+            let file = root.appendingPathComponent("input-\(UUID().uuidString)")
+            try input.write(to: file, atomically: true, encoding: .utf8)
+            run.process.standardInput = try FileHandle(forReadingFrom: file)
+        }
         run.process.standardOutput = run.out
         run.process.standardError = run.err
         try run.process.run()
@@ -183,12 +189,60 @@ final class WrapperInstallTests {
         _ = try wrapper("__install").finish()
         let hooks = try #require(try JSONSerialization.jsonObject(
             with: Data(contentsOf: WrapperTests.plugin.appendingPathComponent("hooks/hooks.json"))) as? [String: [String: [[String: Any]]]])
-        let commands = hooks["hooks"]!.values.joined().flatMap { $0["hooks"] as! [[String: Any]] }.map { $0["command"] as! String }
-        #expect(commands.count == 3)
-        for command in commands {
-            let result = try start("/bin/sh", ["-c", command]).finish()
+        try switchNow()
+        let declared = hooks["hooks"]!.values.joined().flatMap { $0["hooks"] as! [[String: Any]] }
+        #expect(declared.count == 4)
+        for hook in declared {
+            let command = hook["command"] as! String
+            // With `args`, Claude Code fills in the paths and starts the program without a shell.
+            let run = try (hook["args"] as? [String]).map { try start(command.replacingOccurrences(of: "${CLAUDE_PLUGIN_ROOT}", with: plugin.path), $0) }
+                ?? start("/bin/sh", ["-c", command])
+            let result = run.finish()
             #expect(result.out.hasPrefix("binary ran "), "\(command): \(result.err)")
         }
+    }
+
+    // MARK: - switch-notice, after the tool calls of every session
+
+    /// Input as Claude Code writes it, with a result that itself names an agent.
+    func toolBatch(agent: String? = nil, result: String = "") -> String {
+        let agent = agent.map { #""agent_id":"\#($0)","# } ?? ""
+        return #"{"session_id":"s1","cwd":"/x",\#(agent)"hook_event_name":"PostToolBatch","tool_calls":[{"tool_input":{"agent_id":"other"},"tool_response":"\#(result)"}]}"#
+    }
+
+    func switchNow() throws {
+        try FileManager.default.createDirectory(at: data.appendingPathComponent("switch-notice/n1"), withIntermediateDirectories: true)
+        try write("data/switch-notice/n1/notice.json", "{}")
+        try FileManager.default.createSymbolicLink(atPath: data.appendingPathComponent("switch-notice/current").path, withDestinationPath: "n1")
+    }
+
+    func notice(_ input: String) throws -> String {
+        try start(plugin.appendingPathComponent("bin/cswap-connector-wrapper.sh").path, ["switch-notice"], input: input).finish().out
+    }
+
+    @Test func `Without a notice, or once it was seen, no program starts`() throws {
+        _ = try wrapper("__install").finish()
+        #expect(try notice(toolBatch()).isEmpty)
+        try switchNow()
+        #expect(try notice(toolBatch()).hasPrefix("binary ran switch-notice "))
+        try write("data/switch-notice/n1/seen-s1", "")
+        #expect(try notice(toolBatch()).isEmpty)
+        #expect(try notice(toolBatch(agent: "x-7")).hasPrefix("binary ran switch-notice "))
+        try write("data/switch-notice/n1/seen-s1.x-7", "")
+        #expect(try notice(toolBatch(agent: "x-7")).isEmpty)
+    }
+
+    @Test func `The program gets the whole input, also when it is long`() throws {
+        try write("release/cswap-connector", "#!/bin/sh\nprintf '%s' \"$2\"\ncat\n")
+        _ = try wrapper("__install").finish()
+        try switchNow()
+        for input in [toolBatch(), toolBatch(result: String(repeating: #"a\n\\é界 "#, count: 5000))] { #expect(try notice(input) == input) }
+    }
+
+    @Test func `Before the program is installed a notice is left for later`() throws {
+        try switchNow()
+        #expect(try notice(toolBatch()).isEmpty)
+        #expect(requests.isEmpty)
     }
 
     @Test func `The MCP server is declared without a shell`() throws {

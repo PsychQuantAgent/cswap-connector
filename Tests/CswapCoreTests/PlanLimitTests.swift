@@ -225,7 +225,7 @@ struct PlanLimitTests {
         for leave in [LeaveCondition.standard, .useUp, .usage(100), .time(start + 3600)] {
             #expect(text(leave).contains("\n  100% means that a request was stopped by the limit, not the percentage that is shown\n"))
             #expect(text(leave).contains("; an account that only shows 100% is not left yet\n"))
-            #expect(text(leave).contains("\n  at 100% at least one request fails before the switch, and the user has to continue that session\n"))
+            #expect(text(leave).contains("\n  at 100% at least one request fails before the switch; the session it stops is told to go on 2 to 7 minutes after it\n"))
         }
         #expect(text(.usage(100)).contains(", leaves at 100% (limit really reached)\n"))
         #expect(!text(.usage(95)).contains("100%"))
