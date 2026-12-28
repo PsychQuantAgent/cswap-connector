@@ -7,8 +7,11 @@
 #
 # Lookup order:
 #   1. $CSWAP_CONNECTOR_BIN (development override, e.g. a local `swift build`)
-#   2. ${CLAUDE_PLUGIN_DATA}/bin/cswap-connector, downloaded from the GitHub
-#      Release matching this plugin's version and checked against its .sha256
+#   2. ${CLAUDE_PLUGIN_DATA}/versions/<version>/cswap-connector, downloaded from
+#      the GitHub Release matching this plugin's version and checked against its
+#      .sha256. Every version has its own folder, because open sessions keep the
+#      plugin they started with. Never use ${CLAUDE_PLUGIN_DATA}/bin: 0.6.0 and
+#      older replace the program there, and their registrations start it.
 #
 # The binary is about 11 MB; one measured download took 8.7 s, longer than the
 # 8 s SessionStart hook budget. So hooks never download in the foreground:
@@ -63,14 +66,14 @@ OS=$(sw_vers -productVersion 2>/dev/null | cut -d. -f1)
 case "$OS" in ''|*[!0-9]*) ;; *) [ "$OS" -ge 15 ] || VERSION="0.2.0" ;; esac
 [ -n "$COMMAND" ] && [ "$VERSION" = "0.2.0" ] && fail "$SUB needs macOS 15"
 
-BIN_DIR="$DATA/bin"
+BIN_DIR="$DATA/versions/$VERSION"
 BIN="$BIN_DIR/cswap-connector"
-STAMP="$BIN_DIR/version"
 FAILED="$BIN_DIR/last-download-failure"
 LOCK="$BIN_DIR/install.lock"
 
+# The program gets this name only after its checksum was right.
 installed() {
-  [ -x "$BIN" ] && [ "$(cat "$STAMP" 2>/dev/null)" = "$VERSION" ]
+  [ -x "$BIN" ]
 }
 
 # One installer at a time. The lock is a directory holding the installer's
@@ -105,6 +108,8 @@ install() {
     release_lock
     mkdir "$LOCK" 2>/dev/null || return 2
   fi
+  # Another installer may have finished just before.
+  installed && { release_lock; return 0; }
   echo $$ > "$LOCK/pid"
   TMP=""
   trap 'rm -f "$TMP"; release_lock; exit 1' INT TERM HUP
@@ -114,7 +119,7 @@ install() {
      && curl -fsL --max-time 120 "$BASE/cswap-connector" -o "$TMP" \
      && EXPECTED=$(curl -fsL --max-time 20 "$BASE/cswap-connector.sha256" | awk '{print $1}') \
      && [ -n "$EXPECTED" ] && [ "$EXPECTED" = "$(shasum -a 256 "$TMP" | awk '{print $1}')" ] \
-     && chmod 755 "$TMP" && mv -f "$TMP" "$BIN" && printf '%s\n' "$VERSION" > "$STAMP"; then
+     && chmod 755 "$TMP" && mv -f "$TMP" "$BIN"; then
     rm -f "$FAILED"
     rc=0
   else
@@ -150,6 +155,10 @@ if [ "$SUB" = "__install" ]; then
   exit 0
 fi
 
+# The date of this file tells `ProgramVersions` that the version is in use.
+# Only builtins, because this runs at every prompt.
+{ true > "$BIN_DIR/last-used"; } 2>/dev/null
+
 if ! installed; then
   case "$SUB" in
     pending-hint|switch-notice)
@@ -161,6 +170,7 @@ if ! installed; then
       # background install as the hooks (or join the one already running,
       # usually the SessionStart hook's) and wait until DEADLINE. If Claude
       # Code stops the server, the download still finishes.
+      mkdir -p "$BIN_DIR" 2>/dev/null || fail "cannot create the folder for the binary"
       while ! installed; do
         recently_failed && fail "binary download failed recently; retry in under 15 min"
         lock_alive || { nohup "$0" __install </dev/null >/dev/null 2>&1 & }
@@ -179,4 +189,8 @@ if ! installed; then
   esac
 fi
 
+# The clean-up of another session can remove an old version at this moment. A
+# failed exec would end the script with an error; with execfail it goes on.
+shopt -s execfail 2>/dev/null
 exec "$BIN" "$@"
+fail "the v$VERSION binary could not be started"

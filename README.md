@@ -135,6 +135,8 @@ claude plugin install cswap-connector@cswap-connector
 
 On first use the plugin downloads its signed, notarized binary from this repo's GitHub Release for the installed version and checks it against the published SHA-256.
 
+After an update, open Claude Code sessions keep the version they started with, and new sessions use the new one. Each version has its own program, so they do not get in each other's way. A registered switch or plan stays with the version that registered it until it ends. A version that was not used for 14 days, is not registered and does not run is removed. (Versions up to 0.6.0 shared one file in `bin/` of the plugin data directory. Newer ones leave it alone, because old sessions and registrations may still use it.)
+
 ## What it does and does not touch
 
 - The hooks and the MCP server run only `cswap list --json` and `cswap auto --once --dry-run --json`. Neither changes cswap's state.
@@ -143,7 +145,7 @@ On first use the plugin downloads its signed, notarized binary from this repo's 
 - `switch-at` also runs `cswap switch <email> --json`: once for a single switch, and once per step for a plan. No hook and no MCP tool starts it.
 - After a switch, a stopped session gets one message through its own inbox socket on this Mac, from a process that its own hook started. No other session gets a message.
 - Every failure (cswap missing, an error, a 5-second timeout, an unsupported version) produces at most one line and never blocks a session. `switch-at` is not a hook: it retries failed reads and reports its outcome in its exit code.
-- Writes only under the plugin data directory: the downloaded binary, the data for the estimate (`usage-*`, up to 8 days), the progress of a plan, a question about a running plan and a report of how a registered switch or plan ended (both deleted when shown), your recorded rules for plans (`plan-rules.json`), a short-lived proposal file per session that is deleted when delivered or after 30 minutes, the notice of the last switch with one empty file per session or agent that has seen it (`switch-notice`), and one small file per session that a limit has stopped (`stopped`), with the time and the reset and nothing of the conversation. The one exception is `switch-at --background`: besides its log and lock file there, it writes one LaunchAgent, `~/Library/LaunchAgents/com.psychquantagent.cswap-connector.switch-at.plist`, and removes it when it ends.
+- Writes only under the plugin data directory: the downloaded binary of each version in use (`versions/`), the data for the estimate (`usage-*`, up to 8 days), the progress of a plan, a question about a running plan and a report of how a registered switch or plan ended (both deleted when shown), your recorded rules for plans (`plan-rules.json`), a short-lived proposal file per session that is deleted when delivered or after 30 minutes, the notice of the last switch with one empty file per session or agent that has seen it (`switch-notice`), and one small file per session that a limit has stopped (`stopped`), with the time and the reset and nothing of the conversation. The one exception is `switch-at --background`: besides its log and lock file there, it writes one LaunchAgent, `~/Library/LaunchAgents/com.psychquantagent.cswap-connector.switch-at.plist`, and removes it when it ends.
 - Sends nothing over the network itself, apart from downloading its own binary; cswap does its usual usage queries.
 
 ## Development
