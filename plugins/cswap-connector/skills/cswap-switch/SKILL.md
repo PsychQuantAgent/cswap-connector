@@ -195,7 +195,7 @@ To change a running plan for any reason, go through steps 1 to 6 again. The new 
 
 ### The user's own rules
 
-When the user states a rule for plans in general ("always leave b at 90%"), offer to record it, or record it when asked:
+When the user states a rule for plans in general ("always leave b at 90%"), record it, and tell the user what was stored. If it is not clear whether they mean plans in general or only this one, ask first:
 
 ```bash
 CLAUDE_PLUGIN_DATA="${CLAUDE_PLUGIN_DATA}" "${CLAUDE_PLUGIN_ROOT}/bin/cswap-connector-wrapper.sh" plan-rules --add "leave b at 90%" --account b@example.com --at 90
