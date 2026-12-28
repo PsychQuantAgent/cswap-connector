@@ -5,13 +5,14 @@ extension SwitchAt {
     // MARK: - Before registering
 
     /// Checks a plan against the account list and returns it as text, with its end time and the usage read now.
-    public func check(_ plan: SwitchPlan) -> Result<String, SwitchAtOutcome> {
+    /// `replacing` is the progress of the plan it is to replace.
+    public func check(_ plan: SwitchPlan, replacing: PlanProgress? = nil) -> Result<String, SwitchAtOutcome> {
         firstRead().mapError { SwitchAtOutcome(exit: .cannotRead, line: $0.message) }
-            .flatMap { accounts in check(plan, accounts).map { failed in .failure(failed) } ?? .success(describe(plan, accounts)) }
+            .flatMap { accounts in check(plan, accounts, replacing).map { failed in .failure(failed) } ?? .success(describe(plan, accounts)) }
     }
 
     /// Reads once, prints the plan, and returns what it would do now.
-    public func preview(steps: [SwitchPlan.Step], until: Date?, interval: TimeInterval) -> SwitchAtOutcome {
+    public func preview(steps: [SwitchPlan.Step], until: Date?, interval: TimeInterval, replacing: PlanProgress? = nil) -> SwitchAtOutcome {
         let accounts: [Account]
         switch firstRead() {
         case .failure(let failure): return SwitchAtOutcome(exit: .cannotRead, line: failure.message)
@@ -21,10 +22,10 @@ extension SwitchAt {
             return SwitchAtOutcome(exit: .badArguments, line: "cswap reports no 7-day reset time for these accounts; pass --until")
         }
         let plan = SwitchPlan(steps: steps, until: until, interval: interval)
-        if let failed = check(plan, accounts) { return failed }
+        if let failed = check(plan, accounts, replacing) { return failed }
         log(describe(plan, accounts))
 
-        let progress = PlanProgress(plan: plan, startedAt: now())
+        let progress = PlanProgress(plan: plan, startedAt: now()).noting(accounts, now: now())
         let status = "\(progress.current) is at \(used(progress.current, accounts))"
         switch PlanDecision.decide(plan: plan, progress: progress, accounts: accounts, now: now()) {
         case .switchTo(let email, let skipped):
@@ -37,17 +38,18 @@ extension SwitchAt {
             return SwitchAtOutcome(exit: .untilPassed, line: progress.ending(reason, at: now()).endLine)
         case .wait, .confirmed:
             return SwitchAtOutcome(
-                exit: .wouldWait, line: "would keep waiting: \(status) and leaves at \(plan.leave(progress.current).text)")
+                exit: .wouldWait, line: "would keep waiting: \(status) and leaves at \(plan.leave(progress.current).text(reset: progress.resets[progress.current]))")
         }
     }
 
-    private func check(_ plan: SwitchPlan, _ accounts: [Account]) -> SwitchAtOutcome? {
+    private func check(_ plan: SwitchPlan, _ accounts: [Account], _ replacing: PlanProgress?) -> SwitchAtOutcome? {
         for step in plan.steps {
             if let error = SwitchAtOptions.check("--account", step.email, in: accounts) {
                 return SwitchAtOutcome(exit: .badArguments, line: error.message)
             }
         }
         if let error = plan.lateLeaveTime { return SwitchAtOutcome(exit: .badArguments, line: error.message) }
+        if let error = replacing.flatMap({ plan.reused(from: $0) }) { return SwitchAtOutcome(exit: .badArguments, line: error.message) }
         let first = plan.steps[0].email
         guard let active = active(accounts) else {
             return SwitchAtOutcome(exit: .activeChanged, line: "not started: cswap reports no active account")
@@ -57,10 +59,7 @@ extension SwitchAt {
     }
 
     private func describe(_ plan: SwitchPlan, _ accounts: [Account]) -> String {
-        let steps = plan.steps.enumerated().map { index, step in
-            "  \(index + 1). \(step.email): \(used(step.email, accounts)) now, leaves at \(step.leave.text)"
-        }
-        return (["plan until \(Self.timestamp(plan.until)), checking every \(Int(plan.interval)) s:"] + steps).joined(separator: "\n")
+        PlanProposal(plan: plan, accounts: accounts, now: now()).text
     }
 
     private func obstacles(_ progress: PlanProgress, _ accounts: [Account]) -> String {
@@ -71,7 +70,8 @@ extension SwitchAt {
 
     /// Starts or continues a registered plan and returns its progress once it has ended.
     /// `cancel` ends it from outside, so it never returns with that reason.
-    func resume(_ plan: SwitchPlan, store: PlanProgressStore) -> PlanProgress {
+    /// `ask` gets a question for the user, which changes nothing in the plan.
+    func resume(_ plan: SwitchPlan, store: PlanProgressStore, ask: (String) -> Void = { _ in }) -> PlanProgress {
         var progress = PlanProgress(plan: plan, startedAt: now())
         if let stored = store.load(), stored.plan == plan {
             progress = stored
@@ -104,7 +104,15 @@ extension SwitchAt {
                 if status != lastStatus { log(status) }
                 lastStatus = status
             }
-            let noted = accounts.map { progress.noting($0, now: now()) } ?? progress
+            var noted = accounts.map { progress.noting($0, now: now()) } ?? progress
+            if let accounts, case .wait = decision {
+                let (considered, question) = PlanQuestion.consider(noted, accounts, now: now())
+                if let question {
+                    ask(question)
+                    log("asked for the user's choice, because an account has reset before its turn; the plan goes on unchanged")
+                }
+                noted = considered
+            }
             if unsaved || noted != progress { _ = save(noted) }
 
             switch decision {
@@ -134,12 +142,14 @@ extension SwitchAt {
                 break
             }
             if progress.unused.isEmpty { continue }
-            let next = [plan.until, plan.leave(progress.current).time ?? .distantPast].filter { $0 > now() }.min() ?? now()
+            let leave = plan.leave(progress.current)
+            let reset = leave.leavesAtReset ? progress.resets[progress.current] : nil
+            let next = [plan.until, leave.time, reset].compactMap { $0 }.filter { $0 > now() }.min() ?? now()
             sleep(min(plan.interval, next.timeIntervalSince(now())))
         }
 
         func confirm(_ email: String) {
-            _ = save(progress.confirming(email))
+            _ = save(progress.confirming(email, at: now()))
             guard let made = progress.switches.last else { return }
             log("switched: \(made.to) is now active (\(made.from) \(made.fromUsed), \(made.to) \(made.toUsed))")
         }
@@ -158,5 +168,13 @@ extension SwitchAt {
             default: return line
             }
         }
+    }
+}
+
+extension SwitchPlan {
+    /// A plan uses each account once, also across a replacement, except the one in use, which it starts from.
+    func reused(from old: PlanProgress) -> SwitchAtArgumentError? {
+        steps.dropFirst().first { old.left.contains($0.email) }
+            .map { SwitchAtArgumentError(message: "\($0.email) was already used by the running plan, and a plan uses each account once") }
     }
 }

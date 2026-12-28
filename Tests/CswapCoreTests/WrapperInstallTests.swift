@@ -19,7 +19,7 @@ final class WrapperInstallTests {
         try files.copyItem(at: WrapperTests.plugin.appendingPathComponent("bin/cswap-connector-wrapper.sh"),
                            to: plugin.appendingPathComponent("bin/cswap-connector-wrapper.sh"))
         try write("a plugin/.claude-plugin/plugin.json", #"{ "version": "\#(version)" }"#)
-        try write("release/cswap-connector", "#!/bin/sh\necho \"binary ran $*\"\n[ \"$1\" = switch-at ] && exit 5\nexit 0\n")
+        try write("release/cswap-connector", "#!/bin/sh\necho \"binary ran $*\"\ncase \"$1\" in switch-at|plan-rules) exit 5 ;; esac\nexit 0\n")
         try stub("curl", """
         for last; do :; done
         for arg; do case "$arg" in https:*) url="$arg" ;; esac; done
@@ -143,16 +143,18 @@ final class WrapperInstallTests {
 
     // MARK: - switch-at
 
-    @Test func `switch-at waits for the install and passes its arguments and exit code on`() throws {
+    @Test(arguments: ["switch-at", "plan-rules"])
+    func `A command waits for the install and passes its arguments and exit code on`(command: String) throws {
         try write("delay", "1")
-        let result = try wrapper("switch-at", "--status").finish()
-        #expect(result.out == "binary ran switch-at --status\n")
+        let result = try wrapper(command, "--status").finish()
+        #expect(result.out == "binary ran \(command) --status\n")
         #expect(result.code == 5)
     }
 
-    @Test func `A failed download is reported`() throws {
+    @Test(arguments: ["switch-at", "plan-rules"])
+    func `A failed download is reported`(command: String) throws {
         try FileManager.default.removeItem(at: root.appendingPathComponent("release/cswap-connector"))
-        let result = try wrapper("switch-at", "--status").finish()
+        let result = try wrapper(command, "--status").finish()
         #expect(result.code == 7)
         #expect(result.err == "cswap-connector: binary download failed recently; retry in under 15 min\n")
         #expect(!installed && !locked && leftovers.isEmpty)

@@ -33,7 +33,25 @@ struct SwitchPlanOptionsTests {
         #expect(try SwitchAtCommand.parse(plan.registeredArguments, now: planEnd + 1).get() == .resumePlan(plan))
     }
 
+    @Test func `Named rules hold for the accounts without a condition of their own`() throws {
+        let command = try parse("--rules use-everything-up --account \(a) --account \(b) --at 95 --account \(c) --after-reset end \(Self.until) --replace --background").get()
+        let plan = SwitchPlan(steps: [
+            .init(email: a, leave: .useUp), .init(email: b, leave: .usage(95)), .init(email: c, leave: .useUp, afterReset: .end),
+        ], until: planEnd, interval: 60)
+        #expect(command == .registerPlan(plan, replace: true))
+        #expect(plan.rules == .everything)
+        #expect(try SwitchAtCommand.parse(plan.registeredArguments, now: start).get() == .resumePlan(plan))
+        #expect(try parse("--rules use-what-expires-first --account \(a) --account \(b) --after-reset keep --replace --dry-run").get()
+            == .previewPlan(steps: [.init(email: a, leave: .standard), .init(email: b, leave: .standard, afterReset: .keep)], until: nil, interval: 60, replace: true))
+    }
+
     @Test(arguments: [
+        ("--rules mine --account \(a) --account \(b) \(until) --background", "--rules must be use-what-expires-first or use-everything-up"),
+        ("--after-reset end --account \(a) --account \(b) \(until) --background", "--after-reset must follow the --account it belongs to"),
+        ("--account \(a) --account \(b) --after-reset later \(until) --background", "--after-reset must be keep or end"),
+        ("--account \(a) --account \(b) --after-reset end --after-reset keep \(until) --background", "--after-reset is given twice for b@example.com"),
+        ("--from \(a) --to \(b) --at 99 --replace --background", "--replace is only for a plan"),
+        ("--from \(a) --to \(b) --at 99 --rules use-everything-up", "--rules is only for a plan"),
         ("--account \(a) \(until) --background", "a plan needs two or more --account"),
         ("--account \(a) --account \(a) \(until) --background", "--account a@example.com is given twice"),
         ("--at 99 --account \(a) --account \(b) \(until) --background", "in a plan, --at must follow the --account it belongs to"),

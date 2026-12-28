@@ -174,7 +174,7 @@ struct SwitchPlanRunTests {
     }
 
     @Test func `Each read uses the limit of its own time, also with a long interval`() {
-        let plan = SwitchPlan(steps: makePlan([.standard, .standard, .standard]).steps, until: planEnd, interval: 3600)
+        let plan = SwitchPlan(steps: makePlan([.time(start + 40 * 3600), .standard, .standard]).steps, until: planEnd, interval: 3600)
         // Reads at 2 h, 1 h and 0 h before the reset, and then every hour.
         h.firstResets = SwitchAt.timestamp(start + 2 * 3600)
         h.used[0] = 98
@@ -202,7 +202,7 @@ struct SwitchPlanRunTests {
     // MARK: - Restarts and crashes
 
     @Test func `A restart continues with the account in use`() {
-        h.store.save(PlanProgress(plan: makePlan(), startedAt: start).trying(attempt(a, b)).confirming(b))
+        h.store.save(PlanProgress(plan: makePlan(), startedAt: start).trying(attempt(a, b)).confirming(b, at: start))
         h.active = b
         h.used = [0, 99, 5]
         let progress = h.resume()
@@ -263,7 +263,7 @@ struct SwitchPlanRunTests {
     }
 
     @Test func `Progress of another plan is not used`() {
-        h.store.save(PlanProgress(plan: makePlan([.usage(50), .usage(50), .usage(50)]), startedAt: start).trying(attempt(a, b)).confirming(b))
+        h.store.save(PlanProgress(plan: makePlan([.usage(50), .usage(50), .usage(50)]), startedAt: start).trying(attempt(a, b)).confirming(b, at: start))
         h.beforeRead = { [h] in if h.at(1) { h.active = c } }
         #expect(h.resume().switches.isEmpty)
         #expect(h.lines.contains("no stored progress for this plan; starting with its first account"))
@@ -291,14 +291,18 @@ struct SwitchPlanRunTests {
     @Test func `The dry run shows the plan and what would happen now`() {
         h.used = [99, 100, 5]
         let outcome = preview(leaves: [.usage(99), .standard, .time(start + 7200)])
+        let far = SwitchAt.timestamp(AccountsBlock.parseDate(farReset)!)
         #expect(outcome.exit == .switched)
         #expect(outcome.line == "would switch: to c@example.com now, skipping b@example.com (full at 100%)")
-        #expect(h.lines == ["""
-        plan until \(SwitchAt.timestamp(planEnd)), checking every 60 s:
-          1. a@example.com: 99% now, leaves at 99%
-          2. b@example.com: 100% now, leaves at 99% (100% in the last hour before its 7-day reset)
-          3. c@example.com: 5% now, leaves at \(SwitchAt.timestamp(start + 7200)), or earlier at 99% (100% in the last hour before its 7-day reset)
-        """])
+        #expect(h.lines.count == 1)
+        #expect(h.lines[0].hasPrefix("""
+        plan until \(SwitchAt.timestamp(planEnd)), checking every 60 s, rules: use what expires first
+          1. a@example.com: 99% now, 7-day reset \(far), leaves at 99%
+          2. b@example.com: 100% now, 7-day reset \(far), leaves at 99% (100% in the last hour before its 7-day reset), at the latest at that reset
+          3. c@example.com: 5% now, 7-day reset \(far), leaves at \(SwitchAt.timestamp(start + 7200)), or earlier at 99% (100% in the last hour before its 7-day reset)
+          the account that is taken last stays in use after the plan
+
+        """))
         #expect(h.switches.isEmpty)
     }
 

@@ -48,6 +48,7 @@ public struct SwitchAgent {
     var logURL: URL { dataRoot.appendingPathComponent("switch-at.log") }
     var progress: PlanProgressStore { PlanProgressStore(root: dataRoot, label: label) }
     var reports: EndReports { EndReports(root: dataRoot, label: label) }
+    var question: PlanQuestion { PlanQuestion(root: dataRoot, label: label) }
     private var target: String { "gui/\(uid)/\(label)" }
 
     // MARK: - Commands
@@ -61,9 +62,20 @@ public struct SwitchAgent {
     }
 
     public func register(
-        _ plan: SwitchPlan, binary: String, cswap: String, environment: [String: String]
+        _ plan: SwitchPlan, replace: Bool = false, binary: String, cswap: String, environment: [String: String]
     ) -> Result<String, SwitchAgentError> {
-        register(.plan(plan), binary: binary, cswap: cswap, environment: environment)
+        guard replace else { return register(.plan(plan), binary: binary, cswap: cswap, environment: environment) }
+        return withLock(for: Self.commandWait) { replaceLocked(with: plan, binary: binary, cswap: cswap, environment: environment) }
+    }
+
+    public static let nothingToReplace = SwitchAtOutcome(
+        exit: .agentFailed, line: "no plan is running that could be replaced; register the new one without --replace")
+
+    /// How far the registered plan is, or nil when none is registered or it has ended.
+    public func runningPlan() -> PlanProgress? {
+        guard case .plan(let plan)? = registration()?.job, plan.until > now(),
+              let stored = progress.load(), stored.plan == plan, stored.ended == nil else { return nil }
+        return stored
     }
 
     private func register(
@@ -89,23 +101,27 @@ public struct SwitchAgent {
             try FileManager.default.createDirectory(at: launchAgents, withIntermediateDirectories: true)
             try Data().write(to: logURL)
             reports.setAside()
+            question.remove()
             progress.remove()
             if case .plan(let plan) = job, let error = progress.save(PlanProgress(plan: plan, startedAt: now())) {
                 return fail("could not store the plan: \(error)")
             }
-            let plist = try PropertyListSerialization.data(
-                fromPropertyList: definition(job, binary: binary, cswap: cswap, environment: environment), format: .xml, options: 0)
-            try plist.write(to: plistURL, options: .withoutOverwriting)
-            // launchd refuses a file that others can write to.
-            try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: plistURL.path)
+            try writeFile(file(job, binary: binary, cswap: cswap, environment: environment), options: .withoutOverwriting)
         } catch {
             return fail("could not write the LaunchAgent: \(error.localizedDescription)")
         }
 
-        let code = run(["bootstrap", "gui/\(uid)", plistURL.path])?.exitCode
-        guard code == 0 else {
-            return undo("launchd did not accept the LaunchAgent (launchctl exit code \(code.map(String.init) ?? "none"))")
+        return start(job).flatMapError { error in
+            removeFile()
+            progress.remove()
+            return fail(bootOut() == .absent ? error.message : "\(error.message); \(Self.notStopped)")
         }
+    }
+
+    /// Hands the LaunchAgent file to launchd and returns once the job runs, or has already ended.
+    private func start(_ job: AgentJob) -> Result<String, SwitchAgentError> {
+        let code = run(["bootstrap", "gui/\(uid)", plistURL.path])?.exitCode
+        guard code == 0 else { return fail("launchd did not accept the LaunchAgent (launchctl exit code \(code.map(String.init) ?? "none"))") }
         for _ in 0..<Self.polls {
             if !hasFile {
                 bootOut()
@@ -114,13 +130,57 @@ public struct SwitchAgent {
             if jobState() == .running { return .success("registered: " + job.announcement) }
             sleep(0.5)
         }
-        return undo("launchd did not start the LaunchAgent")
+        return fail("launchd did not start the LaunchAgent")
     }
 
-    private func undo(_ message: String) -> Result<String, SwitchAgentError> {
-        removeFile()
-        progress.remove()
-        return fail(bootOut() == .absent ? message : "\(message); \(Self.notStopped)")
+    /// One step for the user: the running plan is stopped, checked again, and replaced.
+    /// If anything prevents that, it is started again from where it was.
+    private func replaceLocked(
+        with plan: SwitchPlan, binary: String, cswap: String, environment: [String: String]
+    ) -> Result<String, SwitchAgentError> {
+        guard runningPlan() != nil, let oldFile = try? Data(contentsOf: plistURL) else { return fail(Self.nothingToReplace.line) }
+        // Two watchers must never run at once, so the old one stops first.
+        guard bootOut() == .absent else {
+            return fail("could not confirm that the running plan stopped, so nothing was replaced; look at `switch-at --status`")
+        }
+        guard hasFile else { return fail("the running plan ended by itself just now, so nothing was replaced; the new plan needs a new look") }
+
+        let stored = progress.load()
+        func goOn(_ message: String) -> Result<String, SwitchAgentError> {
+            if let stored { progress.save(stored) }
+            let started = (try? writeFile(oldFile, options: .atomic)) != nil && run(["bootstrap", "gui/\(uid)", plistURL.path])?.exitCode == 0
+            return fail("\(message); " + (started ? "the running plan goes on unchanged"
+                : "the running plan is still registered but could not be started again; it starts at the next login"))
+        }
+        guard let old = runningPlan() else { return goOn("the running plan was just ending") }
+        // Its `cswap switch` may still finish; only the old plan knows about it.
+        if let last = old.attempts.last, !last.finished { return goOn("the running plan was just switching to \(last.to)") }
+        guard old.current == plan.steps[0].email else { return goOn("the running plan is now on \(old.current), not on \(plan.steps[0].email)") }
+        if let error = plan.reused(from: old) { return goOn(error.message) }
+
+        let asked = try? Data(contentsOf: question.url)
+        question.remove()
+        reports.setAside()
+        reports.write(old.ending(.replaced, at: now()).report)
+        let report = reports.setAside()
+        let job = AgentJob.plan(plan)
+        func undone(_ message: String) -> Result<String, SwitchAgentError> {
+            report.map { try? FileManager.default.removeItem(at: $0) }
+            if let asked { try? asked.write(to: question.url, options: .atomic) }
+            return goOn(message)
+        }
+        if let error = progress.save(PlanProgress(plan: plan, startedAt: now(), usedBefore: old.left)) {
+            return undone("could not store the new plan: \(error)")
+        }
+        do {
+            try writeFile(file(job, binary: binary, cswap: cswap, environment: environment), options: .atomic)
+        } catch {
+            return undone("could not write the LaunchAgent: \(error.localizedDescription)")
+        }
+        appendToLog("a new plan takes the place of the one before")
+        return start(job).flatMapError { error in
+            bootOut() == .absent ? undone(error.message) : fail("\(error.message); \(Self.notStopped)")
+        }
     }
 
     /// `estimate` is asked only while a watcher runs.
@@ -176,6 +236,7 @@ public struct SwitchAgent {
     /// Leaves a report, unless the run had already ended by itself. Only once the run is gone, because it writes the same files.
     /// `job` is nil when its file was already removed; the stored progress then tells whether it was a plan.
     private func recordCancel(_ job: AgentJob?) {
+        question.remove()
         let line = "cancelled"
         if let stored = progress.load() {
             guard stored.ended == nil else { return }
@@ -187,6 +248,10 @@ public struct SwitchAgent {
         } else {
             return
         }
+        appendToLog(line)
+    }
+
+    private func appendToLog(_ line: String) {
         guard let log = try? FileHandle(forWritingTo: logURL) else { return }
         defer { try? log.close() }
         _ = try? log.seekToEnd()
@@ -201,6 +266,7 @@ public struct SwitchAgent {
     /// stays behind, stopped, and the next command removes it.
     public func finish(reporting report: String? = nil) {
         if let report { reports.write(report) }
+        question.remove()
         removeFile()
         _ = withLock(for: Self.finishWait) {
             if !hasFile { bootOut() }
@@ -243,6 +309,17 @@ public struct SwitchAgent {
         let log: URL?
 
         var text: String { job?.text ?? "a LaunchAgent file that cannot be read" }
+    }
+
+    private func file(_ job: AgentJob, binary: String, cswap: String, environment: [String: String]) throws -> Data {
+        try PropertyListSerialization.data(
+            fromPropertyList: definition(job, binary: binary, cswap: cswap, environment: environment), format: .xml, options: 0)
+    }
+
+    private func writeFile(_ data: Data, options: Data.WritingOptions) throws {
+        try data.write(to: plistURL, options: options)
+        // launchd refuses a file that others can write to.
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: plistURL.path)
     }
 
     private func definition(
@@ -328,7 +405,7 @@ public struct SwitchAgent {
 extension SwitchAgent {
     /// Runs a registered plan to its end and returns the last line for the log and the report.
     public func run(_ plan: SwitchPlan, with switchAt: SwitchAt) -> (line: String, report: String) {
-        let ended = switchAt.resume(plan, store: progress)
+        let ended = switchAt.resume(plan, store: progress, ask: question.write)
         return (ended.endLine, ended.report)
     }
 }

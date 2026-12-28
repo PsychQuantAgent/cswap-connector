@@ -34,10 +34,10 @@ public enum PlanDecision: Equatable, Sendable {
         if let last = progress.attempts.last, !last.finished, now < last.startedAt + SwitchAt.switchTimeout {
             return .wait(.interruptedSwitch(last.to))
         }
-        guard isMet(plan.leave(active), accounts.first { $0.email == active }, now) else { return .wait(.staying) }
+        guard isMet(plan.leave(active), accounts.first { $0.email == active }, reset: progress.resets[active], now) else { return .wait(.staying) }
 
         var skipped: [SkippedAccount] = []
-        for step in progress.unused {
+        for step in progress.queue(now) {
             guard let obstacle = obstacle(step, accounts, now) else {
                 return progress.retry.blocks(now) ? .wait(.retryingLater) : .switchTo(step.email, skipping: skipped)
             }
@@ -50,11 +50,19 @@ public enum PlanDecision: Equatable, Sendable {
         UsageReading(accounts.first { $0.email == email }, now: now)
     }
 
-    private static func isMet(_ condition: LeaveCondition, _ account: Account?, _ now: Date) -> Bool {
+    /// `reset` is the stored 7-day reset of the time the account has been in use. After it, cswap reports the next one.
+    static func isMet(_ condition: LeaveCondition, _ account: Account?, reset: Date?, _ now: Date) -> Bool {
         if let time = condition.time, now >= time { return true }
+        if condition.leavesAtReset, let reset, now >= reset { return true }
         guard case .known(let used) = UsageReading(account, now: now) else { return false }
-        let weeklyReset = account?.usage?.sevenDay?.resetsAt.flatMap(AccountsBlock.parseDate)
-        return used >= condition.limit(weeklyReset: weeklyReset, now: now)
+        return used >= condition.limit(weeklyReset: weekly(account, now)?.reset, now: now)
+    }
+
+    /// The 7-day window of a reading that is not from before a reset.
+    static func weekly(_ account: Account?, _ now: Date) -> (used: Double?, reset: Date)? {
+        guard account?.usageStatus == "ok", let window = account?.usage?.sevenDay,
+              let reset = window.resetsAt.flatMap(AccountsBlock.parseDate), reset > now else { return nil }
+        return (window.pct, reset)
     }
 
     /// Why an unused account cannot be taken now, or nil when it can.

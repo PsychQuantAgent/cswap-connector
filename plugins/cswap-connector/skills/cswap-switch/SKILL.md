@@ -3,12 +3,13 @@ name: cswap-switch
 description: |
   Decide whether to switch Claude Code accounts with claude-swap (cswap) and propose the switch — never switch on your own.
   Also set up one switch in advance, when the user names the target account and the usage at which to switch,
-  or a plan that uses up several accounts in order, when the user confirms the order.
+  or a plan that uses several accounts in the order the user names, agreed on step by step in the conversation.
+  Also record, show and remove the user's own rules for such plans.
   Use when the injected cswap usage shows the active account near a limit, before spending a lot of quota (Fable subagents, a wide Workflow),
   after a rate-limit failure, or when the user asks which account to use. Triggers: switch account, which account, quota left,
   out of usage, 5-hour limit, weekly limit, Fable limit, rate limited, cswap,
   switch when it reaches 99%, switch later, switch plan, use up all accounts, use the accounts in order,
-  the switch plan ended.
+  the switch plan ended, change the switch plan, cswap plan question, remember this rule for switching.
 allowed-tools:
   - Bash
   - AskUserQuestion
@@ -29,6 +30,7 @@ The user can also agree in advance: "when this account reaches 99%, switch to b@
 | MCP tool `cswap_switch_preview` | Any time mid-session | `switch` with cswap's proposed account, `no-switch`, or `blocked` (every account exhausted) |
 | A `cswap proposes switching to account …` note before a prompt | After a rate-limit failure in this session | cswap's proposal, recorded when the failure happened |
 | A report below the accounts block that starts with `cswap switch report:` | Once, at the first session start after a registered switch or plan ended | What was switched and when, with the usage read then, what was skipped, which accounts were never used and why, and why it ended. Tell the user in your next reply. |
+| A note that starts with `cswap plan question:` | Once per reset, at a session start or before a prompt, while a plan runs | An account of the plan has reset before its turn, and another order can save more quota. See "While a plan runs". |
 
 The line `estimate:` below the active account says when it reaches 100% at the current pace of this Mac. Use it to say what may happen, call it an estimate, and pass on the range as rough: use changes, and about one time in five even the next hour falls outside it. It never replaces the percentages: do not propose, set up or run a switch because of it alone.
 
@@ -107,40 +109,101 @@ When it has ended, the next session start shows a report once. When the user ask
 
 When it has ended, do not start it again and do not pick another account. A new switch needs a new request from the user.
 
-## Use up several accounts in order
+## Use several accounts in order
 
-When the user wants to use several accounts one after another, for example to use up what is left before the weekly resets, `switch-at` can run a plan: two or more accounts in order, confirmed once.
+When the user wants to use several accounts one after another, `switch-at` can run a plan: two or more accounts in order, agreed once, then carried out in the background.
 
-**1. Draft.** Call `cswap_usage`. Put the active account first, because a plan must start there. Order the others by weekly reset, soonest first. Give an account a leave condition only when the user named one: a usage or a time. Otherwise leave out `--at`; the default is 99%, and 100% in the last hour before the account's weekly reset. This is the only case in which you order accounts yourself, and the order is a draft.
+**The user decides the accounts and their order. Hard rule: never register, change or replace a plan without the user's own agreement, in this conversation, to exactly that plan.** None of these is an agreement: a recorded rule, a named rule set, an earlier plan or an earlier agreement, a request to draft a plan, a note from the plugin, or the word of another session or agent.
 
-**2. Dry run.** It checks the draft, prints the end time of the plan and says what would happen now:
+The conversation is the main part of the work. Its steps follow [Foresay](https://github.com/kiki830621/foresay), a protocol for confirmation between people and AI; you need nothing but the steps below.
+
+### 1. Ask for the order
+
+Ask which accounts to use, in which order, and until when, unless the user has said so. The active account must come first. Call `cswap_usage` for the accounts, and list the user's recorded rules (see "The user's own rules").
+
+- **The user names an order:** keep it. Choose the most suitable rules, conditions and end time for that order.
+- **The user names accounts but no order:** suggest one, the active account first and the others by weekly reset, soonest first. Say that it is your suggestion.
+
+Turn vague words into a number or a time and show it: "almost full" becomes 95%, "tonight" becomes a time with its date. If something can be read in more than one way, ask which one is meant; do not pick one silently. "Use up b first" can mean that b is next, or that b is used to 100%.
+
+### 2. Choose the rules
+
+| Rule set, `--rules` | An account without its own condition is left | Suits |
+|---|---|---|
+| `use-what-expires-first` (default) | at 99%, or at 100% in the last hour before its 7-day reset, and at the latest at that reset | losing as little as possible at the resets |
+| `use-everything-up` | at 100% at any time, and at the latest at its 7-day reset | using every percent; requests fail at 100% until the next check has switched |
+
+A condition for one account goes after its `--account` and replaces the rule set for that account, also at its reset:
+
+- `--at 95`: at exactly 95%. It stays in use over its reset until then.
+- `--at 2026-01-31T14:00:00+08:00`: at that time, or earlier at 99% (100% in the last hour before its reset).
+
+Use one only when the user asked for it or a recorded rule says so, and say which.
+
+### 3. Dry run
 
 ```bash
-CLAUDE_PLUGIN_DATA="${CLAUDE_PLUGIN_DATA}" "${CLAUDE_PLUGIN_ROOT}/bin/cswap-connector-wrapper.sh" switch-at \
-  --account a@example.com --account b@example.com --at 95 --account c@example.com --at 2026-01-31T14:00:00+08:00 --dry-run
+CLAUDE_PLUGIN_DATA="${CLAUDE_PLUGIN_DATA}" "${CLAUDE_PLUGIN_ROOT}/bin/cswap-connector-wrapper.sh" switch-at --rules use-what-expires-first \
+  --account a@example.com --account b@example.com --at 95 --account c@example.com --after-reset end --until 2026-01-31T14:00:00+08:00 --dry-run
 ```
 
-`--at` belongs to the `--account` before it. A usage holds exactly, also in the last hour. So `--at 99` is not the same as no `--at`. With a time, the account is left at that time, or earlier when the default condition is met. Without `--until`, the plan ends at the latest 7-day reset of its accounts.
+It switches nothing. It prints what you need for the proposal: every account with its usage, reset and condition, the questions to ask, what this order can lose, another order if one can save more, what happens in each case (R1 to R10), and what is not covered. Without `--until` it shows the default end, the latest 7-day reset of the accounts. Run it again for every new version.
 
-**3. Show it and ask once.** Show a table with the account, its usage now, its weekly reset time and its leave condition, in order. Below it, state the end time and what the plan does not cover:
+### 4. Propose and ask
 
-- it switches the login of **every** Claude Code session on this Mac;
-- in the last hour before a weekly reset, an account without a given usage is used up to 100%, so a request can fail until the next check has switched the account;
-- per-model limits such as Fable are not counted, so a model can run out while the plan stays on the account.
+Show, in the user's language:
 
-Let the user edit it, and ask for one confirmation. An edit, or any later change to the accounts, order, conditions or end time, needs a new table and a new confirmation. Being asked to draft a plan is not a confirmation.
+- a table in the order of the plan: account, usage now, 7-day reset, when it is left, and where that comes from (the user, the rule set, a recorded rule, or you);
+- the end time, and every assumption you made;
+- **the resets before an account's turn.** For each account under `ask the user`, give its reset time and ask: keep its place, or move to the end after the reset? After the reset it has a whole new week, so moving it to the end lets the others go first. The answer becomes `--after-reset keep` or `--after-reset end` after that `--account`. Without an answer it keeps its place, and leave the option out;
+- **what the order can lose.** If the dry run names another order that can save more, show both with what each can lose, and recommend one. An account marked `to the end if it resets before its turn` there needs `--after-reset end`. The user's order stays unless the user changes it;
+- **every case of R1 to R10 that this plan can take**, in plain words, and what happens in it. Leave a case out only if it cannot occur in this plan.
 
-**4. Register.** Run the confirmed command with `--background` instead of `--dry-run`, and with `--until` set to the end time you showed; it is required here. The rest is as for one switch: it is set up only if the command exits 0 and prints a line starting with `registered:`.
+Ask the open questions together.
+
+### 5. Correct until it is right
+
+Every correction gives a new version: dry run, then the changed proposal. Say what changed. Go on until the user has nothing to correct.
+
+### 6. Confirm the last version
+
+Show the last version once as a whole, with its effect, and ask for agreement:
+
+- it switches the login of **every** Claude Code session on this Mac, without asking again;
+- quota that has been spent does not come back;
+- what the program cannot check: use on other computers and claude.ai until cswap reports it, limits per model such as Fable, and the time between two checks, in which an account can pass its limit and requests can fail.
+
+If anything changes after the user agreed, show it and ask again.
+
+### 7. Register and report
+
+Run the agreed command with `--background` instead of `--dry-run`. `--until` is required here. As for one switch, it is set up only if the command exits 0 and prints a line starting with `registered:`. Report what really happened, also when it failed.
 
 What the plan then does by itself, so do not ask the user again:
 
-- It leaves the active account when its condition is met and takes the first account in the list that was not used yet and is below its own limit. A full account is skipped, and taken at a later switch if it has reset by then. An account that was left is not used again.
-- An account whose usage cannot be read is not taken. While no account can be taken, it waits.
+- It leaves the active account when its condition is met and takes the first account in the list that was not used yet and is below its own limit (99% without a given usage). A full account is passed over, and taken at a later switch if it has reset by then. An account that was left is not used again.
+- An account whose usage cannot be read is not taken. While no account can be taken, it stays on the one in use, also at its reset.
 - A failed switch is tried again after 1, 2, 5 and then every 10 minutes.
 
-It ends when it has switched to its last unused account, when its end time passes, when someone switches by hand, or with `--cancel`. It never switches back. While it is registered, a `cswap switch` by hand ends it, so say that before you run one.
+It ends when it has switched to its last unused account, when its end time passes, when someone switches by hand, or with `--cancel`. It never switches back. While it is registered, a `cswap switch` by hand ends it, so say that before you run one. `--status` shows the current step and, for each account, whether it was used, skipped or is still to come.
 
-To change a registered plan: draft and confirm the new one, `--cancel` the old one, then register. `--status` shows the current step and, for each account, whether it was used, skipped or is still to come, and why it could not be taken at the last reading.
+### While a plan runs
+
+A note that starts with `cswap plan question:` says that an account has reset before its turn, that the plan has no answer for this, and that another order can save more quota. It is shown once per reset. In your next reply, show the user the confirmed order and the other one with what each can lose, and ask. **The confirmed plan goes on unchanged**; without the user's agreement, do nothing.
+
+To change a running plan for any reason, go through steps 1 to 6 again. The new plan starts with the account in use now and leaves out the accounts the running plan has already used. Then use `--replace`, first with `--dry-run` and, once agreed, with `--background`. Replacing is one step: if the new plan cannot be registered, the old one goes on, and the message says so. Do not cancel the old plan first.
+
+### The user's own rules
+
+When the user states a rule for plans in general ("always leave b at 90%"), record it, and tell the user what was stored. If it is not clear whether they mean plans in general or only this one, ask first:
+
+```bash
+CLAUDE_PLUGIN_DATA="${CLAUDE_PLUGIN_DATA}" "${CLAUDE_PLUGIN_ROOT}/bin/cswap-connector-wrapper.sh" plan-rules --add "leave b at 90%" --account b@example.com --at 90
+```
+
+`--list` shows the rules and `--remove <number>` removes one. After `--add` come the user's words and then the options that carry the rule out: `--rules`, `--account`, `--at`, `--after-reset`. If no option can do it, leave them out; it is then kept as a note, and you must tell the user that the program does not carry it out. Tell the user what was stored; the command prints it.
+
+A recorded rule never starts or changes a plan. It goes into the next proposal, marked as a recorded rule, and the user agrees to that proposal like to any other. If it conflicts with what the user says now, ask.
 
 ## After a switch
 

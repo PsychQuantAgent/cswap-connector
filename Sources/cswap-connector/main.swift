@@ -11,10 +11,11 @@ Subcommands:
   mcp               Run the read-only stdio MCP server (cswap_usage, cswap_switch_preview)
   switch-at         Switch to a named account once the active one reaches a given usage,
                     or run a plan of several such switches in order
+  plan-rules        Record, list and remove the user's rules for switch plans
   usage-update      Read what is new in Claude Code's session logs, for the estimate; the others start it
 
 switch-at is the only subcommand that switches accounts, and only at the user's request.
-Its exit codes are listed below; every other subcommand exits 0.
+Its exit codes are listed below. plan-rules has its own; every other subcommand exits 0.
 
 \(SwitchAt.usage)
 """
@@ -89,15 +90,19 @@ func runSwitchAt(_ arguments: [String]) -> Int32 {
         case .success(let checked):
             return register { agent.register(checked, binary: $0, cswap: $1, environment: environment) }
         }
-    case .success(.previewPlan(let steps, let until, let interval)):
-        return end(SwitchAt(reader: reader, log: emit).preview(steps: steps, until: until, interval: interval))
-    case .success(.registerPlan(let plan)):
-        switch switchAt.check(plan) {
+    case .success(.previewPlan(let steps, let until, let interval, let replace)):
+        let old = agent.runningPlan()
+        if replace, old == nil { return end(SwitchAgent.nothingToReplace) }
+        return end(SwitchAt(reader: reader, log: emit).preview(steps: steps, until: until, interval: interval, replacing: replace ? old : nil))
+    case .success(.registerPlan(let plan, let replace)):
+        let old = agent.runningPlan()
+        if replace, old == nil { return end(SwitchAgent.nothingToReplace) }
+        switch switchAt.check(plan, replacing: replace ? old : nil) {
         case .failure(let outcome):
             return end(outcome)
         case .success(let text):
             emit(text)
-            return register { agent.register(plan, binary: $0, cswap: $1, environment: environment) }
+            return register { agent.register(plan, replace: replace, binary: $0, cswap: $1, environment: environment) }
         }
     case .success(.resume(let options)):
         let outcome = switchAt.resume(options, until: options.until ?? .distantPast)
@@ -122,17 +127,27 @@ let arguments = CommandLine.arguments.dropFirst()
 switch arguments.first {
 case "session-context":
     emit(SessionContext.output(
-        reader: Reader(onRead: tracker.record), reports: EndReports(root: pluginDataRoot(), label: agentLabel()), tracker: tracker))
+        reader: Reader(onRead: tracker.record), reports: EndReports(root: pluginDataRoot(), label: agentLabel()),
+        question: PlanQuestion(root: pluginDataRoot(), label: agentLabel()), tracker: tracker))
 case "stop-failure":
     let input = HookInput.read(from: readStdin())
     emit(StopFailureHook.handle(error: input.error, sessionID: input.sessionID, reader: Reader(), store: PendingStore(root: pluginDataRoot())))
 case "pending-hint":
     let input = HookInput.read(from: readStdin())
-    emit(PendingHintHook.handle(sessionID: input.sessionID, store: PendingStore(root: pluginDataRoot())))
+    emit(PendingHintHook.handle(sessionID: input.sessionID, store: PendingStore(root: pluginDataRoot()),
+                                question: PlanQuestion(root: pluginDataRoot(), label: agentLabel())))
 case "mcp":
     await MCPServer.run(tracker)
 case "usage-update":
     UsageTracker.update(root: pluginDataRoot(), environment: ProcessInfo.processInfo.environment)
+case "plan-rules":
+    let outcome = RecordedRules(root: pluginDataRoot()).run(Array(arguments.dropFirst()), now: Date())
+    if outcome.exit.isError {
+        FileHandle.standardError.write(Data("cswap-connector: \(outcome.line)\n".utf8))
+    } else {
+        emit(outcome.line)
+    }
+    exit(outcome.exit.rawValue)
 case "switch-at":
     exit(runSwitchAt(Array(arguments.dropFirst())))
 case "--help", "-h", "help", nil:
@@ -140,5 +155,5 @@ case "--help", "-h", "help", nil:
 default:
     FileHandle.standardError.write(Data("unknown subcommand\n\(usage)\n".utf8))
 }
-// Hooks must never block a session, so everything except switch-at exits 0.
+// Hooks must never block a session, so everything except switch-at and plan-rules exits 0.
 exit(0)

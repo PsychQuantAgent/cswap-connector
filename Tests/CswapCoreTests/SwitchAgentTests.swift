@@ -9,6 +9,8 @@ final class FakeLaunchctl: CommandRunner, @unchecked Sendable {
     var loaded = false
     var running = false
     var bootstrapExit: Int32 = 0
+    /// So many calls of `bootstrap` fail before it works.
+    var bootstrapFailures = 0
     /// `print` does not say whether the job exists.
     var printTrouble: Trouble?
     var bootoutWorks = true
@@ -33,6 +35,10 @@ final class FakeLaunchctl: CommandRunner, @unchecked Sendable {
             let text = "gui/501/test = {\n\tstate = \(running ? "running" : "not running")\n\(running ? "\tpid = 42\n" : "")}"
             return CommandResult(exitCode: loaded ? 0 : 113, stdout: Data((loaded ? text : "").utf8))
         case "bootstrap":
+            if bootstrapFailures > 0 {
+                bootstrapFailures -= 1
+                return CommandResult(exitCode: 5, stdout: Data())
+            }
             guard bootstrapExit == 0 else { return CommandResult(exitCode: bootstrapExit, stdout: Data()) }
             loaded = true
             running = true
@@ -356,7 +362,7 @@ struct SwitchAgentTests {
     @Test func `Status shows the step and every account of a plan`() {
         _ = registerPlan()
         let made = PlannedSwitch(from: a, to: c, startedAt: start + 60, fromUsed: "99%", toUsed: "5%", skipped: [SkippedAccount(email: b, reason: "100%")])
-        let progress = agent.progress.load()!.trying(made).confirming(c)
+        let progress = agent.progress.load()!.trying(made).confirming(c, at: start)
         agent.progress.save(progress)
         let time = SwitchAt.timestamp(start + 60)
         #expect(agent.status() == """

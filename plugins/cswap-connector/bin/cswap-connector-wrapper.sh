@@ -2,8 +2,8 @@
 # Resolves the cswap-connector binary and runs one subcommand.
 # Fail open: on any problem, `session-context` prints one line, `mcp` prints
 # one line to stderr, every other hook prints nothing, and the script exits 0.
-# `switch-at` is not a hook: it prints one line to stderr and exits 7, so a
-# switch that was never set up cannot look like one that was.
+# `switch-at` and `plan-rules` are not hooks: they print one line to stderr and
+# exit 7, so a switch or a rule that was never stored cannot look like one that was.
 #
 # Lookup order:
 #   1. $CSWAP_CONNECTOR_BIN (development override, e.g. a local `swift build`)
@@ -13,19 +13,21 @@
 # The binary is about 11 MB; one measured download took 8.7 s, longer than the
 # 8 s SessionStart hook budget. So hooks never download in the foreground:
 # they start a background install and fail open for that session. The MCP
-# server and switch-at, which may wait, join or start the same background
+# server, switch-at and plan-rules, which may wait, join or start the same background
 # install and wait for it: the MCP server for at most 25 s, under Claude
-# Code's MCP startup timeout, and switch-at for at most 150 s.
+# Code's MCP startup timeout, and the other two for at most 150 s.
 
 SUB="${1:-}"
 REPO="PsychQuantAgent/cswap-connector"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DATA="${CLAUDE_PLUGIN_DATA:-$HOME/.claude/plugins/data/cswap-connector}"
 
+case "$SUB" in switch-at|plan-rules) COMMAND=1 ;; *) COMMAND="" ;; esac
+
 fail() {
   [ "$SUB" = "session-context" ] && echo "cswap-connector: $1"
   [ "$SUB" = "mcp" ] && echo "cswap-connector: $1" >&2
-  [ "$SUB" = "switch-at" ] && { echo "cswap-connector: $1" >&2; exit 7; }
+  [ -n "$COMMAND" ] && { echo "cswap-connector: $1" >&2; exit 7; }
   exit 0
 }
 
@@ -41,7 +43,7 @@ VERSION=$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$RO
 # 0.3.0 and later need macOS 15; 0.2.0 is the last version for macOS 13 and 14.
 OS=$(sw_vers -productVersion 2>/dev/null | cut -d. -f1)
 case "$OS" in ''|*[!0-9]*) ;; *) [ "$OS" -ge 15 ] || VERSION="0.2.0" ;; esac
-[ "$SUB" = "switch-at" ] && [ "$VERSION" = "0.2.0" ] && fail "switch-at needs macOS 15"
+[ -n "$COMMAND" ] && [ "$VERSION" = "0.2.0" ] && fail "$SUB needs macOS 15"
 
 BIN_DIR="$DATA/bin"
 BIN="$BIN_DIR/cswap-connector"
@@ -111,11 +113,11 @@ recently_failed() {
 }
 
 # The MCP server gives up after 25 s in total, staying under Claude Code's MCP
-# startup timeout (30 s seen in this environment). switch-at has no such limit
-# and waits longer than a download can take (140 s).
+# startup timeout (30 s seen in this environment). The commands have no such limit
+# and wait longer than a download can take (140 s).
 WAIT_SECONDS=25
 NEXT="the MCP tools appear in the next session"
-[ "$SUB" = "switch-at" ] && { WAIT_SECONDS=150; NEXT="run switch-at again in a minute"; }
+[ -n "$COMMAND" ] && { WAIT_SECONDS=150; NEXT="run $SUB again in a minute"; }
 DEADLINE=$(( $(date +%s) + WAIT_SECONDS ))
 
 # Waits, until DEADLINE, while a live installer holds the lock.
@@ -136,7 +138,7 @@ if ! installed; then
       # Runs before every prompt; nothing to deliver until stop-failure (which
       # needs the binary) has run.
       exit 0 ;;
-    mcp|switch-at)
+    mcp|switch-at|plan-rules)
       # These never download in the foreground either: they start the same
       # background install as the hooks (or join the one already running,
       # usually the SessionStart hook's) and wait until DEADLINE. If Claude
