@@ -39,6 +39,8 @@ public enum SwitchDecision: Equatable, Sendable {
     }
 
     case wait
+    /// `from` has reached the threshold, but the usage of `to` cannot be trusted right now.
+    case waitForTarget
     case switchNow
     case stop(Stop)
 
@@ -49,11 +51,11 @@ public enum SwitchDecision: Equatable, Sendable {
         guard active.email == from else { return .stop(.activeChanged(active.email)) }
         guard case .known(let used) = UsageReading(active, now: now), used >= at else { return .wait }
 
-        let target = UsageReading(accounts.first { $0.email == to }, now: now)
+        let account = accounts.first { $0.email == to }
+        let target = UsageReading(account, now: now)
         switch target {
-        case .known(let pct) where pct < at: return .switchNow
-        case .outdated: return .wait
-        case .known, .unknown: return .stop(.targetUnavailable(target))
+        case .known(let pct): return pct < at ? .switchNow : .stop(.targetUnavailable(target))
+        case .outdated, .unknown: return account == nil ? .stop(.targetUnavailable(target)) : .waitForTarget
         }
     }
 }

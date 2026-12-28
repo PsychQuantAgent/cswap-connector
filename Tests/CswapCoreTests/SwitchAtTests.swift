@@ -30,6 +30,33 @@ struct SwitchAtTests {
         #expect(h.cswap.switches.isEmpty)
     }
 
+    static let unknownTarget = listJSON(active: from, [Row(email: from, seven: 99), Row(email: to, seven: 5, status: "unavailable")])
+    static let waitingLine = "a@example.com reached 99%; waiting until the usage of b@example.com is known"
+
+    @Test func `A target with unknown usage is waited for, and logged once`() {
+        let h = SwitchAtHarness(ScriptedCswap([
+            .result(0, Self.unknownTarget), .result(0, Self.unknownTarget), .failure(.timedOut), .result(0, Self.unknownTarget),
+            .result(0, usage(99)), .result(0, usage(99, active: to)),
+        ]))
+        #expect(h.run().exit == .switched)
+        #expect(h.lines.filter { $0 == Self.waitingLine }.count == 1)
+        #expect(h.sleeps == [60, 60, 60, 60])
+        #expect(h.cswap.switches == [Self.switchCall])
+    }
+
+    @Test func `A target that turns out to be full ends the wait`() {
+        let h = SwitchAtHarness(ScriptedCswap([.result(0, Self.unknownTarget), .result(0, usage(99, 100))]))
+        #expect(h.run().exit == .targetUnavailable)
+        #expect(h.cswap.switches.isEmpty)
+    }
+
+    @Test func `A target whose usage stays unknown ends at until`() {
+        let h = SwitchAtHarness(ScriptedCswap([.result(0, Self.unknownTarget)]))
+        let outcome = h.run(until: start + 90)
+        #expect(outcome.exit == .untilPassed)
+        #expect(outcome.line == "not switched: \(SwitchAt.timestamp(start + 90)) passed while the usage of b@example.com was unknown")
+    }
+
     @Test func `Switched by hand while waiting`() {
         let h = SwitchAtHarness(ScriptedCswap([.result(0, usage(90)), .result(0, usage(99, active: third))]))
         let outcome = h.run()
@@ -139,6 +166,16 @@ struct SwitchAtTests {
         #expect(h.lines.filter { $0.contains("attempt failed") }.count == 1)
     }
 
+    @Test func `Until passing during the read after a failed attempt is a failed switch`() {
+        let h = SwitchAtHarness(ScriptedCswap([.result(0, usage(99))], onSwitch: [Self.busy]))
+        // Reads: first, after the attempt, next poll. The last one ends after `until`.
+        h.beforeRead = { if h.cswap.reads == 3 { h.advance(120) } }
+        let outcome = h.run(until: start + 90)
+        #expect(outcome.exit == .switchFailed)
+        #expect(outcome.line.hasPrefix("switch failed: tried once before "))
+        #expect(h.cswap.switches.count == 1)
+    }
+
     // MARK: - Resumed by launchd
 
     @Test func `A resumed run retries the first read and keeps its end time`() {
@@ -219,6 +256,7 @@ struct SwitchAtTests {
     @Test(arguments: [
         (usage(99), SwitchAtExit.switched, "would switch: to b@example.com now (a@example.com 99%, b@example.com 5%)"),
         (usage(87), .wouldWait, "would keep waiting: a@example.com 87%, b@example.com 5%; it switches at 99%"),
+        (Self.unknownTarget, .wouldWait, "would keep waiting: a@example.com 99%, b@example.com unknown (unavailable); it switches when the usage of b@example.com is known and below 99%"),
         (usage(99, 100), .targetUnavailable, "not switched: a@example.com reached 99%, but b@example.com is at 100%"),
         (usage(99, active: to), .activeChanged, "not switched: b@example.com is already the active account"),
     ])

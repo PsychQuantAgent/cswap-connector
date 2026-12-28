@@ -35,9 +35,9 @@ public struct SwitchAt {
 
     Waits until the active account --from has used --at percent of its 5-hour or
     7-day window, whichever is higher, then runs `cswap switch <to>` and ends. If
-    the switch fails, it is tried again at the next read. The switch affects every
-    Claude Code session on this machine. Per-model windows (such as Fable) are not
-    counted.
+    the switch fails, or the usage of --to is unknown, it tries again at the next
+    read. The switch affects every Claude Code session on this machine. Per-model
+    windows (such as Fable) are not counted.
 
       --at          40 to 99.9
       --until       stop at this time; ISO 8601 with an offset, such as
@@ -54,13 +54,14 @@ public struct SwitchAt {
       0  switched, and --to is active (with --dry-run: it would switch now;
          with --background: registered; also for --status and --cancel)
       2  wrong arguments
-      3  not switched: --to is at or above --at, or its usage is unknown
+      3  not switched: --to is at or above --at, or no longer in `cswap list`
       4  not switched: --from is no longer the active account
       5  not switched: --until passed
       6  switch failed: every attempt failed until --until passed
       7  cswap could not be read at the start
       8  with --dry-run: it would keep waiting
-      9  with --background or --cancel: it could not be registered or removed
+      9  with --background or --cancel: it could not be registered, or its
+         removal could not be confirmed
     """
 
     static let retryDelay: TimeInterval = 5
@@ -140,6 +141,10 @@ public struct SwitchAt {
             return stopped(reason, accounts, options, until)
         case .switchNow:
             return SwitchAtOutcome(exit: .switched, line: "would switch: to \(options.to) now (\(status))")
+        case .waitForTarget:
+            return SwitchAtOutcome(
+                exit: .wouldWait,
+                line: "would keep waiting: \(status); it switches when the usage of \(options.to) is known and below \(percent(options.at))")
         case .wait:
             return SwitchAtOutcome(
                 exit: .wouldWait, line: "would keep waiting: \(status); it switches at \(percent(options.at))")
@@ -158,11 +163,25 @@ public struct SwitchAt {
         _ options: SwitchAtOptions, _ until: Date, firstReading: Result<[Account], ReaderFailure>?
     ) -> SwitchAtOutcome {
         var failed = FailedAttempts()
+        var waitingForTarget = false
+        func deadline() -> SwitchAtOutcome {
+            if failed.count > 0 {
+                let times = failed.count == 1 ? "once" : "\(failed.count) times"
+                return SwitchAtOutcome(
+                    exit: .switchFailed, line: "switch failed: tried \(times) before \(Self.timestamp(until)); \(failed.last)")
+            }
+            if waitingForTarget {
+                return SwitchAtOutcome(
+                    exit: .untilPassed,
+                    line: "not switched: \(Self.timestamp(until)) passed while the usage of \(options.to) was unknown")
+            }
+            return stopped(.untilPassed, [], options, until)
+        }
         var lastStatus = ""
         var pending = firstReading
         while true {
             let ended = now() >= until
-            if ended, failed.count == 0 { return stopped(.untilPassed, [], options, until) }
+            if ended, failed.count == 0 { return deadline() }
 
             // Each read creates Foundation process and pipe objects; free them now, since this can run for days.
             let reading = pending ?? autoreleasepool { reader.accounts() }
@@ -170,18 +189,21 @@ public struct SwitchAt {
             if case .success(let accounts) = reading, failed.count > 0, active(accounts) == options.to {
                 return switched(options, failed.reached)
             }
-            if ended {
-                let times = failed.count == 1 ? "once" : "\(failed.count) times"
-                return SwitchAtOutcome(
-                    exit: .switchFailed, line: "switch failed: tried \(times) before \(Self.timestamp(until)); \(failed.last)")
-            }
+            if ended { return deadline() }
 
             let status = statusLine(reading, options)
             if status != lastStatus { log(status) }
             lastStatus = status
 
             if case .success(let accounts) = reading {
-                switch decide(accounts, options, until) {
+                let decision = decide(accounts, options, until)
+                if decision == .waitForTarget, !waitingForTarget {
+                    log("\(options.from) reached \(used(options.from, accounts)); waiting until the usage of \(options.to) is known")
+                }
+                // The read itself can outlast `until`.
+                if decision == .stop(.untilPassed) { return deadline() }
+                waitingForTarget = decision == .waitForTarget
+                switch decision {
                 case .stop(let reason):
                     return stopped(reason, accounts, options, until)
                 case .switchNow:
@@ -191,7 +213,7 @@ public struct SwitchAt {
                     if error != failed.last { log("switch attempt failed: \(error); trying again") }
                     failed.last = error
                     failed.count += 1
-                case .wait:
+                case .wait, .waitForTarget:
                     break
                 }
             }

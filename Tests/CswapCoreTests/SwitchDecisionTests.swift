@@ -46,15 +46,19 @@ struct SwitchDecisionTests {
         #expect(decide(usage(99, pct)) == .stop(.targetUnavailable(.known(pct))))
     }
 
-    @Test func `A target with unknown usage stops`() {
-        #expect(decide(Row(email: from, seven: 99), Row(email: to, seven: 5, status: "relogin_required"))
-            == .stop(.targetUnavailable(.unknown("relogin_required"))))
+    @Test(arguments: ["unavailable", "relogin_required"])
+    func `A target with unknown usage is waited for`(status: String) {
+        #expect(decide(Row(email: from, seven: 99), Row(email: to, seven: 100, status: status)) == .waitForTarget)
+        #expect(decide(Row(email: from, seven: 98), Row(email: to, seven: 100, status: status)) == .wait)
+    }
+
+    @Test func `A target that is no longer in the list stops`() {
         #expect(decide(listJSON(active: from, [Row(email: from, seven: 99)]))
             == .stop(.targetUnavailable(.unknown("not in cswap list"))))
     }
 
     @Test func `A target that has just reset is read again`() {
-        #expect(decide(Row(email: from, seven: 99), Row(email: to, five: 100, seven: 5, fiveResets: "2026-12-28T07:59:00+08:00")) == .wait)
+        #expect(decide(Row(email: from, seven: 99), Row(email: to, five: 100, seven: 5, fiveResets: "2026-12-28T07:59:00+08:00")) == .waitForTarget)
     }
 
     @Test func `A full target does not matter before the threshold`() {

@@ -52,6 +52,8 @@ func accounts(_ json: String) -> [Account] {
 final class ScriptedCswap: CommandRunner, @unchecked Sendable {
     private var lists: [StubRunner.Response]
     private var onSwitch: [StubRunner.Response]
+    /// Runs after a `list` call is recorded and before it answers.
+    var onRead: () -> Void = {}
     private(set) var calls: [[String]] = []
     private(set) var timeouts: [TimeInterval] = []
 
@@ -66,6 +68,7 @@ final class ScriptedCswap: CommandRunner, @unchecked Sendable {
     func run(_ executable: String, _ arguments: [String], timeout: TimeInterval) throws -> CommandResult {
         calls.append(arguments)
         timeouts.append(timeout)
+        if arguments.first == "list" { onRead() }
         let response = arguments.first == "list" ? Self.next(&lists) : Self.next(&onSwitch)
         switch response {
         case .result(let code, let out): return CommandResult(exitCode: code, stdout: Data(out.utf8))
@@ -90,6 +93,13 @@ final class SwitchAtHarness {
     init(_ cswap: ScriptedCswap) {
         self.cswap = cswap
     }
+
+    var beforeRead: () -> Void {
+        get { cswap.onRead }
+        set { cswap.onRead = newValue }
+    }
+
+    func advance(_ seconds: TimeInterval) { clock += seconds }
 
     var subject: SwitchAt {
         SwitchAt(
