@@ -59,6 +59,29 @@ public struct PendingStore: Sendable {
         root.appendingPathComponent("notified").appendingPathComponent(Self.safe(sessionID))
     }
 
+    /// How long a "this session was already notified" marker is kept. Longer
+    /// than any session is expected to last, so the one-notification-per-session
+    /// rule holds, while markers from ended sessions do not pile up forever.
+    public static let notifiedMaxAge: TimeInterval = 7 * 24 * 60 * 60
+
+    /// Deletes pending proposals older than `maxAge` and notified markers older
+    /// than `notifiedMaxAge`, including those of sessions that ended before
+    /// their proposal was delivered. Ages come from file modification times,
+    /// so they are measured against the wall clock, not an injected test time.
+    public func sweep(now: Date = Date()) {
+        let fm = FileManager.default
+        for (folder, limit) in [("pending", Self.maxAge), ("notified", Self.notifiedMaxAge)] {
+            let dir = root.appendingPathComponent(folder)
+            guard let files = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey]) else { continue }
+            for file in files {
+                guard let modified = try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
+                      now.timeIntervalSince(modified) > limit
+                else { continue }
+                try? fm.removeItem(at: file)
+            }
+        }
+    }
+
     /// Session ids come from Claude Code; anything outside a conservative
     /// character set is replaced so the id can never escape the directory.
     static func safe(_ id: String) -> String {
@@ -79,6 +102,7 @@ public enum StopFailureHook {
     /// `terminalSequence` JSON on the session's first switch), or "".
     public static func handle(error: String?, sessionID: String?, reader: Reader, store: PendingStore, now: Date = Date()) -> String {
         guard error == "rate_limit", let sessionID else { return "" }
+        store.sweep()
         guard case .success(.switchTo(let target, let trigger)) = reader.switchPreview() else { return "" }
 
         let proposal = PendingProposal(proposed: target, trigger: trigger, createdAt: now)
@@ -107,8 +131,12 @@ public enum PendingHintHook {
     public static func handle(sessionID: String?, store: PendingStore, now: Date = Date()) -> String {
         guard let sessionID else { return "" }
         let url = store.pendingURL(sessionID)
-        guard let data = try? Data(contentsOf: url) else { return "" }
+        // Read this session's proposal before sweeping, so the 30-minute check
+        // below (on the recorded time) decides about it, not the file's mtime.
+        let data = try? Data(contentsOf: url)
         try? FileManager.default.removeItem(at: url)
+        store.sweep()
+        guard let data else { return "" }
 
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601

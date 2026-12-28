@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Shows [claude-swap](https://github.com/realiti4/claude-swap) (`cswap`) account usage to Claude at session start and proposes account switches. Read-only toward cswap's state, propose-only toward the user. Design and decisions: PsychQuantAgent/claude-hot-limit#42.
+Shows [claude-swap](https://github.com/realiti4/claude-swap) (`cswap`) account usage to Claude at session start and proposes account switches. Propose-only: the one command that changes cswap's state is `switch-at`, which carries out a single switch the user set up in advance. Design and decisions: PsychQuantAgent/claude-hot-limit#42.
 
 ## Components
 
@@ -13,16 +13,21 @@ Shows [claude-swap](https://github.com/realiti4/claude-swap) (`cswap`) account u
 | StopFailure rate-limit proposal (`stop-failure`, `cswap auto --once --dry-run --json`; one notification per session) | hook | done |
 | UserPromptSubmit delivery of the proposal (`pending-hint`; never calls cswap) | hook | done |
 | MCP server `cswap` with `cswap_usage` and `cswap_switch_preview` (no switch tool) | mcp | done |
+| `switch-at`: one switch to a named account at a given usage (`SwitchAt`, `SwitchDecision`, `AccountSwitcher`) | subcommand | done |
+| `switch-at --background`: keeps it running outside the session as a one-shot LaunchAgent (`SwitchAgent`) | subcommand, launchd | done |
 | `schemaVersion` guard, 5 s timeout, fail-open messages (`Reader`) | shared | done |
 
-All four entry points are subcommands of one Swift binary (`Sources/`), reached through `bin/cswap-connector-wrapper.sh`, which downloads the release binary for the plugin version into `${CLAUDE_PLUGIN_DATA}/bin`. Set `CSWAP_CONNECTOR_BIN` to a local build to bypass the download.
+All five entry points are subcommands of one Swift binary (`Sources/`), reached through `bin/cswap-connector-wrapper.sh`, which downloads the release binary for the plugin version into `${CLAUDE_PLUGIN_DATA}/bin`. Set `CSWAP_CONNECTOR_BIN` to a local build to bypass the download.
 
 ## Boundaries
 
 - Never reimplement cswap's switching or ranking; call its JSON interface.
-- Never switch accounts without the user's agreement.
+- Never switch accounts without the user's agreement. For `switch-at`, that means the user named the target account and the threshold in the conversation.
+- Only `AccountSwitcher` runs `cswap switch`; `ReaderTests` scans the sources for it. No hook starts `switch-at`, and no MCP tool switches.
+- A LaunchAgent written by an older version starts the binary of the current one after an update, so `--registered` and its arguments must keep working.
+- Never try `--background` out under the default label. Set `CSWAP_CONNECTOR_AGENT_LABEL` and put a fake `cswap` first on `PATH`.
 - No dependency from claude-hot-limit on this plugin (limiter integration is claude-hot-limit#43).
-- Fail open: missing cswap, errors, timeouts or a `schemaVersion` mismatch produce at most one line, never a blocked session.
+- Fail open: missing cswap, errors, timeouts or a `schemaVersion` mismatch produce at most one line, never a blocked session. `switch-at` is not a hook: it has its own exit codes, and the wrapper exits 7 for it instead of 0.
 
 ## Development
 

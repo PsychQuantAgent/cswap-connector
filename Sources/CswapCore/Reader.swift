@@ -24,10 +24,10 @@ public enum ReaderFailure: Error, Equatable, Sendable {
     }
 }
 
-/// The only component that runs cswap. It invokes read-only commands only.
+/// Runs cswap's read-only commands. Nothing here changes cswap's state.
 public struct Reader: Sendable {
-    /// The two invocations this plugin is allowed to make. No other cswap
-    /// arguments exist anywhere in the plugin (see `ReaderTests`).
+    /// The plugin's only cswap invocations, apart from the one switch that
+    /// `switch-at` makes. `ReaderTests` scans the sources for any other.
     public static let listArguments = ["list", "--json"]
     public static let dryRunArguments = ["auto", "--once", "--dry-run", "--json"]
     public static let timeout: TimeInterval = 5
@@ -121,8 +121,12 @@ public struct Reader: Sendable {
         }
     }
 
-    private func schemaFailure(_ version: Int?) -> ReaderFailure? {
-        guard let version else { return .unsupportedSchema("missing") }
-        return version == supportedSchemaVersion ? nil : .unsupportedSchema(String(version))
+    private func schemaFailure(_ version: SchemaVersionValue?) -> ReaderFailure? {
+        switch version {
+        case nil: return .unsupportedSchema("missing")
+        case .integer(supportedSchemaVersion): return nil
+        case .integer(let other): return .unsupportedSchema(String(other))
+        case .other(let rendered): return .unsupportedSchema(rendered)
+        }
     }
 }

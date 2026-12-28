@@ -4,7 +4,7 @@ import CheMCPKit
 
 /// Read-only stdio MCP server. Exposes exactly the tools in `UsageTools.names`.
 enum MCPServer {
-    static let version = "0.3.0"
+    static let version = "0.4.0"
 
     static var tools: [Tool] {
         let noInput: Value = .object(["type": .string("object"), "properties": .object([:])])
@@ -29,7 +29,7 @@ enum MCPServer {
         let server = Server(
             name: "cswap-connector",
             version: version,
-            instructions: "Read-only view of claude-swap (cswap) accounts. Never switches accounts; propose `cswap switch <email>` and wait for the user.",
+            instructions: "Read-only view of claude-swap (cswap) accounts. These tools never switch accounts; propose `cswap switch <email>` and wait for the user. If the user asks to switch later, at a given usage, see the cswap-switch skill.",
             capabilities: .init(tools: .init())
         )
         let tools = Self.tools
