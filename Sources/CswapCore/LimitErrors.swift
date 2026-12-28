@@ -9,6 +9,16 @@ public struct LimitErrors: Codable, Equatable, Sendable {
     /// The text names a reset to the minute; cswap reports it with seconds, on either side of that minute.
     static let tolerance: TimeInterval = 60
 
+    /// The resets that errors of this account would name now.
+    static func resets(of account: Account?, now: Date) -> LimitErrors {
+        func reset(_ path: KeyPath<Usage, UsageWindow?>) -> [Date] {
+            // A reset time stays valid when the percentage next to it is stale.
+            let window = account?.usage?[keyPath: path] ?? account?.lastGoodUsage?[keyPath: path]
+            return [window?.resetsAt.flatMap(AccountsBlock.parseDate)].compactMap { $0 }.filter { $0 > now }
+        }
+        return LimitErrors(weekly: reset(\.sevenDay), session: reset(\.fiveHour))
+    }
+
     var isEmpty: Bool { weekly.isEmpty && session.isEmpty }
 
     /// With those of `other`, without the ones whose reset has passed.

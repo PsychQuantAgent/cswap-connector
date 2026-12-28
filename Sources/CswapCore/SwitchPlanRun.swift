@@ -134,7 +134,9 @@ extension SwitchAt {
             case .switchTo(let email, let skipped):
                 let attempt = PlannedSwitch(
                     from: progress.current, to: email, startedAt: now(),
-                    fromUsed: used(progress.current, accounts ?? []), toUsed: used(email, accounts ?? []), skipped: skipped)
+                    fromUsed: used(progress.current, accounts ?? []), toUsed: used(email, accounts ?? []), skipped: skipped,
+                    why: why(plan.leave(progress.current), progress.current, accounts ?? [], reset: progress.resets[progress.current], errors: progress.limitErrors),
+                    limits: LimitErrors.resets(of: accounts?.first { $0.email == progress.current }, now: now()))
                 let before = progress
                 // Stored first: after a crash, the plan must know its own switch from a manual one.
                 guard save(progress.trying(attempt)) else {
@@ -162,6 +164,7 @@ extension SwitchAt {
             _ = save(progress.confirming(email, at: now()))
             guard let made = progress.switches.last else { return }
             log("switched: \(made.to) is now active (\(made.from) \(made.fromUsed), \(made.to) \(made.toUsed))")
+            announce(SwitchNotice(from: made.from, to: made.to, why: made.why, toUsed: made.toUsed, at: made.startedAt, limits: made.limits ?? LimitErrors()))
         }
     }
 

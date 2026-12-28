@@ -7,12 +7,15 @@ usage: cswap-connector <subcommand>
 Subcommands:
   session-context   SessionStart hook: print the cswap accounts block as additional context
   stop-failure      StopFailure hook: record cswap's proposed account after a rate limit
-  pending-hint      UserPromptSubmit hook: hand a recorded proposal to Claude once
+  pending-hint      UserPromptSubmit hook: hand a recorded proposal, or the notice of a switch, to Claude once
+  switch-notice     PostToolBatch hook: hand the notice of a switch to Claude once
+  wait-for-switch   Wait in the background for the switch that lets a stopped session go on; stop-failure starts it
   mcp               Run the read-only stdio MCP server (cswap_usage, cswap_switch_preview)
   switch-at         Switch to a named account once the active one reaches a given usage,
                     or run a plan of several such switches in order
   plan-rules        Record, list and remove the user's rules for switch plans
   usage-update      Read what is new in Claude Code's session logs, for the estimate; the others start it
+                    Also removes old versions of this program that nothing uses
 
 switch-at is the only subcommand that switches accounts, and only at the user's request.
 Its exit codes are listed below. plan-rules has its own; every other subcommand exits 0.
@@ -50,7 +53,9 @@ func runSwitchAt(_ arguments: [String]) -> Int32 {
     let agent = SwitchAgent(label: agentLabel(), dataRoot: pluginDataRoot())
     let stamped = { (line: String) in emit("\(SwitchAt.timestamp(Date())) \(line)") }
     let reader = Reader(onRead: tracker.record)
-    let switchAt = SwitchAt(reader: reader, log: stamped)
+    let switchAt = SwitchAt(reader: reader, log: stamped, announce: { notice in
+        if let error = NoticeStore(root: pluginDataRoot()).write(notice) { stamped("running sessions are not told about the switch: \(error)") }
+    })
 
     func end(_ outcome: SwitchAtOutcome) -> Int32 {
         if outcome.exit.isError {
@@ -124,23 +129,44 @@ func runSwitchAt(_ arguments: [String]) -> Int32 {
     }
 }
 
+let environment = ProcessInfo.processInfo.environment
+unsetenv(SwitchNoticeHook.tokenVariable)
+let noticeHook = SwitchNoticeHook(root: pluginDataRoot(), environment: environment)
 let arguments = CommandLine.arguments.dropFirst()
 switch arguments.first {
 case "session-context":
+    noticeHook.sessionStarted()
+    let read = { @Sendable (accounts: [Account]) in
+        tracker.record(accounts)
+        noticeHook.showedAccounts(accounts, session: environment["CLAUDE_CODE_SESSION_ID"])
+    }
     emit(SessionContext.output(
-        reader: Reader(onRead: tracker.record), reports: EndReports(root: pluginDataRoot(), label: agentLabel()),
+        reader: Reader(onRead: read), reports: EndReports(root: pluginDataRoot(), label: agentLabel()),
         question: PlanQuestion(root: pluginDataRoot(), label: agentLabel()), tracker: tracker))
 case "stop-failure":
     let input = HookInput.read(from: readStdin())
+    // First, because cswap can take seconds and this hook has eight.
+    noticeHook.stopped(input, start: SwitchNoticeHook.startWaiting(binary: Bundle.main.executablePath ?? "", environment: environment))
     emit(StopFailureHook.handle(error: input.error, sessionID: input.sessionID, reader: Reader(), store: PendingStore(root: pluginDataRoot())))
 case "pending-hint":
     let input = HookInput.read(from: readStdin())
+    if let blocked = noticeHook.secondStart(input) {
+        emit(blocked)
+        break
+    }
+    emit(noticeHook.beforePrompt(input))
     emit(PendingHintHook.handle(sessionID: input.sessionID, store: PendingStore(root: pluginDataRoot()),
                                 question: PlanQuestion(root: pluginDataRoot(), label: agentLabel())))
+case "switch-notice":
+    emit(noticeHook.afterTools(HookInput.read(from: readStdin())))
+case "wait-for-switch":
+    SwitchNoticeHook.wait(root: pluginDataRoot(), id: arguments.dropFirst().first ?? "", input: readStdin(), environment: environment)
 case "mcp":
     await MCPServer.run(tracker)
 case "usage-update":
     UsageTracker.update(root: pluginDataRoot(), environment: ProcessInfo.processInfo.environment)
+    // Here because no hook waits long for this process, and it runs at session starts, not at prompts.
+    ProgramVersions(agent: SwitchAgent(label: agentLabel(), dataRoot: pluginDataRoot())).removeUnused()
 case "plan-rules":
     let outcome = RecordedRules(root: pluginDataRoot()).run(Array(arguments.dropFirst()), now: Date())
     if outcome.exit.isError {

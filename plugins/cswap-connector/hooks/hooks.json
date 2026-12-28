@@ -16,6 +16,13 @@
         ]
       }
     ],
+    "PostToolBatch": [
+      {
+        "hooks": [
+          { "type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/bin/cswap-connector-wrapper.sh", "args": ["switch-notice"], "timeout": 5 }
+        ]
+      }
+    ],
     "UserPromptSubmit": [
       {
         "hooks": [

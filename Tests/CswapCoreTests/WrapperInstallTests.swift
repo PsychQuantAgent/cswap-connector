@@ -7,13 +7,15 @@ final class WrapperInstallTests {
     let root = temporaryDirectory()
     var plugin: URL { root.appendingPathComponent("a plugin") }
     var data: URL { root.appendingPathComponent("data") }
-    var lock: URL { data.appendingPathComponent("bin/install.lock") }
+    /// Where this version is installed.
+    var folder: URL { data.appendingPathComponent("versions/\(version)") }
+    var lock: URL { folder.appendingPathComponent("install.lock") }
     var requests: [String] { lines(root.appendingPathComponent("requests")) }
     let version = "9.9.9"
 
     init() throws {
         let files = FileManager.default
-        for dir in ["stubs", "release", "a plugin/bin", "a plugin/.claude-plugin", "data/bin"] {
+        for dir in ["stubs", "release", "a plugin/bin", "a plugin/.claude-plugin", "data"] {
             try files.createDirectory(at: root.appendingPathComponent(dir), withIntermediateDirectories: true)
         }
         try files.copyItem(at: WrapperTests.plugin.appendingPathComponent("bin/cswap-connector-wrapper.sh"),
@@ -24,9 +26,11 @@ final class WrapperInstallTests {
         for last; do :; done
         for arg; do case "$arg" in https:*) url="$arg" ;; esac; done
         echo "$url" >> "\(root.path)/requests"
-        file="\(root.path)/release/${url##*/}"
+        version="${url%/*}"; release="\(root.path)/release-${version##*/v}"
+        [ -d "$release" ] || release="\(root.path)/release"
+        file="$release/${url##*/}"
         case "$url" in
-          *.sha256) shasum -a 256 "\(root.path)/release/cswap-connector" ;;
+          *.sha256) shasum -a 256 "$release/cswap-connector" ;;
           *) sleep "$(cat "\(root.path)/delay" 2>/dev/null || echo 0)"; [ -f "$file" ] || exit 22; cp "$file" "$last" ;;
         esac
         """)
@@ -57,15 +61,21 @@ final class WrapperInstallTests {
         }
     }
 
-    func start(_ executable: String, _ arguments: [String]) throws -> Run {
+    func start(_ executable: String, _ arguments: [String], input: Data? = nil, variables: [String: String] = [:]) throws -> Run {
         let run = Run()
         run.process.executableURL = URL(fileURLWithPath: executable)
         run.process.arguments = arguments
         run.process.environment = [
             "PATH": "\(root.path)/stubs:/usr/bin:/bin:/usr/sbin", "HOME": root.path,
             "CLAUDE_PLUGIN_DATA": data.path, "CLAUDE_PLUGIN_ROOT": plugin.path,
-        ]
+            "CLAUDE_CODE_SESSION_ID": "s1",
+        ].merging(variables) { $1 }
         run.process.standardInput = FileHandle.nullDevice
+        if let input {
+            let file = root.appendingPathComponent("input-\(UUID().uuidString)")
+            try input.write(to: file)
+            run.process.standardInput = try FileHandle(forReadingFrom: file)
+        }
         run.process.standardOutput = run.out
         run.process.standardError = run.err
         try run.process.run()
@@ -81,10 +91,10 @@ final class WrapperInstallTests {
         return condition()
     }
 
-    var installed: Bool { lines(data.appendingPathComponent("bin/version")) == [version] }
+    var installed: Bool { FileManager.default.isExecutableFile(atPath: folder.appendingPathComponent("cswap-connector").path) }
     var locked: Bool { FileManager.default.fileExists(atPath: lock.path) }
     var leftovers: [String] {
-        ((try? FileManager.default.contentsOfDirectory(atPath: data.appendingPathComponent("bin").path)) ?? []).filter { $0.hasPrefix("download.") }
+        ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).filter { $0.hasPrefix("download.") }
     }
 
     // MARK: - First session after an install (#6)
@@ -129,7 +139,7 @@ final class WrapperInstallTests {
         let gone = try start("/usr/bin/true", [])
         _ = gone.finish()
         try FileManager.default.createDirectory(at: lock, withIntermediateDirectories: true)
-        try write("data/bin/install.lock/pid", "\(gone.process.processIdentifier)\n")
+        try write("data/versions/9.9.9/install.lock/pid", "\(gone.process.processIdentifier)\n")
 
         _ = try wrapper("session-context").finish()
         #expect(waitUntil { installed && !locked })
@@ -163,7 +173,7 @@ final class WrapperInstallTests {
     @Test func `A wrong checksum is not installed`() throws {
         try stub("shasum", "echo \"$RANDOM$$  x\"")
         #expect(try wrapper("switch-at", "--status").finish().code == 7)
-        #expect(!FileManager.default.fileExists(atPath: data.appendingPathComponent("bin/cswap-connector").path))
+        #expect(!FileManager.default.fileExists(atPath: folder.appendingPathComponent("cswap-connector").path))
     }
 
     // MARK: - Versions
@@ -183,12 +193,122 @@ final class WrapperInstallTests {
         _ = try wrapper("__install").finish()
         let hooks = try #require(try JSONSerialization.jsonObject(
             with: Data(contentsOf: WrapperTests.plugin.appendingPathComponent("hooks/hooks.json"))) as? [String: [String: [[String: Any]]]])
-        let commands = hooks["hooks"]!.values.joined().flatMap { $0["hooks"] as! [[String: Any]] }.map { $0["command"] as! String }
-        #expect(commands.count == 3)
-        for command in commands {
-            let result = try start("/bin/sh", ["-c", command]).finish()
+        try switchNow()
+        let declared = hooks["hooks"]!.values.joined().flatMap { $0["hooks"] as! [[String: Any]] }
+        #expect(declared.count == 4)
+        for hook in declared {
+            let command = hook["command"] as! String
+            // With `args`, Claude Code fills in the paths and starts the program without a shell.
+            let run = try (hook["args"] as? [String]).map { try start(command.replacingOccurrences(of: "${CLAUDE_PLUGIN_ROOT}", with: plugin.path), $0) }
+                ?? start("/bin/sh", ["-c", command])
+            let result = run.finish()
             #expect(result.out.hasPrefix("binary ran "), "\(command): \(result.err)")
         }
+    }
+
+    // MARK: - switch-notice, after the tool calls of every session
+
+    /// Input as Claude Code writes it, with a result that itself names an agent.
+    func toolBatch(agent: String? = nil, result: String = "") -> String {
+        let agent = agent.map { #""agent_id":"\#($0)","# } ?? ""
+        return #"{"session_id":"s1","cwd":"/x",\#(agent)"hook_event_name":"PostToolBatch","tool_calls":[{"tool_input":{"agent_id":"other"},"tool_response":"\#(result)"}]}"#
+    }
+
+    func switchNow() throws {
+        try FileManager.default.createDirectory(at: data.appendingPathComponent("switch-notice/n1"), withIntermediateDirectories: true)
+        try write("data/switch-notice/n1/notice.json", "{}")
+        try FileManager.default.createSymbolicLink(atPath: data.appendingPathComponent("switch-notice/current").path, withDestinationPath: "n1")
+    }
+
+    func notice(_ input: String) throws -> String {
+        try start(plugin.appendingPathComponent("bin/cswap-connector-wrapper.sh").path, ["switch-notice"], input: Data(input.utf8)).finish().out
+    }
+
+    @Test func `Without a notice, or once it was seen, no program starts`() throws {
+        _ = try wrapper("__install").finish()
+        #expect(try notice(toolBatch()).isEmpty)
+        try switchNow()
+        #expect(try notice(toolBatch()).hasPrefix("binary ran switch-notice\n"))
+        try write("data/switch-notice/n1/seen-s1", "")
+        #expect(try notice(toolBatch()).isEmpty)
+        #expect(try notice(toolBatch(agent: "x-7")).hasPrefix("binary ran switch-notice\n"))
+        try write("data/switch-notice/n1/seen-s1.x-7", "")
+        #expect(try notice(toolBatch(agent: "x-7")).isEmpty)
+    }
+
+    /// Writes down what other programs can see of it, its input, and what its own programs would inherit.
+    private func recorder() throws -> String {
+        let file = root.appendingPathComponent("recorder")
+        try write("recorder", """
+        #!/bin/sh
+        printf '%s\\n' "$@" > "\(root.path)/arguments"
+        env > "\(root.path)/environment"
+        cat > "\(root.path)/stdin"
+        """)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: file.path)
+        return file.path
+    }
+
+    /// The start is read by the wrapper and the rest by the program, so what is around character 4000 matters.
+    private var inputs: [String] {
+        let start = toolBatch(result: "")
+        let around = ["é", "界", "🙂", #"\\n"#, "\n", "\u{7f}", " "].flatMap { piece in
+            (3990...4001).map { toolBatch(result: String(repeating: "x", count: $0 - start.count) + String(repeating: piece, count: 12) + "secret") }
+        }
+        return around + [
+            toolBatch(result: "secret"), toolBatch(result: "secret") + "\n", "secret\n\n" + toolBatch() + "\n\n", " \t secret \\ \\\\ %s $HOME `x` ",
+            toolBatch(result: String(repeating: #"a\n\\é界 "#, count: 5000) + "secret"), "",
+        ]
+    }
+
+    @Test(arguments: [true, false], ["en_US.UTF-8", "C"])
+    func `The input reaches the program unchanged, and only as input`(development: Bool, language: String) throws {
+        let program = try recorder()
+        if development == false {
+            try write("release/cswap-connector", String(contentsOfFile: program, encoding: .utf8))
+            _ = try wrapper("__install").finish()
+        }
+        try switchNow()
+        // A variable that is exported already stays exported when a script sets it.
+        var variables = ["LC_ALL": language, "HEAD": "x", "FIELDS": "x", "AGENT": "x"]
+        if development { variables["CSWAP_CONNECTOR_BIN"] = program }
+        for input in inputs {
+            let result = try start(plugin.appendingPathComponent("bin/cswap-connector-wrapper.sh").path, ["switch-notice"],
+                                   input: Data(input.utf8), variables: variables).finish()
+            #expect(result.code == 0 && result.out.isEmpty && result.err.isEmpty)
+            #expect(lines(root.appendingPathComponent("arguments")) == ["switch-notice"])
+            #expect(try Data(contentsOf: root.appendingPathComponent("stdin")) == Data(input.utf8))
+            let environment = lines(root.appendingPathComponent("environment")).joined()
+            #expect(!environment.contains("secret") && !environment.contains("tool_calls"))
+        }
+    }
+
+    @Test func `A program that cannot be started gives no output and no error`() throws {
+        try write("release/cswap-connector", "#!/no/such/shell\n")
+        _ = try wrapper("__install").finish()
+        try switchNow()
+        let result = try start(plugin.appendingPathComponent("bin/cswap-connector-wrapper.sh").path, ["switch-notice"], input: Data(toolBatch().utf8)).finish()
+        #expect(result.code == 0 && result.out.isEmpty && result.err.isEmpty)
+    }
+
+    @Test func `What the wrapper starts besides the program does not get the token of the session`() throws {
+        for tool in ["uname", "sed", "sw_vers"] {
+            try stub(tool, "echo \"\(tool) $(env)\" >> \"\(root.path)/tools\"; PATH=/usr/bin:/bin exec \(tool) \"$@\"")
+        }
+        try stub("curl", "echo \"curl $(env)\" >> \"\(root.path)/tools\"; exit 22")
+        let script = plugin.appendingPathComponent("bin/cswap-connector-wrapper.sh").path
+        _ = try start(script, ["stop-failure"], variables: ["CLAUDE_CODE_MESSAGING_TOKEN": "secret", "INBOX_TOKEN": "x"]).finish()
+        #expect(waitUntil { lines(root.appendingPathComponent("tools")).contains { $0.hasPrefix("curl") } })
+        #expect(!lines(root.appendingPathComponent("tools")).joined().contains("secret"))
+        // The hook process itself has it from Claude Code, and needs it.
+        _ = try start(script, ["stop-failure"], variables: ["CLAUDE_CODE_MESSAGING_TOKEN": "secret", "CSWAP_CONNECTOR_BIN": recorder()]).finish()
+        #expect(lines(root.appendingPathComponent("environment")).contains("CLAUDE_CODE_MESSAGING_TOKEN=secret"))
+    }
+
+    @Test func `Before the program is installed a notice is left for later`() throws {
+        try switchNow()
+        #expect(try notice(toolBatch()).isEmpty)
+        #expect(requests.isEmpty)
     }
 
     @Test func `The MCP server is declared without a shell`() throws {

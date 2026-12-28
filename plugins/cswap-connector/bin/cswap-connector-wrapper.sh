@@ -7,8 +7,11 @@
 #
 # Lookup order:
 #   1. $CSWAP_CONNECTOR_BIN (development override, e.g. a local `swift build`)
-#   2. ${CLAUDE_PLUGIN_DATA}/bin/cswap-connector, downloaded from the GitHub
-#      Release matching this plugin's version and checked against its .sha256
+#   2. ${CLAUDE_PLUGIN_DATA}/versions/<version>/cswap-connector, downloaded from
+#      the GitHub Release matching this plugin's version and checked against its
+#      .sha256. Every version has its own folder, because open sessions keep the
+#      plugin they started with. Never use ${CLAUDE_PLUGIN_DATA}/bin: 0.6.0 and
+#      older replace the program there, and their registrations start it.
 #
 # The binary is about 11 MB; one measured download took 8.7 s, longer than the
 # 8 s SessionStart hook budget. So hooks never download in the foreground:
@@ -16,6 +19,39 @@
 # server, switch-at and plan-rules, which may wait, join or start the same background
 # install and wait for it: the MCP server for at most 25 s, under Claude
 # Code's MCP startup timeout, and the other two for at most 150 s.
+
+# switch-notice runs after the tool calls of every session, so it starts no
+# program, not even a subshell, unless this session or agent has a notice to get.
+# The start of the input says which agent it is; the tool results come after that.
+if [ "${1:-}" = "switch-notice" ]; then
+  NOTICE="${CLAUDE_PLUGIN_DATA:-$HOME/.claude/plugins/data/cswap-connector}/switch-notice/current"
+  [ -e "$NOTICE/notice.json" ] || exit 0
+  # Not exported, or every program below would get the input in its environment.
+  unset HEAD FIELDS AGENT
+  # Up to a NUL, which JSON never has: newlines are part of the input.
+  IFS= read -r -d '' -n 4000 HEAD
+  FIELDS="${HEAD%%\"tool_calls\"*}"
+  if [ "$FIELDS" != "$HEAD" ]; then
+    case "$FIELDS" in
+      *'"agent_id":"'*) AGENT="${FIELDS#*\"agent_id\":\"}"; AGENT=".${AGENT%%\"*}" ;;
+      *) AGENT="" ;;
+    esac
+    [ -e "$NOTICE/seen-${CLAUDE_CODE_SESSION_ID:-}$AGENT" ] && exit 0
+  fi
+fi
+
+# Starts the program with the whole input: the part that was read, then the rest.
+# Only through stdin, because every user of this Mac can read arguments.
+hand_over() {
+  { printf '%s' "$HEAD"; cat; } 2>/dev/null | "$1" switch-notice 2>/dev/null
+  exit 0
+}
+
+# The token of the session's inbox is for the program only, also when a variable of this name is exported already.
+unset INBOX_TOKEN
+INBOX_TOKEN="${CLAUDE_CODE_MESSAGING_TOKEN:-}"
+unset CLAUDE_CODE_MESSAGING_TOKEN
+give_token() { [ -z "$INBOX_TOKEN" ] || export CLAUDE_CODE_MESSAGING_TOKEN="$INBOX_TOKEN"; }
 
 SUB="${1:-}"
 REPO="PsychQuantAgent/cswap-connector"
@@ -35,6 +71,8 @@ fail() {
 
 if [ -n "${CSWAP_CONNECTOR_BIN:-}" ]; then
   [ -x "$CSWAP_CONNECTOR_BIN" ] || fail "CSWAP_CONNECTOR_BIN is not executable"
+  [ "$SUB" = "switch-notice" ] && hand_over "$CSWAP_CONNECTOR_BIN"
+  give_token
   exec "$CSWAP_CONNECTOR_BIN" "$@"
 fi
 
@@ -45,14 +83,14 @@ OS=$(sw_vers -productVersion 2>/dev/null | cut -d. -f1)
 case "$OS" in ''|*[!0-9]*) ;; *) [ "$OS" -ge 15 ] || VERSION="0.2.0" ;; esac
 [ -n "$COMMAND" ] && [ "$VERSION" = "0.2.0" ] && fail "$SUB needs macOS 15"
 
-BIN_DIR="$DATA/bin"
+BIN_DIR="$DATA/versions/$VERSION"
 BIN="$BIN_DIR/cswap-connector"
-STAMP="$BIN_DIR/version"
 FAILED="$BIN_DIR/last-download-failure"
 LOCK="$BIN_DIR/install.lock"
 
+# The program gets this name only after its checksum was right.
 installed() {
-  [ -x "$BIN" ] && [ "$(cat "$STAMP" 2>/dev/null)" = "$VERSION" ]
+  [ -x "$BIN" ]
 }
 
 # One installer at a time. The lock is a directory holding the installer's
@@ -87,6 +125,8 @@ install() {
     release_lock
     mkdir "$LOCK" 2>/dev/null || return 2
   fi
+  # Another installer may have finished just before.
+  installed && { release_lock; return 0; }
   echo $$ > "$LOCK/pid"
   TMP=""
   trap 'rm -f "$TMP"; release_lock; exit 1' INT TERM HUP
@@ -96,7 +136,7 @@ install() {
      && curl -fsL --max-time 120 "$BASE/cswap-connector" -o "$TMP" \
      && EXPECTED=$(curl -fsL --max-time 20 "$BASE/cswap-connector.sha256" | awk '{print $1}') \
      && [ -n "$EXPECTED" ] && [ "$EXPECTED" = "$(shasum -a 256 "$TMP" | awk '{print $1}')" ] \
-     && chmod 755 "$TMP" && mv -f "$TMP" "$BIN" && printf '%s\n' "$VERSION" > "$STAMP"; then
+     && chmod 755 "$TMP" && mv -f "$TMP" "$BIN"; then
     rm -f "$FAILED"
     rc=0
   else
@@ -132,17 +172,22 @@ if [ "$SUB" = "__install" ]; then
   exit 0
 fi
 
+# The date of this file tells `ProgramVersions` that the version is in use.
+# Only builtins, because this runs at every prompt.
+{ true > "$BIN_DIR/last-used"; } 2>/dev/null
+
 if ! installed; then
   case "$SUB" in
-    pending-hint)
-      # Runs before every prompt; nothing to deliver until stop-failure (which
-      # needs the binary) has run.
+    pending-hint|switch-notice)
+      # Run before every prompt and after tool calls; nothing to deliver until
+      # stop-failure or switch-at (which need the binary) has run.
       exit 0 ;;
     mcp|switch-at|plan-rules)
       # These never download in the foreground either: they start the same
       # background install as the hooks (or join the one already running,
       # usually the SessionStart hook's) and wait until DEADLINE. If Claude
       # Code stops the server, the download still finishes.
+      mkdir -p "$BIN_DIR" 2>/dev/null || fail "cannot create the folder for the binary"
       while ! installed; do
         recently_failed && fail "binary download failed recently; retry in under 15 min"
         lock_alive || { nohup "$0" __install </dev/null >/dev/null 2>&1 & }
@@ -161,4 +206,10 @@ if ! installed; then
   esac
 fi
 
+[ "$SUB" = "switch-notice" ] && hand_over "$BIN"
+give_token
+# The clean-up of another session can remove an old version at this moment. A
+# failed exec would end the script with an error; with execfail it goes on.
+shopt -s execfail 2>/dev/null
 exec "$BIN" "$@"
+fail "the v$VERSION binary could not be started"
