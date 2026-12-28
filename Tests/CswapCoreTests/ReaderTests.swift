@@ -15,6 +15,7 @@ struct ReaderTests {
         ("{\"accounts\":[]}", Int32(0), "unsupported cswap JSON schemaVersion missing; update cswap-connector"),
         ("{\"schemaVersion\":\"2\",\"accounts\":[]}", Int32(0), "unsupported cswap JSON schemaVersion \"2\"; update cswap-connector"),
         ("{\"schemaVersion\":\"1\",\"accounts\":[]}", Int32(0), "unsupported cswap JSON schemaVersion \"1\"; update cswap-connector"),
+        ("{\"schemaVersion\":2.5,\"accounts\":[]}", Int32(0), "unsupported cswap JSON schemaVersion 2.5; update cswap-connector"),
         ("{\"schemaVersion\":1,\"error\":{\"message\":\"lock busy\"}}", Int32(1), "cswap error: lock busy"),
         ("not json at all", Int32(1), "cswap error: exit code 1"),
     ])
@@ -36,6 +37,13 @@ struct ReaderTests {
         let line = #"{"schemaVersion":"2","event":"switch","trigger":"at-limit","to":{"number":2,"email":"b@example.com"}}"#
         let (r, _) = reader(auto: .result(0, line))
         #expect(r.switchPreview() == .failure(.unsupportedSchema("\"2\"")))
+    }
+
+    @Test(arguments: [("2.5", "2.5"), ("\"2\"", "\"2\"")])
+    func `A dry run in an unsupported version is not read as no-switch`(version: String, shown: String) {
+        let line = "{\"schemaVersion\":\(version),\"event\":\"no-switch\",\"reason\":\"below-threshold\"}"
+        let (r, _) = reader(auto: .result(2, line))
+        #expect(r.switchPreview() == .failure(.unsupportedSchema(shown)))
     }
 
     @Test func `cswap not found`() {
