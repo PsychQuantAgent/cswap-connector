@@ -76,7 +76,7 @@ final class SwitchAtCLITests {
         let result = try run(["switch-at", "--account", from, "--account", to, "--at", "95", "--until", "2098-01-01T00:00:00+00:00", "--dry-run"],
                              environment: planEnvironment)
         #expect(result.code == 0)
-        #expect(result.out.contains("\n  1. a@example.com: 99% now, leaves at 99%\n  2. b@example.com: 5% now, leaves at 95%\n"))
+        #expect(result.out.contains("\n  1. a@example.com: 99% now, leaves at 99% (100% in the last hour before its 7-day reset)\n  2. b@example.com: 5% now, leaves at 95%\n"))
         #expect(result.out.contains(" would switch: to b@example.com now\n"))
         #expect(calls == ["list --json"])
     }

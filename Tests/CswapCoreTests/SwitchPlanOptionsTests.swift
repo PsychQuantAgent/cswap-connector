@@ -14,20 +14,20 @@ struct SwitchPlanOptionsTests {
 
     static let until = "--until 2026-12-30T08:00:00+08:00"
 
-    @Test func `Accounts keep their order and default to 99 percent`() throws {
+    @Test func `Accounts keep their order, and no condition differs from 99 percent`() throws {
         let command = try parse("--account \(a) --account \(b) --at 95 --account \(c) --at 2026-12-29T09:30:00+09:00 \(Self.until) --background").get()
         #expect(command == .registerPlan(SwitchPlan(steps: [
-            .init(email: a, leave: .usage(99)), .init(email: b, leave: .usage(95)), .init(email: c, leave: .time(start + 24.5 * 3600)),
+            .init(email: a, leave: .standard), .init(email: b, leave: .usage(95)), .init(email: c, leave: .time(start + 24.5 * 3600)),
         ], until: planEnd, interval: 60)))
     }
 
     @Test func `A dry run may leave the deadline to the default`() throws {
-        #expect(try parse("--account \(a) --account \(b) --interval 30 --dry-run").get()
-            == .previewPlan(steps: [.init(email: a, leave: .usage(99)), .init(email: b, leave: .usage(99))], until: nil, interval: 30))
+        #expect(try parse("--account \(a) --account \(b) --at 99 --interval 30 --dry-run").get()
+            == .previewPlan(steps: [.init(email: a, leave: .standard), .init(email: b, leave: .usage(99))], until: nil, interval: 30))
     }
 
     @Test func `What launchd runs parses back to the same plan`() throws {
-        let plan = makePlan([.usage(99.5), .time(start + 3600), .usage(40)])
+        let plan = makePlan([.standard, .time(start + 3600), .usage(99)])
         #expect(try SwitchAtCommand.parse(plan.registeredArguments, now: start).get() == .resumePlan(plan))
         // Also after its times have passed.
         #expect(try SwitchAtCommand.parse(plan.registeredArguments, now: planEnd + 1).get() == .resumePlan(plan))

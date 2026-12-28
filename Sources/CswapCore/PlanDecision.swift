@@ -32,7 +32,7 @@ public enum PlanDecision: Equatable, Sendable {
         if let last = progress.attempts.last, !last.finished, now < last.startedAt + SwitchAt.switchTimeout {
             return .wait(.interruptedSwitch(last.to))
         }
-        guard isMet(plan.leave(active), reading(active, accounts, now), now) else { return .wait(.staying) }
+        guard isMet(plan.leave(active), accounts.first { $0.email == active }, now) else { return .wait(.staying) }
 
         var skipped: [SkippedAccount] = []
         for step in progress.unused {
@@ -46,10 +46,11 @@ public enum PlanDecision: Equatable, Sendable {
         UsageReading(accounts.first { $0.email == email }, now: now)
     }
 
-    private static func isMet(_ condition: LeaveCondition, _ reading: UsageReading, _ now: Date) -> Bool {
+    private static func isMet(_ condition: LeaveCondition, _ account: Account?, _ now: Date) -> Bool {
         if let time = condition.time, now >= time { return true }
-        guard case .known(let used) = reading else { return false }
-        return used >= condition.limit
+        guard case .known(let used) = UsageReading(account, now: now) else { return false }
+        let weeklyReset = account?.usage?.sevenDay?.resetsAt.flatMap(AccountsBlock.parseDate)
+        return used >= condition.limit(weeklyReset: weeklyReset, now: now)
     }
 
     /// Why an unused account cannot be taken now, or nil when it can.
@@ -58,6 +59,6 @@ public enum PlanDecision: Equatable, Sendable {
         if let time = step.leave.time, now >= time { return "its leave time \(SwitchAt.timestamp(time)) has passed" }
         let reading = reading(step.email, accounts, now)
         guard case .known(let used) = reading else { return "usage \(reading.text)" }
-        return used < step.leave.limit ? nil : "full at \(reading.text)"
+        return used < step.leave.fullFrom ? nil : "full at \(reading.text)"
     }
 }

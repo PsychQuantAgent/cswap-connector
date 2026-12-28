@@ -24,11 +24,13 @@
 
 ### Each --at belongs to the --account before it
 
-An account and its leave condition stay next to each other in the command the user confirms. `--at` takes a percentage or an ISO 8601 time with an offset. With a time, the account is left at that time or when it is full, whichever comes first: staying on a full account would leave the user's sessions blocked, which is what a plan exists to prevent.
+An account and its leave condition stay next to each other in the command the user confirms. `--at` takes a percentage or an ISO 8601 time with an offset. With a time, the account is left at that time, or earlier when the default condition is met: staying on a full account would leave the user's sessions blocked, which is what a plan exists to prevent.
 
-### The limit of an account with a time is 99
+### Nothing given is not the same as 99
 
-Whether an account is full needs a percentage, both to leave it and to pass it over. An account with a time has none of its own, so the default applies. Once its time has passed it cannot be taken, because it would be left at once.
+Without `--at`, an account is left at 99%. From one hour before its 7-day reset it is left at 100%, because quota that is left at the reset is lost. The reset time comes from the reading that decides; if cswap gives none, the limit is 99%. The price is that a request can fail at 100% until the next check. A percentage that the user gave holds exactly, also in the last hour, so the two are stored, printed and passed to launchd differently.
+
+Taking an account does not use the last hour: without a given percentage, an unused account counts as full from 99%. Once its leave time has passed it cannot be taken, because it would be left at once.
 
 ### --background needs --until
 

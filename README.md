@@ -34,14 +34,17 @@ A plan is a list of two or more accounts, confirmed once and run by the same bac
 cswap-connector switch-at --account <email> [--at <pct> | --at <time>] --account <email> [--at <pct> | --at <time>] ... [--until <time>] [--interval <seconds>] --background | --dry-run
 ```
 
-For example, use a@example.com up to 99%, then b@example.com up to 95%, then c@example.com:
+For example, use a@example.com until it is full, then b@example.com up to 95%, then c@example.com:
 
 ```
 cswap-connector switch-at --account a@example.com --account b@example.com --at 95 --account c@example.com --until 2026-01-31T14:00:00+08:00 --background
 ```
 
-- The first account must be the active one. Each `--at` belongs to the account before it: a usage (99 by default), or a time with a UTC offset, at which the account is left, or earlier if it reaches 99% before then.
-- When the active account's condition is met, the plan switches to the first account in the list that it has not used yet and that is below its own limit. A full account is skipped, and can be used at a later switch once it has reset. An account whose usage cannot be read is not taken. If none can be taken, the plan waits. An account the plan has left is not used again.
+- The first account must be the active one. Each `--at` belongs to the account before it and says when to leave it:
+  - Without `--at`: at 99%. In the last hour before the account's 7-day reset, at 100% instead, because what is left would be lost at the reset.
+  - A usage: at exactly that percentage, also in the last hour.
+  - A time with a UTC offset: at that time, or earlier by the rule for no `--at`.
+- When the active account's condition is met, the plan switches to the first account in the list that it has not used yet and that is below its own limit (99% without a given usage). A full account is skipped, and can be used at a later switch once it has reset. An account whose usage cannot be read is not taken. If none can be taken, the plan waits. An account the plan has left is not used again.
 - The plan ends when it has switched to its last unused account, which then stays in use, when `--until` passes, when someone switches by hand, or with `--cancel`. It never switches back. A failed switch is tried again at the next check.
 - `--dry-run` shows the whole plan and what would happen now. Without `--until` it uses the latest 7-day reset of the accounts and shows it; `--background` needs `--until` written out.
 - Progress is stored, so the plan goes on after a restart or a crash without repeating a switch. `--status` shows the current step and the state of every account.

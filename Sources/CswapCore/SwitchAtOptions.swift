@@ -143,7 +143,7 @@ public enum SwitchAtCommand: Equatable, Sendable {
         for (email, at) in accounts {
             let leave: LeaveCondition
             if at == nil {
-                leave = .usage(LeaveCondition.defaultLimit)
+                leave = .standard
             } else if let percent = at.flatMap(Double.init), SwitchAtOptions.thresholds.contains(percent) {
                 leave = .usage(percent)
             } else if let time = at.flatMap(AccountsBlock.parseDate) {

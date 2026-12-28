@@ -75,6 +75,40 @@ struct PlanDecisionTests {
             == .wait(.noneAvailable))
     }
 
+    // MARK: - The last hour before the weekly reset
+
+    /// `a` is in use at `used`, this long before its 7-day reset. nil: cswap gives no reset time.
+    func lastHour(_ leave: LeaveCondition, _ used: Double, minutesLeft: Double?, b other: Double = 5) -> PlanDecision {
+        let plan = makePlan([leave, .standard, .standard])
+        let json = planUsage(active: a, [used, other, 5], firstResets: minutesLeft.map { SwitchAt.timestamp(start + $0 * 60) })
+        return PlanDecision.decide(plan: plan, progress: fresh(plan), accounts: accounts(json), now: start)
+    }
+
+    @Test(arguments: [LeaveCondition.standard, .time(start + 7200)])
+    func `Without a percentage an account is left at 100 percent in its last hour`(leave: LeaveCondition) {
+        #expect(lastHour(leave, 98.9, minutesLeft: 61) == .wait(.staying))
+        #expect(lastHour(leave, 99, minutesLeft: 61) == .switchTo(b, skipping: []))
+        #expect(lastHour(leave, 99, minutesLeft: 60) == .wait(.staying))
+        #expect(lastHour(leave, 99, minutesLeft: 59) == .wait(.staying))
+        #expect(lastHour(leave, 100, minutesLeft: 59) == .switchTo(b, skipping: []))
+    }
+
+    @Test func `Without a known weekly reset the limit is 99 percent`() {
+        #expect(lastHour(.standard, 99, minutesLeft: nil) == .switchTo(b, skipping: []))
+    }
+
+    @Test func `An explicit percentage also holds in the last hour`() {
+        #expect(lastHour(.usage(99), 99, minutesLeft: 59) == .switchTo(b, skipping: []))
+        #expect(lastHour(.usage(80), 80, minutesLeft: 59) == .switchTo(b, skipping: []))
+    }
+
+    @Test func `An account in its last hour is not taken from 99 percent on`() {
+        let plan = SwitchPlan(steps: [b, a, c].map { .init(email: $0, leave: .standard) }, until: planEnd, interval: 60)
+        let json = planUsage(active: b, [99, 99, 5], firstResets: SwitchAt.timestamp(start + 59 * 60))
+        #expect(PlanDecision.decide(plan: plan, progress: fresh(plan), accounts: accounts(json), now: start)
+            == .switchTo(c, skipping: [SkippedAccount(email: a, reason: "full at 99%")]))
+    }
+
     // MARK: - Time-based conditions
 
     @Test func `An account with a leave time is left at that time`() {

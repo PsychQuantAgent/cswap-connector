@@ -146,6 +146,32 @@ struct SwitchPlanRunTests {
         #expect(h.resume(plan).switches.map(\.startedAt) == [start + 90])
     }
 
+    @Test func `Each read uses the limit of its own time, also with a long interval`() {
+        let plan = SwitchPlan(steps: makePlan([.standard, .standard, .standard]).steps, until: planEnd, interval: 3600)
+        // Reads at 2 h, 1 h and 0 h before the reset, and then every hour.
+        h.firstResets = SwitchAt.timestamp(start + 2 * 3600)
+        h.used[0] = 98
+        h.beforeRead = { [h] in
+            if h.at(1) { h.used[0] = 99 }
+            if h.at(2) { h.used[0] = 0; h.firstResets = SwitchAt.timestamp(start + 2 * 3600 + 7 * 86400) }
+            if h.at(5) { h.used[0] = 99 }
+            if h.at(6) { h.active = a }
+        }
+        let progress = h.resume(plan)
+        #expect(progress.switches.map(\.startedAt) == [start + 5 * 3600])
+        #expect(h.reads == 8)
+    }
+
+    @Test func `What is left in the last hour is used up before leaving`() {
+        h.firstResets = SwitchAt.timestamp(start + 3600)
+        h.used[0] = 99
+        h.beforeRead = { [h] in
+            if h.at(0.5) { h.used[0] = 100 }
+            if h.at(0.8) { h.active = a }
+        }
+        #expect(h.resume(makePlan([.standard, .standard, .standard])).switches.map(\.startedAt) == [start + 1800])
+    }
+
     // MARK: - Restarts and crashes
 
     @Test func `A restart continues with the account in use`() {
@@ -237,14 +263,14 @@ struct SwitchPlanRunTests {
 
     @Test func `The dry run shows the plan and what would happen now`() {
         h.used = [99, 100, 5]
-        let outcome = preview(leaves: [.usage(99), .usage(99), .time(start + 7200)])
+        let outcome = preview(leaves: [.usage(99), .standard, .time(start + 7200)])
         #expect(outcome.exit == .switched)
         #expect(outcome.line == "would switch: to c@example.com now, skipping b@example.com (full at 100%)")
         #expect(h.lines == ["""
         plan until \(SwitchAt.timestamp(planEnd)), checking every 60 s:
           1. a@example.com: 99% now, leaves at 99%
-          2. b@example.com: 100% now, leaves at 99%
-          3. c@example.com: 5% now, leaves at \(SwitchAt.timestamp(start + 7200)) or at 99%, whichever comes first
+          2. b@example.com: 100% now, leaves at 99% (100% in the last hour before its 7-day reset)
+          3. c@example.com: 5% now, leaves at \(SwitchAt.timestamp(start + 7200)), or earlier at 99% (100% in the last hour before its 7-day reset)
         """])
         #expect(h.switches.isEmpty)
     }

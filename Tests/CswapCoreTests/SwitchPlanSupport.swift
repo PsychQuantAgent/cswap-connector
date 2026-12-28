@@ -10,9 +10,9 @@ func makePlan(_ leaves: [LeaveCondition] = [.usage(99), .usage(99), .usage(99)],
 }
 
 /// The accounts a, b and c at these percentages of their 7-day windows. nil means unreadable usage.
-func planUsage(active: String?, _ used: [Double?]) -> String {
+func planUsage(active: String?, _ used: [Double?], firstResets: String? = farReset) -> String {
     listJSON(active: active, zip([a, b, c], used).map {
-        Row(email: $0, seven: $1 ?? 50, status: $1 == nil ? "unavailable" : "ok", sevenResets: farReset)
+        Row(email: $0, seven: $1 ?? 50, status: $1 == nil ? "unavailable" : "ok", sevenResets: $0 == a ? firstResets : farReset)
     })
 }
 
@@ -27,6 +27,8 @@ final class PlanHarness: CommandRunner, @unchecked Sendable {
     var clock = start
     var active: String? = a
     var used: [Double?] = [50, 5, 5]
+    /// The 7-day reset of a.
+    var firstResets: String? = farReset
     var readable = true
     var behaviour: [SwitchBehaviour] = []
     /// Runs before each read, to move usage or time on.
@@ -41,7 +43,7 @@ final class PlanHarness: CommandRunner, @unchecked Sendable {
             if reads > 10_000 { fatalError("the plan never ends") }
             beforeRead()
             guard readable else { throw CommandFailure.timedOut }
-            return CommandResult(exitCode: 0, stdout: Data(planUsage(active: active, used).utf8))
+            return CommandResult(exitCode: 0, stdout: Data(planUsage(active: active, used, firstResets: firstResets).utf8))
         }
         let target = arguments[1]
         switches.append(target)

@@ -107,7 +107,7 @@ When it has ended, do not start it again and do not pick another account. A new 
 
 When the user wants to use several accounts one after another, for example to use up what is left before the weekly resets, `switch-at` can run a plan: two or more accounts in order, confirmed once.
 
-**1. Draft.** Call `cswap_usage`. Put the active account first, because a plan must start there. Order the others by weekly reset, soonest first. Give each account a leave condition: a usage (99% unless the user says otherwise) or a time. This is the only case in which you order accounts yourself, and the order is a draft.
+**1. Draft.** Call `cswap_usage`. Put the active account first, because a plan must start there. Order the others by weekly reset, soonest first. Give an account a leave condition only when the user named one: a usage or a time. Otherwise leave out `--at`; the default is 99%, and 100% in the last hour before the account's weekly reset. This is the only case in which you order accounts yourself, and the order is a draft.
 
 **2. Dry run.** It checks the draft, prints the end time of the plan and says what would happen now:
 
@@ -116,11 +116,12 @@ CLAUDE_PLUGIN_DATA="${CLAUDE_PLUGIN_DATA}" "${CLAUDE_PLUGIN_ROOT}/bin/cswap-conn
   --account a@example.com --account b@example.com --at 95 --account c@example.com --at 2026-01-31T14:00:00+08:00 --dry-run
 ```
 
-`--at` belongs to the `--account` before it. With a time, the account is left at that time, or at 99% if that comes first. Without `--until`, the plan ends at the latest 7-day reset of its accounts.
+`--at` belongs to the `--account` before it. A usage holds exactly, also in the last hour. So `--at 99` is not the same as no `--at`. With a time, the account is left at that time, or earlier when the default condition is met. Without `--until`, the plan ends at the latest 7-day reset of its accounts.
 
 **3. Show it and ask once.** Show a table with the account, its usage now, its weekly reset time and its leave condition, in order. Below it, state the end time and what the plan does not cover:
 
 - it switches the login of **every** Claude Code session on this Mac;
+- in the last hour before a weekly reset, an account without a given usage is used up to 100%, so a request can fail until the next check has switched the account;
 - per-model limits such as Fable are not counted, so a model can run out while the plan stays on the account.
 
 Let the user edit it, and ask for one confirmation. An edit, or any later change to the accounts, order, conditions or end time, needs a new table and a new confirmation. Being asked to draft a plan is not a confirmation.

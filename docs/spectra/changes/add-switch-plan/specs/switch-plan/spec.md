@@ -6,7 +6,7 @@ A plan carries out several account switches that the user agreed to at once: it 
 
 ### Requirement: A plan is an ordered list of accounts with leave conditions
 
-`switch-at` SHALL accept two or more `--account <email>`, each optionally followed by one `--at` with a percentage from 40 to 99.9 (99 by default) or an ISO 8601 time with an offset. It SHALL accept `--until`, the deadline of the whole plan; with `--dry-run` it defaults to the latest 7-day reset time of the accounts, and with `--background` it is required. It SHALL need one of `--dry-run` and `--background`. It SHALL exit 2 with one line when an argument is wrong, when an account is given twice or is not in `cswap list`, or when a leave time is in the past or not before the deadline. It SHALL exit 4 and name the active account when the first account is not the active one.
+`switch-at` SHALL accept two or more `--account <email>`, each optionally followed by one `--at` with a percentage from 40 to 99.9 or an ISO 8601 time with an offset. It SHALL accept `--until`, the deadline of the whole plan; with `--dry-run` it defaults to the latest 7-day reset time of the accounts, and with `--background` it is required. It SHALL need one of `--dry-run` and `--background`. It SHALL exit 2 with one line when an argument is wrong, when an account is given twice or is not in `cswap list`, or when a leave time is in the past or not before the deadline. It SHALL exit 4 and name the active account when the first account is not the active one.
 
 #### Scenario: First account is not active
 
@@ -18,9 +18,30 @@ A plan carries out several account switches that the user agreed to at once: it 
 - **WHEN** `--background` is given without `--until`
 - **THEN** it exits 2 and says that `--dry-run` shows the default
 
+### Requirement: Each account has a leave condition
+
+An account with a given percentage SHALL be left at exactly that usage. An account without `--at` SHALL be left at 99, and from one hour before its 7-day reset at 100 instead. The reset time SHALL come from the reading that decides; when it is unknown, the limit is 99. An account with a leave time SHALL be left at that time, or earlier when the condition for no `--at` is met. No `--at` and `--at 99` SHALL be stored and shown differently.
+
+#### Scenario: Last hour before the weekly reset
+
+- **WHEN** an account without `--at` is at 99
+- **THEN** it is left 61 minutes before its 7-day reset, and kept 59 minutes before it
+- **WHEN** it reaches 100 in that hour
+- **THEN** it is left
+
+#### Scenario: The reset passes
+
+- **WHEN** the 7-day window resets while the account is in use
+- **THEN** the account stays in use, and it is left at 99 again
+
+#### Scenario: Given percentage
+
+- **WHEN** an account has `--at 99` and reaches 99 in its last hour
+- **THEN** it is left
+
 ### Requirement: The next account is the first unused one below its limit
 
-When the leave condition of the account in use is met, the plan SHALL switch to the first account in plan order that it has not used yet and whose usage is known and below its own limit. The limit of an account with a leave time is 99, and the leave condition of such an account is met at that time or when it reaches this limit, whichever comes first. An account whose leave time has passed SHALL NOT be taken. An account that is passed over SHALL stay unused. When no account qualifies, the plan SHALL wait and read again. It SHALL NOT use an account again that it has left, and SHALL NOT leave an account because another one has reset.
+When the leave condition of the account in use is met, the plan SHALL switch to the first account in plan order that it has not used yet and whose usage is known and below its own limit. Without a given percentage, that limit is 99. An account whose leave time has passed SHALL NOT be taken. An account that is passed over SHALL stay unused. When no account qualifies, the plan SHALL wait and read again. It SHALL NOT use an account again that it has left, and SHALL NOT leave an account because another one has reset.
 
 #### Scenario: Skipped, reset, used later
 
@@ -47,7 +68,7 @@ When the leave condition of the account in use is met, the plan SHALL switch to 
 
 #### Scenario: Full before its leave time
 
-- **WHEN** the account in use has a leave time and reaches 99 before then
+- **WHEN** the account in use has a leave time and reaches 99 before then, more than an hour before its 7-day reset
 - **THEN** the plan leaves it at once
 
 ### Requirement: Only readings decide
