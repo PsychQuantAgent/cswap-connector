@@ -89,7 +89,7 @@ An attempt that was stored but not confirmed is settled by the next look: if the
 
 ### Going on without an answer: a short look by launchd, no resident process
 
-`queue rules --go-on` writes a LaunchAgent with `StartInterval` 120. Each start is one look: read cswap, perhaps switch, exit. All state is in the file, so a crash, a restart and sleep need no code of their own. `--wait` and `stop` remove it. While the queue is paused, a start ends at once.
+`queue rules --go-on` writes a LaunchAgent with `StartInterval` 120. Each start is one look: read cswap, perhaps switch, exit. The job has no `ProcessType`: with `Background`, a busy Mac slowed one read of cswap from half a second to 12 seconds, and every look timed out. All state is in the file, so a crash, a restart and sleep need no code of their own. `--wait` and `stop` remove it. While the queue is paused, a start ends at once.
 
 It switches when the account in use reaches `leaveAt`, by default 99, to the first account that can be taken and is below `leaveAt`. `leaveAt` can be 40 to 99.9, or 100, which means that the limit was really reached: the account shows at least 99%, and Claude Code logged the error of a request that this limit stopped. The logs are read only when that decides, and only from the last look on. The questions at 80 and 95 still come before that. So "without an answer" means: at the point where the sessions would stop. Expiring quota is only a question, never a switch. If no account can be taken, it stays. A failed switch is tried again after 1, 2, 5 and then every 10 minutes, as today.
 

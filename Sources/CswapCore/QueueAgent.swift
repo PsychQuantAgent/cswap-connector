@@ -124,9 +124,8 @@ public struct QueueAgent: Sendable {
             "Label": label,
             "ProgramArguments": [binary, "queue-step"],
             "EnvironmentVariables": variables,
+            // No `ProcessType` `Background`: on a busy Mac it slows cswap down so much that every read times out.
             "StartInterval": Int(max(interval, Self.shortest).rounded()),
-            // A look needs no speed, and this Mac may be busy.
-            "ProcessType": "Background",
         ]
     }
 

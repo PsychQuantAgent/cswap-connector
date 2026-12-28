@@ -88,6 +88,8 @@ struct QueueStepTests {
         #expect(plist["ProgramArguments"] as? [String] == [h.program, "queue-step"])
         #expect(plist["StartInterval"] as? Int == 120)
         #expect(plist["KeepAlive"] == nil && plist["RunAtLoad"] == nil)
+        // On a busy Mac, `Background` made `cswap list` take 12 seconds instead of half a second, so every look timed out.
+        #expect(plist["ProcessType"] == nil)
         #expect(h.subject.change(.rules(askAt: nil, leaveAt: nil, goOn: false)).exit == .switched)
         #expect(!h.agent.isRegistered && !h.launchctl.loaded)
     }
