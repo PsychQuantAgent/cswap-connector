@@ -81,23 +81,59 @@ struct ReaderTests {
         #expect(Reader.listArguments == ["list", "--json"])
         #expect(Reader.dryRunArguments == ["auto", "--once", "--dry-run", "--json"])
 
-        // Scan the package sources: cswap may only be invoked through Reader's two constants.
         let sources = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Sources")
         let files = FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil)!
             .compactMap { $0 as? URL }.filter { $0.pathExtension == "swift" }
-        #expect(!files.isEmpty)
-        // An argument list for any state-changing cswap subcommand, e.g. ["switch", ...].
-        let forbidden = try Regex(#"\[\s*"(switch|run|add|remove|import|config|--switch-to)""#)
-        var checked = 0
+        #expect(files.contains { $0.lastPathComponent == Self.switchingFile })
         for file in files {
-            let text = try String(contentsOf: file, encoding: .utf8)
-            #expect(text.firstMatch(of: forbidden) == nil, "\(file.lastPathComponent) builds a state-changing cswap argument list")
-            #expect(!text.contains("--force"), "\(file.lastPathComponent) mentions --force")
-            checked += 1
+            #expect(try Self.violations(in: String(contentsOf: file, encoding: .utf8), file: file.lastPathComponent) == [])
         }
-        #expect(checked == files.count)
+    }
+
+    @Test func `The guard catches a switch call in any other file`() throws {
+        let call = #"try runner.run("cswap", ["switch", email, "--json"], timeout: 5)"#
+        #expect(try Self.violations(in: call, file: Self.switchingFile) == [])
+        for file in ["Reader.swift", "Tools.swift", "MCPServer.swift", "Hooks.swift", "SwitchAt.swift", "main.swift"] {
+            #expect(try Self.violations(in: call, file: file).count == 1, "\(file)")
+        }
+    }
+
+    @Test func `The switching file may do nothing but one switch`() throws {
+        let call = #"["switch", email]"#
+        #expect(try Self.violations(in: call + call, file: Self.switchingFile).count == 1)
+        for other in [#"["run", email]"#, #"["config", "set"]"#, #"["--switch-to", email]"#, #"["switch", email, "--force"]"#] {
+            #expect(try !Self.violations(in: other, file: Self.switchingFile).isEmpty, "\(other)")
+        }
+    }
+
+    @Test func `The guard keeps the switcher out of the hooks and the MCP server`() throws {
+        let use = "AccountSwitcher().switchTo(email)"
+        for file in ["Tools.swift", "MCPServer.swift", "Hooks.swift", "Reader.swift", "SwitchAgent.swift"] {
+            #expect(try Self.violations(in: use, file: file).count == 1, "\(file)")
+        }
+        #expect(try Self.violations(in: use, file: "SwitchAt.swift") == [])
+        #expect(try Self.violations(in: "SwitchAgent(label: label)", file: "Hooks.swift").count == 1)
+    }
+
+    /// The only file that may build a `cswap switch` argument list, and the files that may use its type.
+    static let switchingFile = "AccountSwitcher.swift"
+    static let agentUsers = ["SwitchAgent.swift", "main.swift"]
+    static let switcherUsers = [switchingFile, "SwitchAt.swift", "main.swift"]
+
+    /// What a source file does that could change cswap's state without being allowed to.
+    static func violations(in text: String, file: String) throws -> [String] {
+        var found: [String] = []
+        // An argument list for any state-changing cswap subcommand, e.g. ["run", ...].
+        let forbidden = try Regex(#"\[\s*"(run|add|remove|import|config|--switch-to)""#)
+        if text.firstMatch(of: forbidden) != nil { found.append("\(file) builds a state-changing cswap argument list") }
+        let switches = text.matches(of: try Regex(#"\[\s*"switch""#)).count
+        if switches > (file == switchingFile ? 1 : 0) { found.append("\(file) builds a cswap switch argument list") }
+        if text.contains("--force") { found.append("\(file) mentions --force") }
+        if text.contains("SwitchAgent("), !agentUsers.contains(file) { found.append("\(file) uses SwitchAgent") }
+        if text.contains("AccountSwitcher"), !switcherUsers.contains(file) { found.append("\(file) uses AccountSwitcher") }
+        return found
     }
 
     private func failure(_ message: String) -> ReaderFailure {

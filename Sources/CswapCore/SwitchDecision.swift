@@ -1,0 +1,59 @@
+import Foundation
+
+/// How much of its quota an account has used, as far as it can be trusted right now.
+public enum UsageReading: Equatable, Sendable {
+    /// The higher of the 5-hour and 7-day percentages. Per-model windows do not count.
+    case known(Double)
+    /// The reading is from before a window's reset; the next one will differ.
+    case outdated
+    case unknown(String)
+
+    init(_ account: Account?, now: Date) {
+        guard let account else { self = .unknown("not in cswap list"); return }
+        guard account.usageStatus == "ok" else { self = .unknown(account.usageStatus ?? "no usage status"); return }
+        let windows = [account.usage?.fiveHour, account.usage?.sevenDay].compactMap { $0 }.filter { $0.pct != nil }
+        if windows.contains(where: { ($0.resetsAt.flatMap(AccountsBlock.parseDate) ?? .distantFuture) <= now }) {
+            self = .outdated
+        } else if let highest = windows.compactMap(\.pct).max() {
+            self = .known(highest)
+        } else {
+            self = .unknown("no usage windows")
+        }
+    }
+
+    var text: String {
+        switch self {
+        case .known(let pct): return AccountsBlock.formatPercent(pct)
+        case .outdated: return "unknown (window just reset)"
+        case .unknown(let reason): return "unknown (\(reason))"
+        }
+    }
+}
+
+/// What `switch-at` does after one successful read.
+public enum SwitchDecision: Equatable, Sendable {
+    public enum Stop: Equatable, Sendable {
+        case untilPassed
+        case activeChanged(String)
+        case targetUnavailable(UsageReading)
+    }
+
+    case wait
+    case switchNow
+    case stop(Stop)
+
+    public static func decide(accounts: [Account], from: String, to: String, at: Double, until: Date, now: Date) -> SwitchDecision {
+        if now >= until { return .stop(.untilPassed) }
+        // No active account means cswap could not tell, not that someone switched.
+        guard let active = accounts.first(where: { $0.active == true }) else { return .wait }
+        guard active.email == from else { return .stop(.activeChanged(active.email)) }
+        guard case .known(let used) = UsageReading(active, now: now), used >= at else { return .wait }
+
+        let target = UsageReading(accounts.first { $0.email == to }, now: now)
+        switch target {
+        case .known(let pct) where pct < at: return .switchNow
+        case .outdated: return .wait
+        case .known, .unknown: return .stop(.targetUnavailable(target))
+        }
+    }
+}

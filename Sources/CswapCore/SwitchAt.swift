@@ -1,0 +1,295 @@
+import Foundation
+
+public enum SwitchAtExit: Int32, CaseIterable, Sendable {
+    case switched = 0
+    case badArguments = 2
+    case targetUnavailable = 3
+    case activeChanged = 4
+    case untilPassed = 5
+    case switchFailed = 6
+    case cannotRead = 7
+    case wouldWait = 8
+    case agentFailed = 9
+
+    /// Nothing was watched, so the line is an error message rather than an outcome.
+    public var isError: Bool { [.badArguments, .cannotRead, .agentFailed].contains(self) }
+}
+
+public struct SwitchAtOutcome: Error, Equatable, Sendable {
+    public let exit: SwitchAtExit
+    public let line: String
+
+    public init(exit: SwitchAtExit, line: String) {
+        self.exit = exit
+        self.line = line
+    }
+}
+
+/// Waits until one account reaches a given usage, switches to another named account, and ends once that succeeded.
+public struct SwitchAt {
+    public static let usage = """
+    usage: cswap-connector switch-at --from <email> --to <email> --at <pct>
+                                     [--until <time>] [--interval <seconds>]
+                                     [--background | --dry-run]
+           cswap-connector switch-at --status | --cancel
+
+    Waits until the active account --from has used --at percent of its 5-hour or
+    7-day window, whichever is higher, then runs `cswap switch <to>` and ends. If
+    the switch fails, it is tried again at the next read. The switch affects every
+    Claude Code session on this machine. Per-model windows (such as Fable) are not
+    counted.
+
+      --at          40 to 99.9
+      --until       stop at this time; ISO 8601 with an offset, such as
+                    2026-01-31T14:00:00+08:00 (default: the 7-day reset of --from)
+      --interval    seconds between reads, 1 to 3600 (default: 60)
+      --background  keep watching after this terminal or session closes, also
+                    after a restart; launchd runs it, one at a time, and it
+                    removes itself when it ends
+      --dry-run     read once, print what it would do now, and exit
+      --status      show the one started with --background
+      --cancel      stop and remove it; a switch already running still finishes
+
+    Exit codes (the last line says the same in words):
+      0  switched, and --to is active (with --dry-run: it would switch now;
+         with --background: registered; also for --status and --cancel)
+      2  wrong arguments
+      3  not switched: --to is at or above --at, or its usage is unknown
+      4  not switched: --from is no longer the active account
+      5  not switched: --until passed
+      6  switch failed: every attempt failed until --until passed
+      7  cswap could not be read at the start
+      8  with --dry-run: it would keep waiting
+      9  with --background or --cancel: it could not be registered or removed
+    """
+
+    static let retryDelay: TimeInterval = 5
+    static let attempts = 3
+
+    let reader: Reader
+    let switcher: AccountSwitcher
+    let now: () -> Date
+    let sleep: (TimeInterval) -> Void
+    let log: (String) -> Void
+
+    public init(
+        reader: Reader = Reader(),
+        switcher: AccountSwitcher = AccountSwitcher(),
+        now: @escaping () -> Date = { Date() },
+        sleep: @escaping (TimeInterval) -> Void = { Thread.sleep(forTimeInterval: $0) },
+        log: @escaping (String) -> Void
+    ) {
+        self.reader = reader
+        self.switcher = switcher
+        self.now = now
+        self.sleep = sleep
+        self.log = log
+    }
+
+    public func run(_ options: SwitchAtOptions) -> SwitchAtOutcome {
+        switch prepare(options) {
+        case .failure(let outcome):
+            return outcome
+        case .success(let (options, until, accounts)):
+            if options.dryRun { return dryRun(options, until, accounts) }
+            log(Self.announcement(options, until))
+            return watch(options, until, firstReading: .success(accounts))
+        }
+    }
+
+    /// Checks the arguments against the account list and fixes `until`, without watching.
+    public func check(_ options: SwitchAtOptions) -> Result<SwitchAtOptions, SwitchAtOutcome> {
+        prepare(options).flatMap { options, until, accounts in
+            if case .stop(let reason) = decide(accounts, options, until) {
+                return .failure(stopped(reason, accounts, options, until))
+            }
+            return .success(options.with(until: until))
+        }
+    }
+
+    /// Continues a registered run. At login cswap may not be readable yet, so the first read is retried like any other.
+    public func resume(_ options: SwitchAtOptions, until: Date) -> SwitchAtOutcome {
+        log(Self.announcement(options, until))
+        return watch(options, until, firstReading: nil)
+    }
+
+    // MARK: - Steps
+
+    private typealias Prepared = (options: SwitchAtOptions, until: Date, accounts: [Account])
+
+    private func prepare(_ options: SwitchAtOptions) -> Result<Prepared, SwitchAtOutcome> {
+        switch firstRead() {
+        case .failure(let failure):
+            return .failure(SwitchAtOutcome(exit: .cannotRead, line: failure.message))
+        case .success(let accounts):
+            if let error = options.check(against: accounts) {
+                return .failure(SwitchAtOutcome(exit: .badArguments, line: error.message))
+            }
+            guard let until = options.until ?? weeklyReset(of: options.from, in: accounts) else {
+                return .failure(SwitchAtOutcome(
+                    exit: .badArguments, line: "cswap reports no 7-day reset time for \(options.from); pass --until"))
+            }
+            return .success((options, until, accounts))
+        }
+    }
+
+    private func dryRun(_ options: SwitchAtOptions, _ until: Date, _ accounts: [Account]) -> SwitchAtOutcome {
+        let status = statusLine(.success(accounts), options)
+        switch decide(accounts, options, until) {
+        case .stop(let reason):
+            return stopped(reason, accounts, options, until)
+        case .switchNow:
+            return SwitchAtOutcome(exit: .switched, line: "would switch: to \(options.to) now (\(status))")
+        case .wait:
+            return SwitchAtOutcome(
+                exit: .wouldWait, line: "would keep waiting: \(status); it switches at \(percent(options.at))")
+        }
+    }
+
+    /// The attempts that did not lead to `to` being active.
+    private struct FailedAttempts {
+        var count = 0
+        var last = ""
+        /// The usage of `from` at the last attempt.
+        var reached = ""
+    }
+
+    private func watch(
+        _ options: SwitchAtOptions, _ until: Date, firstReading: Result<[Account], ReaderFailure>?
+    ) -> SwitchAtOutcome {
+        var failed = FailedAttempts()
+        var lastStatus = ""
+        var pending = firstReading
+        while true {
+            let ended = now() >= until
+            if ended, failed.count == 0 { return stopped(.untilPassed, [], options, until) }
+
+            // Each read creates Foundation process and pipe objects; free them now, since this can run for days.
+            let reading = pending ?? autoreleasepool { reader.accounts() }
+            pending = nil
+            if case .success(let accounts) = reading, failed.count > 0, active(accounts) == options.to {
+                return switched(options, failed.reached)
+            }
+            if ended {
+                let times = failed.count == 1 ? "once" : "\(failed.count) times"
+                return SwitchAtOutcome(
+                    exit: .switchFailed, line: "switch failed: tried \(times) before \(Self.timestamp(until)); \(failed.last)")
+            }
+
+            let status = statusLine(reading, options)
+            if status != lastStatus { log(status) }
+            lastStatus = status
+
+            if case .success(let accounts) = reading {
+                switch decide(accounts, options, until) {
+                case .stop(let reason):
+                    return stopped(reason, accounts, options, until)
+                case .switchNow:
+                    if failed.count == 0 { log("running `cswap switch \(options.to)`") }
+                    failed.reached = used(options.from, accounts)
+                    guard let error = attempt(options) else { return switched(options, failed.reached) }
+                    if error != failed.last { log("switch attempt failed: \(error); trying again") }
+                    failed.last = error
+                    failed.count += 1
+                case .wait:
+                    break
+                }
+            }
+            sleep(min(options.interval, max(0, until.timeIntervalSince(now()))))
+        }
+    }
+
+    /// Switches and reads the list again. Returns nil when `to` is active, whatever cswap reported.
+    private func attempt(_ options: SwitchAtOptions) -> String? {
+        let detail = switcher.switchTo(options.to).map { " (cswap: \($0))" } ?? ""
+        switch reader.accounts() {
+        case .failure(let failure):
+            return "no reading, \(failure.message)\(detail)"
+        case .success(let accounts):
+            let active = active(accounts)
+            return active == options.to ? nil : "\(active ?? "no account") is still active\(detail)"
+        }
+    }
+
+    private func decide(_ accounts: [Account], _ options: SwitchAtOptions, _ until: Date) -> SwitchDecision {
+        SwitchDecision.decide(accounts: accounts, from: options.from, to: options.to, at: options.at, until: until, now: now())
+    }
+
+    private func active(_ accounts: [Account]) -> String? {
+        accounts.first { $0.active == true }?.email
+    }
+
+    private func switched(_ options: SwitchAtOptions, _ reached: String) -> SwitchAtOutcome {
+        SwitchAtOutcome(exit: .switched, line: "switched: \(options.to) is now active (\(options.from) reached \(reached))")
+    }
+
+    private func stopped(_ reason: SwitchDecision.Stop, _ accounts: [Account], _ options: SwitchAtOptions, _ until: Date) -> SwitchAtOutcome {
+        switch reason {
+        case .untilPassed:
+            return SwitchAtOutcome(
+                exit: .untilPassed,
+                line: "not switched: \(Self.timestamp(until)) passed before \(options.from) reached \(percent(options.at))")
+        case .activeChanged(let active):
+            return SwitchAtOutcome(
+                exit: .activeChanged,
+                line: active == options.to
+                    ? "not switched: \(active) is already the active account"
+                    : "not switched: the active account is \(active), not \(options.from)")
+        case .targetUnavailable(let target):
+            return SwitchAtOutcome(
+                exit: .targetUnavailable,
+                line: "not switched: \(options.from) reached \(used(options.from, accounts)), but \(options.to) is at \(target.text)")
+        }
+    }
+
+    /// Reads the list up to three times, unless cswap is missing or unsupported.
+    private func firstRead() -> Result<[Account], ReaderFailure> {
+        var result = reader.accounts()
+        for _ in 1..<Self.attempts {
+            switch result {
+            case .failure(.timedOut), .failure(.cswapError): break
+            default: return result
+            }
+            sleep(Self.retryDelay)
+            result = reader.accounts()
+        }
+        return result
+    }
+
+    /// A reset time stays valid when the percentage next to it is stale.
+    private func weeklyReset(of email: String, in accounts: [Account]) -> Date? {
+        let account = accounts.first { $0.email == email }
+        let window = account?.usage?.sevenDay ?? account?.lastGoodUsage?.sevenDay
+        return window?.resetsAt.flatMap(AccountsBlock.parseDate).flatMap { $0 > now() ? $0 : nil }
+    }
+
+    // MARK: - Text
+
+    static func announcement(_ options: SwitchAtOptions, _ until: Date) -> String {
+        "will switch from \(options.from) to \(options.to) when \(options.from) reaches \(AccountsBlock.formatPercent(options.at)); "
+            + "checking every \(Int(options.interval)) s until \(timestamp(until))"
+    }
+
+    private func statusLine(_ reading: Result<[Account], ReaderFailure>, _ options: SwitchAtOptions) -> String {
+        switch reading {
+        case .failure(let failure):
+            return "no reading, still checking: \(failure.message)"
+        case .success(let accounts):
+            let line = "\(options.from) \(used(options.from, accounts)), \(options.to) \(used(options.to, accounts))"
+            return accounts.contains { $0.active == true } ? line : line + "; cswap reports no active account"
+        }
+    }
+
+    private func used(_ email: String, _ accounts: [Account]) -> String {
+        UsageReading(accounts.first { $0.email == email }, now: now()).text
+    }
+
+    private func percent(_ value: Double) -> String { AccountsBlock.formatPercent(value) }
+
+    /// Local time with its offset, e.g. 2026-01-31T14:00:00+08:00.
+    public static func timestamp(_ date: Date) -> String {
+        let formatter = ISO8601DateFormatter()
+        formatter.timeZone = .current
+        return formatter.string(from: date)
+    }
+}
