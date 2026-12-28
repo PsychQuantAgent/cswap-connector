@@ -58,7 +58,7 @@ What happens in each case:
 | Case | Result |
 |---|---|
 | An account meets its limit before its reset | One switch; its reset then changes nothing |
-| An account shows 100%, but its limit has not stopped a request | It stays in use, at the latest until its reset |
+| An account shows 100%, but its limit has not stopped a request | It stays in use, at the latest until its reset, or beyond it with `--at 100` |
 | An account reaches its reset below its limit | A switch under both rule sets; with `--at` it stays |
 | The next account is full (at its given usage, at most 99%) | It is passed over, and can be used at a later switch once it has reset. If all are full, the plan stays on the account in use, also at its reset |
 | The usage of the next account cannot be read | Another free account is taken, or the plan waits |

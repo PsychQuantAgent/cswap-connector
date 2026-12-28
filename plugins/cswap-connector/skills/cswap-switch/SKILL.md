@@ -188,7 +188,7 @@ Run the agreed command with `--background` instead of `--dry-run`. `--until` is 
 What the plan then does by itself, so do not ask the user again:
 
 - It leaves the active account when its condition is met and takes the first account in the list that was not used yet and is below its own limit (its given usage, at most 99%). A full account is passed over, and taken at a later switch if it has reset by then. An account that was left is not used again.
-- At 100% it waits until the limit has stopped a request. An account that only shows 100% stays in use, at the latest until its reset; `--status` then says that no stopped request was found yet. If the logs cannot be read, it stays as well.
+- At 100% it waits until the limit has stopped a request. An account that only shows 100% stays in use, at the latest until its reset, or beyond it with `--at 100`; `--status` then says that no stopped request was found yet. If the logs cannot be read, it stays as well.
 - An account whose usage cannot be read is not taken. While no account can be taken, it stays on the one in use, also at its reset.
 - A failed switch is tried again after 1, 2, 5 and then every 10 minutes.
 
