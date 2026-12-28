@@ -22,9 +22,10 @@ Shows [claude-swap](https://github.com/realiti4/claude-swap) (`cswap`) account u
 | `plan-rules`: the user's own rules for plans, as local notes (`RecordedRules`) | subcommand | done |
 | How a registered switch or plan ended, shown once at the next session start (`EndReports`) | hook | done |
 | Estimate of when the active account runs out (`UsageTracker`; `usage-update` reads the session logs in its own process) | hook, mcp, subcommand | done |
+| One program per plugin version, and removal of versions that nothing uses (wrapper, `ProgramVersions`; runs in `usage-update`) | shared | done |
 | `schemaVersion` guard, 5 s timeout, fail-open messages (`Reader`) | shared | done |
 
-All entry points are subcommands of one Swift binary (`Sources/`), reached through `bin/cswap-connector-wrapper.sh`, which downloads the release binary for the plugin version into `${CLAUDE_PLUGIN_DATA}/bin`. Set `CSWAP_CONNECTOR_BIN` to a local build to bypass the download.
+All entry points are subcommands of one Swift binary (`Sources/`), reached through `bin/cswap-connector-wrapper.sh`, which downloads the release binary for the plugin version into `${CLAUDE_PLUGIN_DATA}/versions/<version>`. Set `CSWAP_CONNECTOR_BIN` to a local build to bypass the download.
 
 ## Boundaries
 
@@ -40,7 +41,9 @@ All entry points are subcommands of one Swift binary (`Sources/`), reached throu
 - `--replace` stops the running plan first and restarts it if anything fails. Two watchers must never run at once.
 - A plan stores an attempt before it runs `cswap switch`. That is how it tells its own switch from a manual one after a crash.
 - Only `AccountSwitcher` runs `cswap switch`; `ReaderTests` scans the sources for it. No hook starts `switch-at`, and no MCP tool switches.
-- A LaunchAgent written by an older version starts the binary of the current one after an update, so `--registered` and its arguments must keep working, and so must the stored `*.plan.json`.
+- A registration starts the program of the version that wrote it, until it ends. `--status`, `--cancel` and `--replace` of a newer version read its arguments and its `*.plan.json`, so both must keep working.
+- `${CLAUDE_PLUGIN_DATA}/bin` belongs to 0.6.0 and older: their open sessions replace the program there, and their registrations start it. Never read, write or remove it.
+- When the wrapper makes a new file in a version folder, add it to `ProgramVersions.remove`, or no old version is removed any more. Never let the clean-up run at a prompt.
 - Never try `--background` out under the default label. Set `CSWAP_CONNECTOR_AGENT_LABEL` and put a fake `cswap` first on `PATH`.
 - Failed switches are spaced out by `RetryWait` (1, 2, 5, then every 10 minutes), because frequent switching can get accounts flagged. Never retry a switch at every read. For the same reason, tests and manual checks never run a real switch; see the root `CLAUDE.md`.
 - The estimate is for display. `UsageEstimateTests` checks that no deciding file names it.

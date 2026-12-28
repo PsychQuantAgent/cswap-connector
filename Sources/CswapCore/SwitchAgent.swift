@@ -54,7 +54,7 @@ public struct SwitchAgent {
     // MARK: - Commands
 
     /// Writes the LaunchAgent, starts it, and returns once launchd reports it running.
-    /// `binary` must be a path that a plugin update keeps, so not one in the plugin cache.
+    /// `binary` must be a path that a plugin update keeps with the same version in it: that of the running program, not one in the plugin cache.
     public func register(
         _ options: SwitchAtOptions, binary: String, cswap: String, environment: [String: String]
     ) -> Result<String, SwitchAgentError> {

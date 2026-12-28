@@ -250,7 +250,10 @@ struct WrapperTests {
         let process = Process()
         process.executableURL = Self.plugin.appendingPathComponent("bin/cswap-connector-wrapper.sh")
         process.arguments = [subcommand]
-        process.environment = ["PATH": "/usr/bin:/bin:/usr/sbin", "HOME": temporaryDirectory().path].merging(environment) { $1 }
+        let home = temporaryDirectory()
+        // First on PATH, so that no download can reach the network.
+        try FileManager.default.createSymbolicLink(at: home.appendingPathComponent("curl"), withDestinationURL: URL(fileURLWithPath: "/usr/bin/false"))
+        process.environment = ["PATH": "\(home.path):/usr/bin:/bin:/usr/sbin", "HOME": home.path].merging(environment) { $1 }
         let err = Pipe()
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = FileHandle.nullDevice
@@ -264,7 +267,9 @@ struct WrapperTests {
     func `Only switch-at reports a failure in its exit code`(subcommand: String, code: Int32) throws {
         // A recent failed download, so the wrapper gives up without trying again.
         let data = temporaryDirectory()
-        let bin = data.appendingPathComponent("bin")
+        let manifest = try JSONSerialization.jsonObject(with: Data(contentsOf: Self.plugin.appendingPathComponent(".claude-plugin/plugin.json")))
+        let version = try #require((manifest as? [String: Any])?["version"] as? String)
+        let bin = data.appendingPathComponent("versions/\(version)")
         try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
         try String(Int(Date().timeIntervalSince1970)).write(to: bin.appendingPathComponent("last-download-failure"), atomically: true, encoding: .utf8)
 

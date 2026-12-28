@@ -7,13 +7,15 @@ final class WrapperInstallTests {
     let root = temporaryDirectory()
     var plugin: URL { root.appendingPathComponent("a plugin") }
     var data: URL { root.appendingPathComponent("data") }
-    var lock: URL { data.appendingPathComponent("bin/install.lock") }
+    /// Where this version is installed.
+    var folder: URL { data.appendingPathComponent("versions/\(version)") }
+    var lock: URL { folder.appendingPathComponent("install.lock") }
     var requests: [String] { lines(root.appendingPathComponent("requests")) }
     let version = "9.9.9"
 
     init() throws {
         let files = FileManager.default
-        for dir in ["stubs", "release", "a plugin/bin", "a plugin/.claude-plugin", "data/bin"] {
+        for dir in ["stubs", "release", "a plugin/bin", "a plugin/.claude-plugin", "data"] {
             try files.createDirectory(at: root.appendingPathComponent(dir), withIntermediateDirectories: true)
         }
         try files.copyItem(at: WrapperTests.plugin.appendingPathComponent("bin/cswap-connector-wrapper.sh"),
@@ -24,9 +26,11 @@ final class WrapperInstallTests {
         for last; do :; done
         for arg; do case "$arg" in https:*) url="$arg" ;; esac; done
         echo "$url" >> "\(root.path)/requests"
-        file="\(root.path)/release/${url##*/}"
+        version="${url%/*}"; release="\(root.path)/release-${version##*/v}"
+        [ -d "$release" ] || release="\(root.path)/release"
+        file="$release/${url##*/}"
         case "$url" in
-          *.sha256) shasum -a 256 "\(root.path)/release/cswap-connector" ;;
+          *.sha256) shasum -a 256 "$release/cswap-connector" ;;
           *) sleep "$(cat "\(root.path)/delay" 2>/dev/null || echo 0)"; [ -f "$file" ] || exit 22; cp "$file" "$last" ;;
         esac
         """)
@@ -81,10 +85,10 @@ final class WrapperInstallTests {
         return condition()
     }
 
-    var installed: Bool { lines(data.appendingPathComponent("bin/version")) == [version] }
+    var installed: Bool { FileManager.default.isExecutableFile(atPath: folder.appendingPathComponent("cswap-connector").path) }
     var locked: Bool { FileManager.default.fileExists(atPath: lock.path) }
     var leftovers: [String] {
-        ((try? FileManager.default.contentsOfDirectory(atPath: data.appendingPathComponent("bin").path)) ?? []).filter { $0.hasPrefix("download.") }
+        ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).filter { $0.hasPrefix("download.") }
     }
 
     // MARK: - First session after an install (#6)
@@ -129,7 +133,7 @@ final class WrapperInstallTests {
         let gone = try start("/usr/bin/true", [])
         _ = gone.finish()
         try FileManager.default.createDirectory(at: lock, withIntermediateDirectories: true)
-        try write("data/bin/install.lock/pid", "\(gone.process.processIdentifier)\n")
+        try write("data/versions/9.9.9/install.lock/pid", "\(gone.process.processIdentifier)\n")
 
         _ = try wrapper("session-context").finish()
         #expect(waitUntil { installed && !locked })
@@ -163,7 +167,7 @@ final class WrapperInstallTests {
     @Test func `A wrong checksum is not installed`() throws {
         try stub("shasum", "echo \"$RANDOM$$  x\"")
         #expect(try wrapper("switch-at", "--status").finish().code == 7)
-        #expect(!FileManager.default.fileExists(atPath: data.appendingPathComponent("bin/cswap-connector").path))
+        #expect(!FileManager.default.fileExists(atPath: folder.appendingPathComponent("cswap-connector").path))
     }
 
     // MARK: - Versions

@@ -13,6 +13,7 @@ Subcommands:
                     or run a plan of several such switches in order
   plan-rules        Record, list and remove the user's rules for switch plans
   usage-update      Read what is new in Claude Code's session logs, for the estimate; the others start it
+                    Also removes old versions of this program that nothing uses
 
 switch-at is the only subcommand that switches accounts, and only at the user's request.
 Its exit codes are listed below. plan-rules has its own; every other subcommand exits 0.
@@ -141,6 +142,8 @@ case "mcp":
     await MCPServer.run(tracker)
 case "usage-update":
     UsageTracker.update(root: pluginDataRoot(), environment: ProcessInfo.processInfo.environment)
+    // Here because no hook waits long for this process, and it runs at session starts, not at prompts.
+    ProgramVersions(agent: SwitchAgent(label: agentLabel(), dataRoot: pluginDataRoot())).removeUnused()
 case "plan-rules":
     let outcome = RecordedRules(root: pluginDataRoot()).run(Array(arguments.dropFirst()), now: Date())
     if outcome.exit.isError {
