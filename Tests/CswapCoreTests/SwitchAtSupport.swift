@@ -49,11 +49,13 @@ func accounts(_ json: String) -> [Account] {
 
 /// A fake cswap that plays back `list` responses in order (the last one repeats)
 /// and records every call. `switch` responses play back the same way. It never starts a process.
+/// Never replace it with the real cswap: frequent account switching can get accounts flagged.
 final class ScriptedCswap: CommandRunner, @unchecked Sendable {
     private var lists: [StubRunner.Response]
     private var onSwitch: [StubRunner.Response]
     /// Runs after a `list` call is recorded and before it answers.
     var onRead: () -> Void = {}
+    var onSwitchCall: () -> Void = {}
     private(set) var calls: [[String]] = []
     private(set) var timeouts: [TimeInterval] = []
 
@@ -68,7 +70,7 @@ final class ScriptedCswap: CommandRunner, @unchecked Sendable {
     func run(_ executable: String, _ arguments: [String], timeout: TimeInterval) throws -> CommandResult {
         calls.append(arguments)
         timeouts.append(timeout)
-        if arguments.first == "list" { onRead() }
+        if arguments.first == "list" { onRead() } else { onSwitchCall() }
         let response = arguments.first == "list" ? Self.next(&lists) : Self.next(&onSwitch)
         switch response {
         case .result(let code, let out): return CommandResult(exitCode: code, stdout: Data(out.utf8))
@@ -89,9 +91,11 @@ final class SwitchAtHarness {
     private(set) var clock = start
     private(set) var sleeps: [TimeInterval] = []
     private(set) var lines: [String] = []
+    private(set) var switchTimes: [Date] = []
 
     init(_ cswap: ScriptedCswap) {
         self.cswap = cswap
+        cswap.onSwitchCall = { [unowned self] in switchTimes.append(clock) }
     }
 
     var beforeRead: () -> Void {

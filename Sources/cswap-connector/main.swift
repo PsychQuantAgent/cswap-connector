@@ -9,7 +9,8 @@ Subcommands:
   stop-failure      StopFailure hook: record cswap's proposed account after a rate limit
   pending-hint      UserPromptSubmit hook: hand a recorded proposal to Claude once
   mcp               Run the read-only stdio MCP server (cswap_usage, cswap_switch_preview)
-  switch-at         Switch to a named account once the active one reaches a given usage
+  switch-at         Switch to a named account once the active one reaches a given usage,
+                    or run a plan of several such switches in order
 
 switch-at is the only subcommand that switches accounts, and only at the user's request.
 Its exit codes are listed below; every other subcommand exits 0.
@@ -34,10 +35,14 @@ func emit(_ text: String) {
     FileHandle.standardOutput.write(Data((text + "\n").utf8))
 }
 
+func agentLabel() -> String {
+    ProcessInfo.processInfo.environment[SwitchAgent.labelVariable] ?? SwitchAgent.defaultLabel
+}
+
 /// Not a hook, so its outcome is its exit code.
 func runSwitchAt(_ arguments: [String]) -> Int32 {
     let environment = ProcessInfo.processInfo.environment
-    let agent = SwitchAgent(label: environment[SwitchAgent.labelVariable] ?? SwitchAgent.defaultLabel, dataRoot: pluginDataRoot())
+    let agent = SwitchAgent(label: agentLabel(), dataRoot: pluginDataRoot())
     let stamped = { (line: String) in emit("\(SwitchAt.timestamp(Date())) \(line)") }
     let switchAt = SwitchAt(log: stamped)
 
@@ -56,6 +61,14 @@ func runSwitchAt(_ arguments: [String]) -> Int32 {
         }
     }
 
+    /// The programs a LaunchAgent needs, and what to do with them.
+    func register(_ body: (_ binary: String, _ cswap: String) -> Result<String, SwitchAgentError>) -> Int32 {
+        guard let cswap = ProcessRunner().resolve("cswap")?.path, let binary = Bundle.main.executablePath else {
+            return end(SwitchAtOutcome(exit: .cannotRead, line: ReaderFailure.cswapNotFound.message))
+        }
+        return report(body(binary, cswap))
+    }
+
     switch SwitchAtCommand.parse(arguments, now: Date()) {
     case .failure(let error):
         return end(SwitchAtOutcome(exit: .badArguments, line: error.message))
@@ -69,15 +82,28 @@ func runSwitchAt(_ arguments: [String]) -> Int32 {
         case .failure(let outcome):
             return end(outcome)
         case .success(let checked):
-            guard let cswap = ProcessRunner().resolve("cswap")?.path, let binary = Bundle.main.executablePath else {
-                return end(SwitchAtOutcome(exit: .cannotRead, line: ReaderFailure.cswapNotFound.message))
-            }
-            return report(agent.register(checked, binary: binary, cswap: cswap, environment: environment))
+            return register { agent.register(checked, binary: $0, cswap: $1, environment: environment) }
+        }
+    case .success(.previewPlan(let steps, let until, let interval)):
+        return end(SwitchAt(log: emit).preview(steps: steps, until: until, interval: interval))
+    case .success(.registerPlan(let plan)):
+        switch switchAt.check(plan) {
+        case .failure(let outcome):
+            return end(outcome)
+        case .success(let text):
+            emit(text)
+            return register { agent.register(plan, binary: $0, cswap: $1, environment: environment) }
         }
     case .success(.resume(let options)):
-        stamped(switchAt.resume(options, until: options.until ?? .distantPast).line)
-        agent.finish()
+        let outcome = switchAt.resume(options, until: options.until ?? .distantPast)
+        stamped(outcome.line)
+        agent.finish(reporting: options.report(outcome.line, at: Date()))
         // launchd starts it again after any other exit code.
+        return 0
+    case .success(.resumePlan(let plan)):
+        let ended = agent.run(plan, with: switchAt)
+        stamped(ended.line)
+        agent.finish(reporting: ended.report)
         return 0
     case .success(.status):
         emit(agent.status())
@@ -90,7 +116,7 @@ func runSwitchAt(_ arguments: [String]) -> Int32 {
 let arguments = CommandLine.arguments.dropFirst()
 switch arguments.first {
 case "session-context":
-    emit(SessionContext.output(reader: Reader()))
+    emit(SessionContext.output(reader: Reader(), reports: EndReports(root: pluginDataRoot(), label: agentLabel())))
 case "stop-failure":
     let input = HookInput.read(from: readStdin())
     emit(StopFailureHook.handle(error: input.error, sessionID: input.sessionID, reader: Reader(), store: PendingStore(root: pluginDataRoot())))

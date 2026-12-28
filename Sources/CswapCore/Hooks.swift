@@ -23,12 +23,16 @@ public func failOpenLine(_ failure: ReaderFailure) -> String {
 
 public enum SessionContext {
     /// Returns the hook's stdout JSON. Never throws; failures become one line.
-    public static func output(reader: Reader, block: AccountsBlock = AccountsBlock()) -> String {
-        let context: String
+    /// Also hands over, once, how a registered switch or plan ended.
+    public static func output(reader: Reader, block: AccountsBlock = AccountsBlock(), reports: EndReports? = nil) -> String {
+        var context: String
         switch reader.accounts() {
         case .success(let accounts): context = block.render(accounts)
         case .failure(let failure): context = failOpenLine(failure)
         }
+        // After the read, which can take 5 s: a hook that is stopped there must not have taken a report.
+        let ended = reports?.take() ?? []
+        if !ended.isEmpty { context = ([context] + ended + [EndReports.instruction]).joined(separator: "\n\n") }
         return jsonString([
             "hookSpecificOutput": [
                 "hookEventName": "SessionStart",

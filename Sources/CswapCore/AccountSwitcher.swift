@@ -15,22 +15,28 @@ public struct AccountSwitcher: Sendable {
         self.executable = executable
     }
 
-    /// Returns cswap's error, or nil when it reported none. The caller must still
-    /// read the account list to know which account is active.
-    func switchTo(_ email: String) -> String? {
+    struct Reply: Equatable {
+        /// cswap's error, or nil when it reported none.
+        var error: String?
+        /// False when cswap was stopped at the timeout: what it started may still take effect.
+        var exited = true
+    }
+
+    /// The caller must still read the account list to know which account is active.
+    func switchTo(_ email: String) -> Reply {
         do {
             // --json never prompts.
             let result = try runner.run(executable, ["switch", email, "--json"], timeout: Self.timeout)
             if let message = (try? JSONDecoder().decode(Envelope.self, from: result.stdout))?.error?.message {
-                return message.split(whereSeparator: \.isNewline).joined(separator: " ")
+                return Reply(error: message.split(whereSeparator: \.isNewline).joined(separator: " "))
             }
-            return result.exitCode == 0 ? nil : "exit code \(result.exitCode)"
+            return Reply(error: result.exitCode == 0 ? nil : "exit code \(result.exitCode)")
         } catch CommandFailure.notFound {
-            return "not found"
+            return Reply(error: "not found")
         } catch CommandFailure.timedOut {
-            return "no answer within \(Int(Self.timeout)) s"
+            return Reply(error: "no answer within \(Int(Self.timeout)) s", exited: false)
         } catch {
-            return String(describing: error)
+            return Reply(error: String(describing: error))
         }
     }
 }
