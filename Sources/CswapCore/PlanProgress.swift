@@ -151,8 +151,8 @@ public struct PlanProgress: Codable, Equatable, Sendable {
         return next
     }
 
-    /// The attempt to switch to `email` worked.
-    func confirming(_ email: String) -> PlanProgress {
+    /// The attempt to switch to `email` worked, as seen at `now`.
+    func confirming(_ email: String, at now: Date) -> PlanProgress {
         guard var made = attempts.first(where: { $0.to == email }) else { return self }
         made.finished = true
         made.error = nil
@@ -162,8 +162,8 @@ public struct PlanProgress: Codable, Equatable, Sendable {
         next.retry = RetryWait()
         next.current = email
         next.since = made.startedAt
-        // A reset before its turn does not count for its time in use.
-        if hasReset(email, made.startedAt) != nil { next.resets[email] = nil }
+        // A reset before its turn, or while the switch ran, does not count for its time in use.
+        if hasReset(email, now) != nil { next.resets[email] = nil }
         return next
     }
 

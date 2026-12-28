@@ -8,7 +8,7 @@ extension SwitchAgentTests {
     func onC() throws -> PlanProgress {
         _ = try registerPlan().get()
         let made = PlannedSwitch(from: a, to: c, startedAt: start, fromUsed: "99%", toUsed: "5%", skipped: [])
-        let progress = agent.progress.load()!.trying(made).confirming(c)
+        let progress = agent.progress.load()!.trying(made).confirming(c, at: start)
         agent.progress.save(progress)
         agent.question.write("a question")
         log("the old log\n")

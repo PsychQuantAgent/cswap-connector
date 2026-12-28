@@ -24,7 +24,7 @@ struct PlanDecisionTests {
 
     /// The plan left `a` for `target`.
     func after(_ target: String, plan: SwitchPlan = makePlan()) -> PlanProgress {
-        fresh(plan).trying(attempt(a, target)).confirming(target)
+        fresh(plan).trying(attempt(a, target)).confirming(target, at: start)
     }
 
     @Test func `Below the leave condition it stays`() {
@@ -140,7 +140,7 @@ struct PlanDecisionTests {
     // MARK: - Ending
 
     @Test func `It ends on the last unused account`() {
-        let progress = after(b).trying(attempt(b, c)).confirming(c)
+        let progress = after(b).trying(attempt(b, c)).confirming(c, at: start)
         #expect(decide(makePlan(), progress, active: c, [99, 99, 5]) == .stop(.lastAccount))
         // Also when nothing can be read: a crash after the last switch must not keep the plan alive.
         #expect(PlanDecision.decide(plan: makePlan(), progress: progress, accounts: nil, now: start) == .stop(.lastAccount))

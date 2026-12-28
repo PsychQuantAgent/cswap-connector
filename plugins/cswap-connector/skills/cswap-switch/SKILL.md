@@ -157,7 +157,7 @@ Show, in the user's language:
 - the end time, and every assumption you made;
 - **the resets before an account's turn.** For each account under `ask the user`, give its reset time and ask: keep its place, or move to the end after the reset? After the reset it has a whole new week, so moving it to the end lets the others go first. The answer becomes `--after-reset keep` or `--after-reset end` after that `--account`. Without an answer it keeps its place, and leave the option out;
 - **what the order can lose.** If the dry run names another order that can save more, show both with what each can lose, and recommend one. An account marked `to the end if it resets before its turn` there needs `--after-reset end`. The user's order stays unless the user changes it;
-- the cases of R1 to R10 that matter for this plan, in plain words. Show all ten when the user asks what happens if something goes wrong.
+- **every case of R1 to R10 that this plan can take**, in plain words, and what happens in it. Leave a case out only if it cannot occur in this plan.
 
 Ask the open questions together.
 

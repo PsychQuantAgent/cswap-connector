@@ -362,7 +362,7 @@ struct SwitchAgentTests {
     @Test func `Status shows the step and every account of a plan`() {
         _ = registerPlan()
         let made = PlannedSwitch(from: a, to: c, startedAt: start + 60, fromUsed: "99%", toUsed: "5%", skipped: [SkippedAccount(email: b, reason: "100%")])
-        let progress = agent.progress.load()!.trying(made).confirming(c)
+        let progress = agent.progress.load()!.trying(made).confirming(c, at: start)
         agent.progress.save(progress)
         let time = SwitchAt.timestamp(start + 60)
         #expect(agent.status() == """

@@ -36,6 +36,8 @@ final class PlanHarness: CommandRunner, @unchecked Sendable {
     private(set) var questions: [String] = []
     var readable = true
     var behaviour: [SwitchBehaviour] = []
+    /// How long each `cswap switch` runs.
+    var switchTakes: TimeInterval = 0
     /// Runs before each read, to move usage or time on.
     var beforeRead: () -> Void = {}
     private(set) var switches: [String] = []
@@ -54,6 +56,7 @@ final class PlanHarness: CommandRunner, @unchecked Sendable {
         let target = arguments[1]
         switches.append(target)
         switchTimes.append(clock)
+        clock += switchTakes
         switch behaviour.isEmpty ? .works : behaviour.removeFirst() {
         case .works: active = target
         case .fails: return CommandResult(exitCode: 1, stdout: Data(#"{"schemaVersion":1,"error":{"message":"Keychain locked"}}"#.utf8))

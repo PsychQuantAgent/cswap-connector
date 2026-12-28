@@ -202,7 +202,7 @@ struct SwitchPlanRunTests {
     // MARK: - Restarts and crashes
 
     @Test func `A restart continues with the account in use`() {
-        h.store.save(PlanProgress(plan: makePlan(), startedAt: start).trying(attempt(a, b)).confirming(b))
+        h.store.save(PlanProgress(plan: makePlan(), startedAt: start).trying(attempt(a, b)).confirming(b, at: start))
         h.active = b
         h.used = [0, 99, 5]
         let progress = h.resume()
@@ -263,7 +263,7 @@ struct SwitchPlanRunTests {
     }
 
     @Test func `Progress of another plan is not used`() {
-        h.store.save(PlanProgress(plan: makePlan([.usage(50), .usage(50), .usage(50)]), startedAt: start).trying(attempt(a, b)).confirming(b))
+        h.store.save(PlanProgress(plan: makePlan([.usage(50), .usage(50), .usage(50)]), startedAt: start).trying(attempt(a, b)).confirming(b, at: start))
         h.beforeRead = { [h] in if h.at(1) { h.active = c } }
         #expect(h.resume().switches.isEmpty)
         #expect(h.lines.contains("no stored progress for this plan; starting with its first account"))

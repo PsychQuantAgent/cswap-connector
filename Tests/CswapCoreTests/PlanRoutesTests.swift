@@ -63,6 +63,22 @@ struct PlanRoutesTests {
         #expect(h.resume(plan(.expiringFirst, first: leave)).switches.map(\.startedAt) == [hours(6)])
     }
 
+    @Test(arguments: sets, [PlanHarness.SwitchBehaviour.works, .worksButTimesOut])
+    func `R8 An account that resets while the switch to it runs is not left again at once`(rules: PlanRules, behaviour: PlanHarness.SwitchBehaviour) {
+        let reset = start + 2 * 3600 + 5
+        h.resets[b] = reset
+        h.switchTakes = 10
+        h.behaviour = [behaviour]
+        h.beforeRead = { [h] in
+            if h.at(2) { h.used[0] = 100 }
+            if h.clock >= reset { h.used[1] = 0; h.resets[b] = reset + 7 * 86400 }
+            endByHand(8)
+        }
+        let progress = h.resume(plan(rules))
+        #expect(h.switchTimes == [hours(2)])
+        #expect(progress.switches.map(\.to) == [b])
+    }
+
     @Test(arguments: sets)
     func `R3 A manual switch to the next account ends the plan`(rules: PlanRules) {
         h.beforeRead = { [h] in if h.at(1) { h.active = b } }

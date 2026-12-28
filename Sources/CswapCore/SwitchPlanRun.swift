@@ -149,7 +149,7 @@ extension SwitchAt {
         }
 
         func confirm(_ email: String) {
-            _ = save(progress.confirming(email))
+            _ = save(progress.confirming(email, at: now()))
             guard let made = progress.switches.last else { return }
             log("switched: \(made.to) is now active (\(made.from) \(made.fromUsed), \(made.to) \(made.toUsed))")
         }
