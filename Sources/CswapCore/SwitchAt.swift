@@ -49,14 +49,14 @@ public struct SwitchAt {
 
     Starts on the first account, which must be the active one. Each --at belongs to
     the --account before it: a usage at which to leave that account (default: 99),
-    or a time at which to leave it whatever its usage is. Then the plan switches to
-    the first account in the list that it has not used yet and that is below its
-    own limit (99 for an account with a time). A full account is passed over and
-    can be taken at a later switch, once its window has reset. An account whose
-    usage cannot be read is not taken. While no account can be taken, the plan
-    waits. A failed switch is tried again at the next read. The plan ends when it
-    has switched to its last unused account, when --until passes, when someone
-    switches by hand, or with --cancel.
+    or a time at which to leave it, or earlier if it reaches 99 before then. Then
+    the plan switches to the first account in the list that it has not used yet and
+    that is below its own limit (99 for an account with a time). A full account is
+    passed over and can be taken at a later switch, once its window has reset. An
+    account whose usage cannot be read is not taken. While no account can be taken,
+    the plan waits. A failed switch is tried again at the next read. The plan ends
+    when it has switched to its last unused account, when --until passes, when
+    someone switches by hand, or with --cancel.
 
     Options
 

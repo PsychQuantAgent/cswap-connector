@@ -24,11 +24,11 @@
 
 ### Each --at belongs to the --account before it
 
-An account and its leave condition stay next to each other in the command the user confirms. `--at` takes a percentage or an ISO 8601 time with an offset. A time replaces the percentage: the account is left at that time, not earlier, even when it is full.
+An account and its leave condition stay next to each other in the command the user confirms. `--at` takes a percentage or an ISO 8601 time with an offset. With a time, the account is left at that time or when it is full, whichever comes first: staying on a full account would leave the user's sessions blocked, which is what a plan exists to prevent.
 
 ### The limit of an account with a time is 99
 
-Whether an unused account is full needs a percentage. An account with a time has none of its own, so the default applies. Once its time has passed it cannot be taken, because it would be left at once.
+Whether an account is full needs a percentage, both to leave it and to pass it over. An account with a time has none of its own, so the default applies. Once its time has passed it cannot be taken, because it would be left at once.
 
 ### --background needs --until
 

@@ -20,7 +20,7 @@ A plan carries out several account switches that the user agreed to at once: it 
 
 ### Requirement: The next account is the first unused one below its limit
 
-When the leave condition of the account in use is met, the plan SHALL switch to the first account in plan order that it has not used yet and whose usage is known and below its own limit. The limit of an account with a leave time is 99. An account whose leave time has passed SHALL NOT be taken. An account that is passed over SHALL stay unused. When no account qualifies, the plan SHALL wait and read again. It SHALL NOT use an account again that it has left, and SHALL NOT leave an account because another one has reset.
+When the leave condition of the account in use is met, the plan SHALL switch to the first account in plan order that it has not used yet and whose usage is known and below its own limit. The limit of an account with a leave time is 99, and the leave condition of such an account is met at that time or when it reaches this limit, whichever comes first. An account whose leave time has passed SHALL NOT be taken. An account that is passed over SHALL stay unused. When no account qualifies, the plan SHALL wait and read again. It SHALL NOT use an account again that it has left, and SHALL NOT leave an account because another one has reset.
 
 #### Scenario: Skipped, reset, used later
 
@@ -42,8 +42,13 @@ When the leave condition of the account in use is met, the plan SHALL switch to 
 
 #### Scenario: Leave time
 
-- **WHEN** the leave condition of the account in use is a time
-- **THEN** the plan leaves it at the first check at or after that time, whatever its usage is, and not before
+- **WHEN** the leave condition of the account in use is a time and its usage stays below 99
+- **THEN** the plan leaves it at the first check at or after that time, and not before
+
+#### Scenario: Full before its leave time
+
+- **WHEN** the account in use has a leave time and reaches 99 before then
+- **THEN** the plan leaves it at once
 
 ### Requirement: Only readings decide
 
@@ -51,7 +56,7 @@ A decision SHALL use only the plan, its stored progress, the usage and reset tim
 
 #### Scenario: Stale usage of the account in use
 
-- **WHEN** the usage of the account in use is not known and its leave condition is a usage
+- **WHEN** the usage of the account in use is not known and no leave time has come
 - **THEN** the plan does not switch
 
 ### Requirement: A plan ends in one of four ways

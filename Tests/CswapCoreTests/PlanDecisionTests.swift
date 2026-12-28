@@ -77,12 +77,18 @@ struct PlanDecisionTests {
 
     // MARK: - Time-based conditions
 
-    @Test func `A time condition ignores the usage and fires at its time`() {
+    @Test func `An account with a leave time is left at that time`() {
         let plan = makePlan([.time(start + 3600), .usage(99), .usage(99)])
-        #expect(decide(plan, [100, 5, 5]) == .wait(.staying))
-        #expect(decide(plan, [100, 5, 5], now: start + 3599) == .wait(.staying))
+        #expect(decide(plan, [98.9, 5, 5], now: start + 3599) == .wait(.staying))
+        #expect(decide(plan, [nil, 5, 5], now: start + 3599) == .wait(.staying))
         #expect(decide(plan, [10, 5, 5], now: start + 3600) == .switchTo(b, skipping: []))
         #expect(decide(plan, [nil, 5, 5], now: start + 3600) == .switchTo(b, skipping: []))
+    }
+
+    @Test func `An account with a leave time is left earlier when it is full`() {
+        let plan = makePlan([.time(start + 3600), .usage(99), .usage(99)])
+        #expect(decide(plan, [99, 5, 5]) == .switchTo(b, skipping: []))
+        #expect(decide(plan, [99, 100, 100]) == .wait(.noneAvailable))
     }
 
     @Test func `An account whose leave time has passed is not taken`() {

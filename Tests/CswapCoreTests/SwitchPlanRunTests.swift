@@ -195,7 +195,7 @@ struct SwitchPlanRunTests {
         plan until \(SwitchAt.timestamp(planEnd)), checking every 60 s:
           1. a@example.com: 99% now, leaves at 99%
           2. b@example.com: 100% now, leaves at 99%
-          3. c@example.com: 5% now, leaves at \(SwitchAt.timestamp(start + 7200))
+          3. c@example.com: 5% now, leaves at \(SwitchAt.timestamp(start + 7200)) or at 99%, whichever comes first
         """])
         #expect(h.switches.isEmpty)
     }

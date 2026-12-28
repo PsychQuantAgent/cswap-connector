@@ -47,12 +47,9 @@ public enum PlanDecision: Equatable, Sendable {
     }
 
     private static func isMet(_ condition: LeaveCondition, _ reading: UsageReading, _ now: Date) -> Bool {
-        switch condition {
-        case .time(let date): return now >= date
-        case .usage(let limit):
-            guard case .known(let used) = reading else { return false }
-            return used >= limit
-        }
+        if let time = condition.time, now >= time { return true }
+        guard case .known(let used) = reading else { return false }
+        return used >= condition.limit
     }
 
     /// Why an unused account cannot be taken now, or nil when it can.

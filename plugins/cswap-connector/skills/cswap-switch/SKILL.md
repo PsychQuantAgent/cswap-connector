@@ -116,7 +116,7 @@ CLAUDE_PLUGIN_DATA="${CLAUDE_PLUGIN_DATA}" "${CLAUDE_PLUGIN_ROOT}/bin/cswap-conn
   --account a@example.com --account b@example.com --at 95 --account c@example.com --at 2026-01-31T14:00:00+08:00 --dry-run
 ```
 
-`--at` belongs to the `--account` before it. With a time, the account is left at that time whatever its usage is, so it is kept even when it is full. Without `--until`, the plan ends at the latest 7-day reset of its accounts.
+`--at` belongs to the `--account` before it. With a time, the account is left at that time, or at 99% if that comes first. Without `--until`, the plan ends at the latest 7-day reset of its accounts.
 
 **3. Show it and ask once.** Show a table with the account, its usage now, its weekly reset time and its leave condition, in order. Below it, state the end time and what the plan does not cover:
 
