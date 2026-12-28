@@ -216,6 +216,13 @@ struct SameEmailTests {
         for text in [text, json, agreed, h.hints.forNewSession() ?? ""] { #expect(!text.contains("org-") && !text.isEmpty) }
     }
 
+    @Test func `The names fit into the three lines of the dialog`() {
+        h.set { $0.rules.goOnWithoutAnswer = true }
+        let lines = (QueueText.agreement(from: nil, to: h.queue) ?? "").split(separator: "\n", omittingEmptySubsequences: false)
+        #expect(lines.count == 3 && lines.allSatisfy { $0.count <= 90 }, "\(lines)")
+        #expect(lines.last == "All Claude Code sessions change with it. This holds until you change it.")
+    }
+
     // spectra-scenario: account-identity / The same plan / The number is shown
     @Test(arguments: ["Max 20x", nil])
     func `With the same plan or an unknown one the number is shown`(plan: String?) {

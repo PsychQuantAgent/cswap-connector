@@ -99,6 +99,16 @@ struct QueueSwitchTests {
         #expect(h.subject.answer(a).line.contains("The queue is paused now"))
     }
 
+    @Test func `Set over a queue that exists keeps its switches`() {
+        h.set()
+        #expect(h.subject.answer(b).exit == .switched)
+        h.pass(minutes: 1)
+        #expect(h.subject.change(.set([c, b, a], once: false)).exit == .switched)
+        #expect(h.queue?.switches == [start])
+        h.pass(minutes: 1)
+        #expect(h.subject.answer(c).line.contains("less than 3 minutes ago") && h.active == b)
+    }
+
     @Test func `A switch in advance counts the switches before it, and they are forgotten after an hour`() {
         func register(_ from: String, _ to: String) -> SwitchAtOutcome {
             h.subject.register(SwitchAtOptions(from: from, to: to, at: 95, until: h.clock + 86400, interval: 60, dryRun: false), h.list)
