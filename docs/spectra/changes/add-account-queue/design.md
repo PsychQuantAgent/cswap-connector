@@ -43,7 +43,9 @@ It checks first which account is in use. If cswap names another one than the fil
 | Another account has quota that expires before that of the account in use, in 2 days, 1 day or 12 hours | once each |
 | New order, a pause | once |
 
-Every asked point is stored with the reset time of its window, so it counts again after a reset. A question also marks all earlier points as asked, so only the latest one is asked when several have passed. An account that is taken at 80 or more gets its question at 95. If a pause or a new order is open, nothing else is asked.
+Every asked point is stored with the reset time of its window, so it counts again after a reset. A question also marks all earlier points as asked, so only the latest one is asked when several have passed. An account that is taken at 80 or more gets its question at 95. A pause or a new order is told first; the next question comes at a later look.
+
+In the last hour before the 7-day reset of the account in use, its 7-day usage is no reason: the user decided for the plans that this quota may be used up. For the same reason a queue that goes on leaves the account in that hour only when its limit was really reached.
 
 A question needs an account to go to. The program offers only an account whose usage is known, that has **at least 10%** of its 7-day quota left, whose 7-day window lasts at least 1 more hour, and whose 5-hour window is not full (or resets within 1 hour). Below 10%, all open sessions would send their conversations again for little quota. Without such an account nothing is asked, and the point stays open until there is one. An account that the user names is refused only from 99%.
 
@@ -51,9 +53,11 @@ The issue names no percentage for the 5-hour window. At 80% it could lead to a q
 
 ### At a break, at most every 10 minutes, cswap is read once
 
-The issue asks for stored readings. cswap already stores them: it serves a reading for some minutes before it asks again. A second store in the plugin would add nothing, and today's `usage-readings.json` holds only the account in use. So the hook reads `cswap list --json` itself, but only when 10 minutes have passed since the last look of any session, and only at a break. The answer is on the screen by then; the hook adds the time of one read, at most 5 s.
+The hook reads `cswap list --json` itself, but only when 10 minutes have passed since the last look of any session, and only at a break. The answer is on the screen by then; the hook adds the time of one read, at most 5 s.
 
 If the read fails, or cswap says that a usage is not current, that account is unknown. An unknown usage is never a reason and never offered, so nothing is asked and the next look comes 10 minutes later. When the limit is reached before that, `stop-failure` proposes the next account as it does today.
+
+What a look read is stored with its time in `queue.json`. Every other read of cswap by the plugin (a session start, `cswap_usage`) brings the stored queue up to date in the same way, when the lock is free. So the queue can be shown when cswap does not answer. `queue show` reads cswap when the stored usage is older than 1 minute.
 
 ### The fast way out needs a clock, and two files give one
 
@@ -87,19 +91,23 @@ An attempt that was stored but not confirmed is settled by the next look: if the
 
 `queue rules --go-on` writes a LaunchAgent with `StartInterval` 120. Each start is one look: read cswap, perhaps switch, exit. All state is in the file, so a crash, a restart and sleep need no code of their own. `--wait` and `stop` remove it. While the queue is paused, a start ends at once.
 
-It switches when the account in use reaches `leaveAt`, by default 99, to the first account that can be taken and is below `leaveAt`. The questions at 80 and 95 still come before that. So "without an answer" means: at the point where the sessions would stop. Expiring quota is only a question, never a switch. If no account can be taken, it stays. A failed switch is tried again after 1, 2, 5 and then every 10 minutes, as today.
+It switches when the account in use reaches `leaveAt`, by default 99, to the first account that can be taken and is below `leaveAt`. `leaveAt` can be 40 to 99.9, or 100, which means that the limit was really reached: the account shows at least 99%, and Claude Code logged the error of a request that this limit stopped. The logs are read only when that decides, and only from the last look on. The questions at 80 and 95 still come before that. So "without an answer" means: at the point where the sessions would stop. Expiring quota is only a question, never a switch. If no account can be taken, it stays. A failed switch is tried again after 1, 2, 5 and then every 10 minutes, as today.
 
-This is the user's agreement to later switches. So only the command sets it, not the MCP tool, and only after the user said so.
+This is the user's agreement to later switches. In the MCP tool it is a parameter of its own, `goOnWithoutAnswer`, whose description says that it is only for a user who said this clearly in the conversation. The answer says in plain words what it means.
+
+A newer version of the plugin puts its own program into the LaunchAgent at the next session start. Otherwise a queue that goes on for months would keep the program of the version that set it.
 
 ### `switch-at` becomes a queue that goes round once
 
 `queue set <accounts> --once` removes an account from the list when it is left, and ends at the last one. Where another queue pauses, it ends and leaves a report for the next session start, as today.
 
-`switch-at --from A --to B --at N` is such a queue: two accounts, `leaveAt` N, `until`, going on without an answer, and no questions. The user named B, so B is refused only at N or at 99%, as today. All its options and exit codes stay, also `--at 100`, which needs a logged limit error, and the run in a terminal, which keeps the queue in memory and takes the same looks in a loop. One thing changes: a 5-hour window that resets within 1 hour is no reason, as in every queue.
+`switch-at --from A --to B --at N --background` is such a queue: two accounts, `leaveAt` N, an end time, going on without an answer, and no questions. The user named B and N, so B is refused only at N or at 99%, and N holds exactly, also in the last hour before the reset. The run in a terminal and `--dry-run` keep their loop and use the same rules to decide. All options and exit codes stay. One thing changes: a 5-hour window that resets within 1 hour is no reason, as in every queue.
 
-Removed: `--account`, `--rules`, `--after-reset`, `--replace`, a time as `--at`, and `plan-rules`. Each is refused with the `queue` command that takes its place. A change to a queue needs no replacement, because every look reads the file again. The notes in an old `plan-rules.json` are printed when the first queue is set, and the file stays.
+`--background` carries out the first look itself, before it returns. So nothing has to wait for launchd to know whether the switch was due already.
 
-There is one queue. `queue set` and `switch-at --background` are refused while another one, or a registration of 0.7.0, has not ended.
+Removed: `--account`, `--rules`, `--after-reset`, `--replace`, and a time as `--at`. Each is refused with the `queue` command that takes its place. A change to a queue needs no replacement, because every look reads the file again. `plan-rules` stays: it holds the user's rules in their own words, and the skill reads them before it proposes a queue.
+
+There is one queue. `queue set` on a queue that exists sets its order and keeps its rules. `queue set --once` and `switch-at --background` are refused while another queue has not ended, and all of them while a registration of 0.7.0 has not.
 
 ### What 0.7.0 registered runs to its end
 
@@ -109,7 +117,7 @@ Its LaunchAgent has its own label and starts the program of its own version, whi
 
 | File in `.cswap` | Content |
 | --- | --- |
-| `queue.json` | `format`, `accounts` with known resets and asked points, `rules`, account in use, recent switches, open question, running or paused and why |
+| `queue.json` | `format`, `accounts` with the last usage, resets and asked points, `rules`, account in use, recent switches, open question, running or paused and why |
 | `history.jsonl` | time, from, to, reason, and whether by an answer or by the queue |
 | `next-look`, `now`, `lock` | empty |
 
@@ -121,9 +129,9 @@ An account that is no longer in cswap is passed over and keeps its place; `queue
 
 ### Commands and MCP tools
 
-`queue show | set <account>… [--once] | rules [--ask-at N] [--go-on [--leave-at N] | --wait] | switch <account> | pause | resume | stop`, and `--dry-run` for `set` and `rules`. `set` takes the whole order, so it also adds, removes and moves. Every change prints the queue before and after.
+`queue show | set <account>… [--once] | add <account> [--at <place>] | remove <account> | move <account> <place> | rules [--ask-at N] [--leave-at N] [--go-on | --wait] | switch <account> | pause | resume | stop`, and `--dry-run` for `set`, `add`, `remove`, `move` and `rules`. Places count from 1. Every change prints the queue before and after.
 
-`cswap_queue` returns the same as `show`. `cswap_queue_change` takes `accounts` (the whole new order), `askAt` or `state` (`pause`, `resume`, `stop`). Both skill and tool description say: only at the user's request. The tool cannot set `--go-on` or `leaveAt`.
+`cswap_queue` returns the text of `show` and then JSON. `cswap_queue_change` has one parameter `action` with the same names, except `show` and `switch`. Both go through `QueueChange`, so a check exists once. The first three tools have the annotation `readOnlyHint`. The server reads neither cswap nor the queue before the first call of a tool.
 
 ## Risks / Trade-offs
 

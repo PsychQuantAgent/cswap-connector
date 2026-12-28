@@ -8,9 +8,9 @@ A plan uses each account once and then ends. The weekly quota of every account c
 - New `Stop` hook. At a break in the work it shows the user one line: which account comes next, what is left there, when that expires, and how many other sessions are working. It never switches and never makes Claude go on.
 - `queue switch <account>` carries out a switch that the user agreed to. It keeps the limits on frequent switching and writes one line to `history.jsonl`.
 - Only a queue that the user set to go on without an answer has something in the background: launchd starts a short look every 2 minutes. No process stays.
-- Two MCP tools: `cswap_queue` reads the queue, `cswap_queue_change` changes it. Neither switches an account.
-- `switch-at --from A --to B --at N` keeps its options and exit codes. It becomes a queue of two accounts that goes round once.
-- **BREAKING** Plans (`switch-at --account …`, `--rules`, `--after-reset`, `--replace`) and `plan-rules` are removed. A plan is now `queue set <accounts> --once`. A plan or switch that 0.7.0 registered runs to its end, and `--status` and `--cancel` still reach it.
+- Two MCP tools: `cswap_queue` shows the queue, `cswap_queue_change` does everything that the command does, with the same code and the same lock. Neither switches an account.
+- `switch-at --from A --to B --at N` keeps its options and exit codes. In the background it becomes a queue of two accounts that goes round once.
+- **BREAKING** Plans (`switch-at --account …`, `--rules`, `--after-reset`, `--replace`) are removed. The rules that the user recorded with `plan-rules` stay, and Claude reads them before it proposes a queue. A plan is now `queue set <accounts> --once`. A plan or switch that 0.7.0 registered runs to its end, and `--status` and `--cancel` still reach it.
 
 ## Capabilities
 
@@ -22,13 +22,12 @@ A plan uses each account once and then ends. The weekly quota of every account c
 
 - `switch-at`: runs as a queue that goes round once
 - `switch-plan`: removed, replaced by the queue
-- `plan-rules`: removed, the rules are in the queue
 - `switch-proposal`: the skill agrees on a queue instead of a plan, and a rate limit names the next account of the queue
 - `session-usage-context`: a new session gets the state of the queue instead of a question about a plan
 - `usage-mcp-tools`: four tools instead of two
 
 ## Impact
 
-- Affected specs: `account-queue`, `switch-at`, `switch-plan`, `plan-rules`, `switch-proposal`, `session-usage-context`, `usage-mcp-tools`
-- Affected code: new `Sources/CswapCore/Queue*.swift`; removed `SwitchPlan`, `PlanDecision`, `PlanProgress`, `SwitchPlanRun`, `PlanQuestion`, `PlanProposal`, `PlanOutlook`, `RecordedRules`, `SwitchDecision` (about 1,250 lines, and about 1,730 lines of their tests); smaller `SwitchAt`, `SwitchAtOptions`, `SwitchAgent`; the wrapper, `hooks.json`, the skill, README, CLAUDE.md, CHANGELOG
+- Affected specs: `account-queue`, `switch-at`, `switch-plan`, `switch-proposal`, `session-usage-context`, `usage-mcp-tools`
+- Affected code: new `Sources/CswapCore/Queue*.swift`; removed `SwitchPlan`, `PlanDecision`, `PlanProgress`, `SwitchPlanRun`, `PlanQuestion`, `PlanProposal`, `PlanOutlook`, `SwitchAgent`, `AgentJob` and their tests; smaller `SwitchAt`, `SwitchAtOptions`; the wrapper, `hooks.json`, the skill, README, CLAUDE.md, CHANGELOG
 - New files on the user's Mac: `~/.claude/.cswap/`, and one LaunchAgent only while the queue goes on without an answer
