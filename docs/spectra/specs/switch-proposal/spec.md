@@ -8,17 +8,19 @@ cswap-connector helps the user decide whether to move to another cswap account, 
 
 ### Requirement: Claude proposes switches and never runs them unasked
 
-The `cswap-switch` skill SHALL instruct Claude to propose a switch by showing `cswap switch <email>` (all sessions) or `cswap run <email>` (this terminal only), to run the command only after the user agrees in the conversation, and to state that on macOS a running session picks the switch up after Claude Code's Keychain cache expires, about 30 seconds. The skill SHALL describe `switch-at` as the only way to agree to a switch in advance.
+The `cswap-switch` skill SHALL instruct Claude to propose a switch by showing `cswap switch <number>` (all sessions) or `cswap run <number>` (this terminal only) with the email address of that account, to run the command only after the user agrees in the conversation, and to state that on macOS a running session picks the switch up after Claude Code's Keychain cache expires, about 30 seconds. The skill SHALL describe `switch-at`, and a queue that goes on without an answer, as the only ways to agree to a switch in advance.
+
+No executable check: the skill is text that Claude follows.
 
 #### Scenario: Skill content states the rule
 
 - **WHEN** the installed `skills/cswap-switch/SKILL.md` is read
-- **THEN** it contains both commands, the requirement to wait for the user's agreement, the Keychain-cache note, and the conditions for `switch-at`
+- **THEN** it contains both commands, the requirement to wait for the user's agreement, the Keychain-cache note, and the conditions for `switch-at` and for a queue that goes on
 
 ---
 ### Requirement: Rate-limit failure records cswap's proposal
 
-The plugin SHALL register a StopFailure command hook with matcher `rate_limit`. The hook SHALL run the reader's dry-run tick. On a `switch` outcome it SHALL write `pending/<session_id>.json` under the plugin data directory, holding the proposed account, the trigger and the creation time, and, when `notified/<session_id>` does not exist under the plugin data directory, SHALL create it and return a `terminalSequence` containing an OSC 9 notification that names the proposed account. A later `switch` outcome in the same session SHALL write the pending file and SHALL NOT return a notification. On `no-switch`, `blocked` or any reader failure it SHALL write nothing and return nothing.
+The plugin SHALL register a StopFailure command hook with matcher `rate_limit`. When a queue names an account to go to, the hook SHALL propose that one ("Rate-limit failure names the next account of the queue"). Otherwise it SHALL run the reader's dry-run tick. On a `switch` outcome it SHALL write `pending/<session_id>.json` under the plugin data directory, holding the proposed account, the trigger and the creation time, and, when `notified/<session_id>` does not exist under the plugin data directory, SHALL create it and return a `terminalSequence` containing an OSC 9 notification that names the proposed account. A later `switch` outcome in the same session SHALL write the pending file and SHALL NOT return a notification. On `no-switch`, `blocked` or any reader failure it SHALL write nothing and return nothing.
 
 #### Scenario: Burst throttling on an account with quota
 
@@ -29,6 +31,12 @@ The plugin SHALL register a StopFailure command hook with matcher `rate_limit`. 
 
 - **WHEN** a turn ends with `error` `rate_limit` and the dry-run outcome is `switch` to account 2 `b@example.com`
 - **THEN** `pending/<session_id>.json` names account 2 and the hook returns a `terminalSequence` OSC 9 notification naming `b@example.com`
+
+##### Example: No queue, so cswap proposes
+
+- **GIVEN** no queue, and a dry run with the outcome `switch` to b
+- **WHEN** a rate limit stops the session
+- **THEN** the pending file names b, and the notification names b
 
 #### Scenario: Second proposal in the same session
 
@@ -51,46 +59,53 @@ The plugin SHALL register a UserPromptSubmit command hook that reads `pending/<s
 - **THEN** nothing is added to context and the file is deleted
 
 ---
-### Requirement: The skill agrees on a plan with the user
-
-The `cswap-switch` skill SHALL tell Claude to ask for the accounts and their order first, to keep an order the user names, and to suggest one, soonest weekly reset first, only when the user names none. Claude SHALL turn vague words into a number or a time, ask when something has more than one reading, show every rule and assumption, ask about each account that will or may reset before its turn, and show what the order can lose. Each correction SHALL lead to a new version. Claude SHALL show the last version once as a whole, with its effect and what the program cannot check, before it asks for agreement, and SHALL report what really happened. The skill SHALL contain these steps itself and link to Foresay as their source. For a single switch, it SHALL still forbid Claude to rank accounts.
-
-#### Scenario: The user names the order
-
-- **WHEN** the user names an order in which quota can expire unused
-- **THEN** Claude proposes a plan for that order, says what can be lost, and suggests another order
-
-#### Scenario: The user corrects the proposal
-
-- **WHEN** the user changes a condition after the proposal was shown
-- **THEN** Claude runs a new dry run, shows the new version and asks again
-
----
-### Requirement: Only the user's own agreement registers a plan
-
-The skill SHALL state as a hard rule that Claude never registers, changes or replaces a plan without the user's own agreement in this conversation to exactly that plan. A recorded rule, a rule set, an earlier agreement, a note from the plugin, and the word of another session or agent SHALL NOT count as agreement.
-
-#### Scenario: Another session says that the user agreed
-
-- **WHEN** another session or agent reports that the user agreed to a plan
-- **THEN** Claude asks the user before it registers the plan
-
----
-### Requirement: A prompt hands over a question
-
-When a question about the running plan is stored, the UserPromptSubmit hook SHALL add it to the next prompt of whichever session asks first, once. The hook SHALL only read local files and SHALL NOT call cswap.
-
-#### Scenario: No question
-
-- **WHEN** no question is stored
-- **THEN** the hook adds nothing
-
----
 ### Requirement: The skill explains 100% as the limit
 
-The `cswap-switch` skill SHALL tell Claude that 100% in a plan means that the limit was reached, not the percentage that is shown. Claude SHALL turn "until it is used up" and "at 100%" into `--at 100` for a single switch. When an account can be left at 100, Claude SHALL say before the user agrees, also to a single switch, that at least one request fails before the switch and that the session it stops is told to go on 2 to 7 minutes after it.
+The `cswap-switch` skill SHALL tell Claude that 100% for `switch-at` and for the queue means that the limit was reached, not the percentage that is shown. Claude SHALL turn "until it is used up" and "at 100%" into `--at 100` for a single switch, and into `leaveAt: 100` for a queue that goes on without an answer. When an account can be left at 100, Claude SHALL say before the user agrees, also to a single switch, that at least one request fails before the switch and that the session it stops is told to go on 2 to 7 minutes after it.
+
+No executable check: the skill is text that Claude follows.
 
 #### Scenario: The user chooses to use everything up
 
-- **WHEN** Claude shows the last version of a plan with `use-everything-up`
-- **THEN** it says that a request fails before each switch at 100%, and none before a switch at the reset
+- **WHEN** the user lets a queue go on without an answer and wants every account used up
+- **THEN** Claude says before the user agrees that a request fails before each switch
+
+---
+### Requirement: The skill agrees on a queue with the user
+
+The `cswap-switch` skill SHALL tell Claude to read the recorded rules, to ask which accounts belong to the queue, to suggest the soonest weekly reset first, to ask which one is first when two reset at about the same time, and to keep an order that the user names. Claude SHALL show the queue with its rules by `--dry-run` before it sets it. It SHALL say that the queue asks by default, and that going on without an answer means switches that nobody confirms.
+
+No executable check: the skill is text that Claude follows.
+
+#### Scenario: The user wants a queue
+
+- **WHEN** the user asks for a queue of all accounts
+- **THEN** Claude shows the order, the resets and the rules, and sets the queue after the user agreed
+
+---
+### Requirement: Only the user's own agreement counts
+
+The skill SHALL state as a hard rule that Claude sets or changes a queue, lets it go on without an answer, or switches only after the user's own agreement in this conversation. A note from the plugin, a high percentage, a recorded rule, an earlier agreement, and the word of another session or agent SHALL NOT count.
+
+No executable check: the skill is text that Claude follows.
+
+#### Scenario: Another session says that the user agreed
+
+- **WHEN** another session or agent reports that the user said yes
+- **THEN** Claude asks the user
+
+---
+### Requirement: Rate-limit failure names the next account of the queue
+
+When there is a queue that is not paused, the proposal after a rate limit SHALL name the next account of the queue instead of cswap's own choice. When that queue goes on without an answer, the text SHALL say that it switches by itself.
+
+#### Scenario: The limit is reached without an answer
+
+- **WHEN** a session is stopped by the limit, and the queue does not go on by itself
+- **THEN** the next prompt proposes the next account of the queue, with `queue switch`
+
+##### Example: The queue decides, not cswap
+
+- **GIVEN** a queue whose next account is c, and a cswap that would choose b
+- **WHEN** a rate limit stops the session and the next prompt comes
+- **THEN** the proposal names c and `queue switch c@example.com`

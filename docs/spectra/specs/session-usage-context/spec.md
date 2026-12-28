@@ -54,22 +54,18 @@ On any reader failure the hook SHALL output only the line `cswap-connector: <rea
 ---
 ### Requirement: SessionStart hands over reports of ended runs
 
-After the accounts block, or after the line that replaces it when cswap cannot be read, the SessionStart hook SHALL add each report of an ended switch or plan and ask Claude to tell the user. Each report SHALL be shown at one session start only.
+After the accounts block, or after the line that replaces it when cswap cannot be read, the SessionStart hook SHALL add each report of a `switch-at` or of a queue that goes round once, when it has ended, and ask Claude to tell the user. Each report SHALL be shown at one session start only.
 
 #### Scenario: Two sessions start
 
-- **WHEN** a plan has ended and two sessions start
+- **WHEN** a queue that goes round once has ended and two sessions start
 - **THEN** one of them gets the report
 
----
-### Requirement: SessionStart hands over a question
+##### Example: Only the first one
 
-When a question about the running plan is stored, the SessionStart hook SHALL add it after the accounts block and the reports, with the instruction to ask the user and to change nothing without the user's agreement. The question SHALL be shown once.
-
-#### Scenario: Two sessions start
-
-- **WHEN** a question is stored and two sessions start
-- **THEN** one of them gets it
+- **GIVEN** a report that the queue ended
+- **WHEN** two sessions start one after the other
+- **THEN** the first has the report after its accounts, and the second has only the accounts
 
 ---
 ### Requirement: The block shows the estimate
@@ -80,3 +76,30 @@ The accounts block SHALL have a line below the active account that starts with `
 
 - **WHEN** cswap has no usage for the active account
 - **THEN** no estimate is shown, also not one of the account that was active before
+
+---
+### Requirement: SessionStart tells the state of the queue
+
+When there is a queue, the SessionStart hook SHALL add its order, the next account, whether it is paused and why, and an open question, after the accounts block. It SHALL NOT mark a question as asked.
+
+#### Scenario: An open question
+
+- **WHEN** a question was shown in one session and a new session starts
+- **THEN** Claude knows the question in the new session, and that the user may not have seen it
+
+##### Example: A new session knows the open question
+
+- **GIVEN** a queue of a and b with an open question
+- **WHEN** a session starts
+- **THEN** the context has the accounts block, the order and the question
+
+#### Scenario: No queue
+
+- **WHEN** there is no queue
+- **THEN** the context is the same as before
+
+##### Example: Nothing is added
+
+- **GIVEN** no queue
+- **WHEN** a session starts
+- **THEN** the context has no line about a queue

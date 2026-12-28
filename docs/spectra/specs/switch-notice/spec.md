@@ -8,17 +8,23 @@ Running sessions learn that the program has changed the account, and sessions th
 
 ### Requirement: Every switch of switch-at gives one notice
 
-When `cswap switch` was run by `switch-at` and the new account is active, `switch-at` SHALL store one notice in the data directory of the plugin, in one step, in place of the last one. It SHALL hold the account that was left, the new one, the reason, the usage of the new one that was read before the switch, the time, and the current resets of both windows of the account that was left. The reason SHALL be one of four: its usage, its limit, its planned time, its 7-day reset. A notice that cannot be stored SHALL give one line in the log and SHALL NOT change the result of the switch. Writing and reading a notice SHALL NOT use the network or run cswap.
+When the program ran `cswap switch` and the new account is active, it SHALL store one notice in the data directory of the plugin, in one step, in place of the last one. It SHALL hold the account that was left, the new one, the reason, the usage of the new one that was read before the switch, the time, and the current resets of both windows of the account that was left. The reason SHALL be one of three: its usage, its limit, or that the user agreed to the switch. A notice that cannot be stored SHALL give one line in the log and SHALL NOT change the result of the switch. Writing and reading a notice SHALL NOT use the network or run cswap.
 
 #### Scenario: A switch that did not work
 
 - **WHEN** `cswap switch` was run and the old account is still active
 - **THEN** there is no notice
 
-#### Scenario: A crash during a switch of a plan
+#### Scenario: A crash during a switch of the queue
 
-- **WHEN** the plan finds after a restart that its last switch has worked
+- **WHEN** a look finds that the last switch has worked, although the program did not get to note it
 - **THEN** the notice is stored then, with the time of the switch
+
+##### Example: The notice comes with the next look
+
+- **GIVEN** the program ended after `cswap switch` to b and before it stored the result
+- **WHEN** the next look sees b in use
+- **THEN** there is one notice, and its time is that of the switch
 
 ---
 ### Requirement: Working sessions and agents are told once
@@ -100,8 +106,14 @@ When a message was sent but did not arrive, Claude SHALL be told with the next p
 
 #### Scenario: A second switch before the message
 
-- **WHEN** a plan leaves A for B and two minutes later B for C, and the message to a session that A stopped is sent after that
+- **WHEN** A is left for B and two minutes later B for C, and the message to a session that A stopped is sent after that
 - **THEN** it says that the session was stopped by the limit of A and can go on with C
+
+##### Example: The account in use now is named
+
+- **GIVEN** a session that a stopped, a notice of the switch from a to b, and two minutes later one from b to c
+- **WHEN** the message is sent
+- **THEN** it says that the session was stopped by the limit of a and can go on with c, and it does not name b
 
 #### Scenario: Another account with the same reset
 
@@ -121,9 +133,15 @@ When a message was sent but did not arrive, Claude SHALL be told with the next p
 ---
 ### Requirement: A proposal from before the switch is dropped
 
-A recorded proposal of cswap SHALL be dropped when it was made before a switch of `switch-at`, or less than two minutes after it.
+A recorded proposal SHALL be dropped when it was made before a switch by the program, or less than two minutes after it.
 
 #### Scenario: Proposed, then switched
 
-- **WHEN** a limit stops a session, cswap proposes an account, and a plan switches before the next prompt
+- **WHEN** a limit stops a session, an account is proposed, and the queue switches before the next prompt
 - **THEN** Claude gets the notice with that prompt and no proposal
+
+##### Example: Before, just after and long after
+
+- **GIVEN** three proposals, made 10 minutes before a switch, 1 minute after it and 10 minutes after it
+- **WHEN** the next prompt comes
+- **THEN** only the last one is still there
