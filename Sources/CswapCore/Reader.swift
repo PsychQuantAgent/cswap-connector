@@ -35,11 +35,15 @@ public struct Reader: Sendable {
     let runner: CommandRunner
     let executable: String
     let platformSupported: Bool
+    /// Gets every account list that was read, for the estimate. It has no way to change what the caller decides.
+    let onRead: @Sendable ([Account]) -> Void
 
-    public init(runner: CommandRunner = ProcessRunner(), executable: String = "cswap", platformSupported: Bool = Reader.isMacOS) {
+    public init(runner: CommandRunner = ProcessRunner(), executable: String = "cswap", platformSupported: Bool = Reader.isMacOS,
+                onRead: @escaping @Sendable ([Account]) -> Void = { _ in }) {
         self.runner = runner
         self.executable = executable
         self.platformSupported = platformSupported
+        self.onRead = onRead
     }
 
     public static var isMacOS: Bool {
@@ -71,6 +75,7 @@ public struct Reader: Sendable {
             guard let payload = try? JSONDecoder().decode(ListPayload.self, from: data) else {
                 return .failure(.cswapError("output had no accounts"))
             }
+            onRead(payload.accounts)
             return .success(payload.accounts)
         }
     }

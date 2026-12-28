@@ -14,10 +14,10 @@ enum MCPServer {
         ]
     }
 
-    static func call(_ name: String) -> CallTool.Result {
+    static func call(_ name: String, _ tracker: UsageTracker) -> CallTool.Result {
         let output: ToolOutput
         switch name {
-        case UsageTools.usageName: output = UsageTools.usage(reader: Reader())
+        case UsageTools.usageName: output = UsageTools.usage(reader: Reader(onRead: tracker.record), tracker: tracker)
         case UsageTools.previewName: output = UsageTools.preview(reader: Reader())
         default: return CallTool.Result(content: [.text("unknown tool: \(name)")], isError: true)
         }
@@ -25,7 +25,7 @@ enum MCPServer {
     }
 
     /// Serves standard input and output until the input ends, and then ends the process.
-    static func run() async -> Never {
+    static func run(_ tracker: UsageTracker) async -> Never {
         let server = Server(
             name: "cswap-connector",
             version: version,
@@ -34,7 +34,7 @@ enum MCPServer {
         )
         let tools = Self.tools
         await server.setHandler(for: ListTools.self) { _, _ in ListTools.Result(tools: tools) }
-        await server.setHandler(for: CallTool.self) { params, _ in Self.call(params.name) }
+        await server.setHandler(for: CallTool.self) { params, _ in Self.call(params.name, tracker) }
         await StdioServer.run(server)
     }
 }

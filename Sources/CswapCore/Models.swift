@@ -35,6 +35,8 @@ public struct Account: Decodable, Equatable, Sendable {
     public let plan: Plan?
     public let usageStatus: String?
     public let usage: Usage?
+    /// How old `usage` is: cswap serves a reading for a few minutes before it asks again.
+    public let usageAgeSeconds: Double?
     public let lastGoodUsage: Usage?
     public let lastGoodAgeSeconds: Double?
     public let usageError: String?

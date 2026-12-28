@@ -30,6 +30,8 @@ The user can also agree in advance: "when this account reaches 99%, switch to b@
 | A `cswap proposes switching to account …` note before a prompt | After a rate-limit failure in this session | cswap's proposal, recorded when the failure happened |
 | A report below the accounts block that starts with `cswap switch report:` | Once, at the first session start after a registered switch or plan ended | What was switched and when, with the usage read then, what was skipped, which accounts were never used and why, and why it ended. Tell the user in your next reply. |
 
+The line `estimate:` below the active account says when it reaches 100% at the current pace of this Mac. Use it to say what may happen, call it an estimate, and pass on the range. It never replaces the percentages: do not propose, set up or run a switch because of it alone.
+
 A line starting with `cswap-connector:` means there is no account usage: cswap is not installed, returned an error or timed out, its version is unsupported, or the plugin's own binary is not installed yet. A line starting with `cswap switch report:` is something else: it says how a registered switch or plan ended. Say so in one sentence and carry on; do not retry in a loop.
 
 ## When to look before acting

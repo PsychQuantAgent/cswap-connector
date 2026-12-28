@@ -17,9 +17,10 @@ Shows [claude-swap](https://github.com/realiti4/claude-swap) (`cswap`) account u
 | `switch-at --background`: keeps it running outside the session as a one-shot LaunchAgent (`SwitchAgent`) | subcommand, launchd | done |
 | `switch-at --account … --account …`: a plan of several switches in order (`SwitchPlan`, `PlanDecision`, `PlanProgress`, `SwitchPlanRun`) | subcommand, launchd | done |
 | How a registered switch or plan ended, shown once at the next session start (`EndReports`) | hook | done |
+| Estimate of when the active account runs out (`UsageTracker`; `usage-update` reads the session logs in its own process) | hook, mcp, subcommand | done |
 | `schemaVersion` guard, 5 s timeout, fail-open messages (`Reader`) | shared | done |
 
-All five entry points are subcommands of one Swift binary (`Sources/`), reached through `bin/cswap-connector-wrapper.sh`, which downloads the release binary for the plugin version into `${CLAUDE_PLUGIN_DATA}/bin`. Set `CSWAP_CONNECTOR_BIN` to a local build to bypass the download.
+All entry points are subcommands of one Swift binary (`Sources/`), reached through `bin/cswap-connector-wrapper.sh`, which downloads the release binary for the plugin version into `${CLAUDE_PLUGIN_DATA}/bin`. Set `CSWAP_CONNECTOR_BIN` to a local build to bypass the download.
 
 ## Boundaries
 
@@ -31,6 +32,11 @@ All five entry points are subcommands of one Swift binary (`Sources/`), reached 
 - A LaunchAgent written by an older version starts the binary of the current one after an update, so `--registered` and its arguments must keep working, and so must the stored `*.plan.json`.
 - Never try `--background` out under the default label. Set `CSWAP_CONNECTOR_AGENT_LABEL` and put a fake `cswap` first on `PATH`.
 - Failed switches are spaced out by `RetryWait` (1, 2, 5, then every 10 minutes), because frequent switching can get accounts flagged. Never retry a switch at every read. For the same reason, tests and manual checks never run a real switch; see the root `CLAUDE.md`.
+- The estimate is for display. `UsageEstimateTests` checks that no deciding file names it.
+- `SessionLogReader` is the only code that sees session logs. It passes on a time, a hash and a number; never store or print anything else from them, also not in an error message.
+- `pending-hint` runs at every prompt: it reads one small file and starts nothing.
+- Before you change the method, bins or bandwidths of `UsagePace`, run `replay-evaluation`. Publish only relative errors, never your own totals or dates.
+- Kernel regression and GCV come from `StatSwiftNonparametricRegression`. Do not copy them here. When its revision changes, check `THIRD-PARTY-NOTICES.md`.
 - No dependency from claude-hot-limit on this plugin (limiter integration is claude-hot-limit#43).
 - Fail open: missing cswap, errors, timeouts or a `schemaVersion` mismatch produce at most one line, never a blocked session. `switch-at` is not a hook: it has its own exit codes, and the wrapper exits 7 for it instead of 0.
 
@@ -39,6 +45,6 @@ All five entry points are subcommands of one Swift binary (`Sources/`), reached 
 - Plugin structure: see [official plugin-dev](https://github.com/anthropics/claude-plugins-official/tree/main/plugins/plugin-dev)
 - Tests: `swift test` at the repo root (Swift Testing; includes stdio MCP tests against the built binary)
 - Local test: `CSWAP_CONNECTOR_BIN=$PWD/.build/debug/cswap-connector claude --plugin-dir ./plugins/cswap-connector`
-- Release: `make release-signed DEVELOPER_ID=<sha1>`, then `gh release create v<version> dist/cswap-connector dist/cswap-connector.sha256`; the tag must match `plugin.json`
+- Release: `make release-signed DEVELOPER_ID=<sha1>`, then `gh release create v<version> dist/cswap-connector dist/cswap-connector.sha256 dist/THIRD-PARTY-NOTICES.md`; the tag must match `plugin.json`
 - Update after changes: `/harness-devtools:plugin-update cswap-connector`
 - Health check: `/harness-devtools:plugin-health`

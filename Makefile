@@ -1,8 +1,9 @@
 # Release pipeline for the cswap-connector binary.
 #   make release-signed DEVELOPER_ID=<sha1> NOTARY_PROFILE=che-mcps-notary
-# produces dist/cswap-connector (universal, Developer ID signed, notarized) and
-# dist/cswap-connector.sha256. Publishing the GitHub Release is a separate step:
-#   gh release create v<version> dist/cswap-connector dist/cswap-connector.sha256
+# produces dist/cswap-connector (universal, Developer ID signed, notarized),
+# dist/cswap-connector.sha256 and the licence notice of the libraries in it.
+# Publishing the GitHub Release is a separate step:
+#   gh release create v<version> dist/cswap-connector dist/cswap-connector.sha256 dist/THIRD-PARTY-NOTICES.md
 
 NAME := cswap-connector
 NOTARY_PROFILE ?= che-mcps-notary
@@ -13,9 +14,10 @@ test:
 	swift test
 
 build-universal:
-	swift build -c release --arch arm64 --arch x86_64
+	swift build -c release --arch arm64 --arch x86_64 --product $(NAME)
 	mkdir -p dist
 	cp "$$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)/$(NAME)" dist/$(NAME)
+	cp plugins/$(NAME)/THIRD-PARTY-NOTICES.md dist/
 	lipo -archs dist/$(NAME)
 
 sign: build-universal

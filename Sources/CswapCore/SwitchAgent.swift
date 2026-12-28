@@ -28,7 +28,7 @@ public struct SwitchAgent {
 
     public init(
         label: String = SwitchAgent.defaultLabel,
-        launchAgents: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/LaunchAgents"),
+        launchAgents: URL = homeDirectory().appendingPathComponent("Library/LaunchAgents"),
         dataRoot: URL,
         runner: CommandRunner = ProcessRunner(),
         uid: uid_t = getuid(),
@@ -123,7 +123,8 @@ public struct SwitchAgent {
         return fail(bootOut() == .absent ? message : "\(message); \(Self.notStopped)")
     }
 
-    public func status() -> String {
+    /// `estimate` is asked only while a watcher runs.
+    public func status(estimate: () -> String? = { nil }) -> String {
         let state = jobState()
         guard let registration = registration() else {
             let last = lastLogLine()
@@ -146,6 +147,7 @@ public struct SwitchAgent {
         let log = registration.log ?? logURL
         var lines = ["\(text): \(registration.text)"]
         if case .plan(let plan)? = registration.job, let stored = progress.load(), stored.plan == plan { lines += stored.statusLines }
+        if state == .running, let estimate = estimate() { lines.append(estimate) }
         lines += ["log: \(log.path)", "last line: \(lastLogLine(of: log) ?? "none")"]
         return lines.joined(separator: "\n")
     }

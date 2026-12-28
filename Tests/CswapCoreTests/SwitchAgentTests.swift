@@ -120,6 +120,18 @@ struct SwitchAgentTests {
         #expect(launchctl.changes.count == 1)
     }
 
+    @Test func `The status asks for the estimate only while a watcher runs`() {
+        var asked = 0
+        let estimate = { () -> String? in asked += 1; return "a@example.com: estimate: x" }
+        #expect(!agent.status(estimate: estimate).contains("estimate"))
+        _ = register()
+        #expect(agent.status(estimate: estimate).contains("\na@example.com: estimate: x\nlog: "))
+        #expect(agent.status(estimate: { nil }).split(separator: "\n").count == 3)
+        launchctl.running = false
+        #expect(!agent.status(estimate: estimate).contains("estimate"))
+        #expect(asked == 1)
+    }
+
     @Test func `One that stopped but resumes at the next login still counts`() {
         _ = register()
         launchctl.running = false
