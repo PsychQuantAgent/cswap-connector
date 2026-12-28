@@ -1,7 +1,7 @@
 import Foundation
 
 /// The only component that changes cswap's state: each call switches to one named account.
-/// Only `SwitchAt` uses it (see `ReaderTests`).
+/// Only `SwitchAt` and `QueueSwitch` use it (see `ReaderTests`).
 public struct AccountSwitcher: Sendable {
     /// cswap can wait for several locks, the Keychain and a token refresh in one
     /// switch. Ending it halfway is worse than waiting.
@@ -37,6 +37,32 @@ public struct AccountSwitcher: Sendable {
             return Reply(error: "no answer within \(Int(Self.timeout)) s", exited: false)
         } catch {
             return Reply(error: String(describing: error))
+        }
+    }
+}
+
+extension AccountSwitcher {
+    struct Attempt: Equatable {
+        /// nil when the account is in use now.
+        let error: String?
+        /// The account list after it. nil when it could not be read, so it is not known whether the switch worked.
+        let accounts: [Account]?
+        /// False when what cswap started may still take effect.
+        let exited: Bool
+
+        var isSettled: Bool { accounts != nil && exited }
+    }
+
+    /// Switches and reads the list again. It worked when `to` is active then, whatever cswap reported.
+    func attempt(_ to: String, reader: Reader) -> Attempt {
+        let reply = switchTo(to)
+        let detail = reply.error.map { " (cswap: \($0))" } ?? ""
+        switch reader.accounts() {
+        case .failure(let failure):
+            return Attempt(error: "no reading, \(failure.message)\(detail)", accounts: nil, exited: reply.exited)
+        case .success(let accounts):
+            let active = accounts.first { $0.active == true }?.email
+            return Attempt(error: active == to ? nil : "\(active ?? "no account") is still active\(detail)", accounts: accounts, exited: reply.exited)
         }
     }
 }

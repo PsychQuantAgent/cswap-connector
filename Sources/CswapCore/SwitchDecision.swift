@@ -46,12 +46,12 @@ public enum SwitchDecision: Equatable, Sendable {
     case switchNow
     case stop(Stop)
 
-    public static func decide(accounts: [Account], from: String, to: String, at condition: LeaveCondition, errors: LimitErrors?, until: Date, now: Date) -> SwitchDecision {
+    static func decide(accounts: [Account], from: String, to: String, at rule: LeaveRule, errors: LimitErrors?, until: Date, now: Date) -> SwitchDecision {
         if now >= until { return .stop(.untilPassed) }
         // No active account means cswap could not tell, not that someone switched.
         guard let active = accounts.first(where: { $0.active == true }) else { return .wait }
         guard active.email == from else { return .stop(.activeChanged(active.email)) }
-        switch PlanDecision.state(condition, active, reset: nil, errors: errors, now) {
+        switch rule.state(active, errors: errors, now) {
         case .notMet: return .wait
         case .limitNotReached: return .waitForLimit
         case .met: break
@@ -60,7 +60,7 @@ public enum SwitchDecision: Equatable, Sendable {
         let account = accounts.first { $0.email == to }
         let target = UsageReading(account, now: now)
         switch target {
-        case .known(let pct): return pct < condition.fullFrom ? .switchNow : .stop(.targetUnavailable(target))
+        case .known(let pct): return pct < min(rule.percent, LeaveRule.full) ? .switchNow : .stop(.targetUnavailable(target))
         case .outdated, .unknown: return account == nil ? .stop(.targetUnavailable(target)) : .waitForTarget
         }
     }

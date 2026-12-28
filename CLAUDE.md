@@ -33,5 +33,5 @@ Changes can be parked（暫存）— temporarily moved out of `docs/spectra/chan
 
 Frequent account switching can get accounts flagged.
 
-- Tests and manual checks never run a real `cswap switch`, `cswap run` or `cswap auto`. Use the fakes in `Tests/CswapCoreTests/`: `ScriptedCswap`, `PlanHarness`, or a script named `cswap` in a temporary folder that is first on `PATH`.
+- Tests and manual checks never run a real `cswap switch`, `cswap run` or `cswap auto`. Use the fakes in `Tests/CswapCoreTests/`: `ScriptedCswap`, `QueueHarness`, or a script named `cswap` in a temporary folder that is first on `PATH`.
 - Read from the real cswap (`cswap list --json`, or `switch-at --dry-run`) only when a fake cannot answer the question, and then once, not after every change.

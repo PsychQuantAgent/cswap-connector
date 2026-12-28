@@ -2,7 +2,7 @@ import Foundation
 
 /// The programs that the wrapper installed, one folder per version of the plugin, and the clean-up of old ones.
 ///
-/// Open sessions keep the version they started with, and a registered switch or plan keeps the one that
+/// Open sessions keep the version they started with, and a registered switch or queue keeps the one that
 /// registered it. So a version goes only when it was not used for `unusedFor`, is not registered and does
 /// not run. In doubt it stays: a version too many costs 11 MB, one too few a registered switch.
 public struct ProgramVersions {
@@ -13,28 +13,37 @@ public struct ProgramVersions {
     /// The wrapper sets its date each time it starts the program.
     static let lastUsed = "last-used"
 
-    let agent: SwitchAgent
+    let dataRoot: URL
+    let launchAgents: URL
+    /// The LaunchAgents of this plugin, which must be readable before anything is removed.
+    let own: Set<String>
+    let now: () -> Date
     /// The paths of all running programs, or nil when they are not known.
     let running: () -> Set<String>?
 
-    public init(agent: SwitchAgent) {
-        self.init(agent: agent, running: RunningPrograms.paths)
+    public init(agent: QueueAgent, old: OldRegistration) {
+        self.init(agent: agent, old: old, running: RunningPrograms.paths)
     }
 
-    init(agent: SwitchAgent, running: @escaping () -> Set<String>?) {
-        self.agent = agent
+    init(agent: QueueAgent, old: OldRegistration, now: @escaping () -> Date = { Date() }, running: @escaping () -> Set<String>?) {
+        dataRoot = agent.dataRoot
+        launchAgents = agent.launchAgents
+        own = [agent.plistURL.lastPathComponent, old.plistURL.lastPathComponent]
+        lockURL = agent.dataRoot.appendingPathComponent("\(old.label).lock")
+        self.now = now
         self.running = running
     }
 
-    private var root: URL { agent.dataRoot.appendingPathComponent("versions") }
+    /// 0.7.0 holds it while it registers something, and every version while it removes others.
+    private let lockURL: URL
+    private var root: URL { dataRoot.appendingPathComponent("versions") }
 
     /// Returns the versions it removed. Reads one folder, and more only when a version was not used for long.
     @discardableResult
     public func removeUnused() -> [String] {
         let names = ((try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []).filter(Self.isVersion).sorted()
         guard names.contains(where: { isOld($0) }) else { return [] }
-        // Held while `--replace` may still put the registration of an old version back.
-        return withFileLock(agent.lockURL, waiting: 1) {
+        return withFileLock(lockURL, waiting: 1) {
             guard !otherLabelIsLocked(), let running = running(), !running.isEmpty, let registered = registered() else { return [] }
             let used = Set(running.union(registered).map(Self.realPath))
             return names.filter { name in
@@ -46,10 +55,10 @@ public struct ProgramVersions {
 
     /// A trial registers under a label of its own, which has its own lock.
     private func otherLabelIsLocked() -> Bool {
-        let files = (try? FileManager.default.contentsOfDirectory(atPath: agent.dataRoot.path)) ?? []
+        let files = (try? FileManager.default.contentsOfDirectory(atPath: dataRoot.path)) ?? []
         return files.contains { file in
-            file.hasSuffix(".lock") && !file.hasPrefix("usage-") && file != agent.lockURL.lastPathComponent
-                && withFileLock(agent.dataRoot.appendingPathComponent(file), waiting: 0) { true } == nil
+            file.hasSuffix(".lock") && !file.hasPrefix("usage-") && file != lockURL.lastPathComponent
+                && withFileLock(dataRoot.appendingPathComponent(file), waiting: 0) { true } == nil
         }
     }
 
@@ -62,7 +71,7 @@ public struct ProgramVersions {
         let folder = root.appendingPathComponent(name)
         guard let installed = Self.changed(folder.path, S_IFDIR) else { return false }
         let used = Self.changed(folder.appendingPathComponent(Self.lastUsed).path, S_IFREG) ?? installed
-        return agent.now().timeIntervalSince(max(installed, used)) > Self.unusedFor
+        return now().timeIntervalSince(max(installed, used)) > Self.unusedFor
     }
 
     /// Removes the files that the wrapper makes, and then the empty folder. With anything else in it, it removes nothing.
@@ -98,7 +107,7 @@ public struct ProgramVersions {
 
     /// The programs that LaunchAgents start, of any label, or nil when that is not known.
     private func registered() -> [String]? {
-        let folder = agent.launchAgents
+        let folder = launchAgents
         guard FileManager.default.fileExists(atPath: folder.path) else { return [] }
         guard let files = try? FileManager.default.contentsOfDirectory(atPath: folder.path) else { return nil }
         var programs: [String] = []
@@ -108,7 +117,7 @@ public struct ProgramVersions {
             // launchd starts `Program` when both are there.
             let named = [plist?["Program"] as? String, (plist?["ProgramArguments"] as? [String])?.first].compactMap { $0 }
             programs += named
-            if named.isEmpty, file == agent.plistURL.lastPathComponent || file.contains(Self.program) {
+            if named.isEmpty, own.contains(file) || file.contains(Self.program) {
                 return nil
             }
         }

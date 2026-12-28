@@ -11,11 +11,10 @@ public struct ToolOutput: Equatable, Sendable {
     }
 }
 
-/// The two read-only tools. There is intentionally no tool that switches accounts.
+/// The two tools for the usage. There is intentionally no tool that switches accounts.
 public enum UsageTools {
     public static let usageName = "cswap_usage"
     public static let previewName = "cswap_switch_preview"
-    public static let names = [usageName, previewName]
 
     public static let usageDescription =
         "List every cswap account with its active marker, plan, and 5-hour / 7-day / per-model usage and reset times, and an estimate of when the active one reaches 100%. Read-only."

@@ -6,7 +6,7 @@ struct SwitchDecisionTests {
     let until = start + 6 * 3600
 
     func decide(_ json: String, at: Double = 99, errors: LimitErrors? = nil, now: Date = start) -> SwitchDecision {
-        SwitchDecision.decide(accounts: accounts(json), from: from, to: to, at: .usage(at), errors: errors, until: until, now: now)
+        SwitchDecision.decide(accounts: accounts(json), from: from, to: to, at: LeaveRule(percent: at, exact: true), errors: errors, until: until, now: now)
     }
 
     func decide(_ a: Row, _ b: Row = Row(email: to, seven: 5)) -> SwitchDecision {

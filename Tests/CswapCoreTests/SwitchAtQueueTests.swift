@@ -1,0 +1,113 @@
+import Foundation
+import Testing
+@testable import CswapCore
+
+/// `switch-at --background` as a queue of two accounts that goes round once.
+struct SwitchAtQueueTests {
+    let h = QueueHarness()
+
+    func register(at percent: Double = 95, until: Date = start + 6 * 3600) -> SwitchAtOutcome {
+        h.subject.register(SwitchAtOptions(from: a, to: b, at: percent, until: until, interval: 60, dryRun: false), h.list)
+    }
+
+    // spectra-scenario: switch-at / Registered in the background / It ends with its switch
+    @Test func `It switches once, reports and leaves nothing with launchd`() throws {
+        let outcome = register()
+        #expect(outcome.exit == .switched && outcome.line.hasPrefix("registered: "))
+        #expect(h.agent.isRegistered && h.breakLine() == nil)
+        #expect(!h.subject.step())
+        #expect(h.switches.isEmpty)
+        h.used[a] = 95
+        h.pass(minutes: 1)
+        h.subject.runStep()
+        #expect(h.switches == [b] && h.notices.count == 1)
+        #expect(!h.agent.isRegistered && !h.launchctl.loaded)
+        let reports = h.reports.take()
+        #expect(reports.count == 1 && reports[0].contains("switched: \(b) is now active, because \(a) had used 95%"))
+        #expect(h.subject.status().hasPrefix("nothing is registered; the last one ended with:\n  switched: "))
+    }
+
+    // spectra-scenario: switch-at / Second registration / A queue is there already
+    @Test func `While there is a queue nothing is registered`() {
+        h.set()
+        let before = h.queue
+        let outcome = register()
+        #expect(outcome.exit == .agentFailed && outcome.line.contains("\(a), \(b), \(c)"))
+        #expect(h.queue == before && !h.agent.isRegistered)
+    }
+
+    @Test func `Only one, and no queue beside it`() {
+        _ = register()
+        let before = h.queue
+        #expect(register(at: 90).exit == .agentFailed)
+        #expect(h.subject.change(.set([a, c], once: false)).exit == .badArguments)
+        #expect(h.subject.change(.pause).exit == .badArguments)
+        #expect(h.subject.answer(b).exit == .activeChanged)
+        #expect(h.queue?.rules == before?.rules && h.queue?.emails == [a, b])
+    }
+
+    // spectra-scenario: switch-at / Cancel / Cancelled and gone
+    @Test func `Cancelled and gone`() {
+        _ = register()
+        #expect(h.subject.status().hasPrefix("registered: from \(a) to \(b) at 95%"))
+        let outcome = h.subject.cancel()
+        #expect(outcome.exit == .switched && outcome.line.hasPrefix("cancelled: "))
+        #expect(!h.agent.isRegistered)
+        #expect(h.subject.status().hasPrefix("nothing is registered"))
+        #expect(h.subject.cancel().line == "nothing is registered")
+        #expect(register().exit == .switched)
+    }
+
+    @Test func `Cancel leaves a queue alone and names a job that did not stop`() {
+        h.set { $0.rules.goOnWithoutAnswer = true }
+        #expect(h.agent.register() == nil)
+        #expect(h.subject.cancel().line == "nothing is registered")
+        #expect(h.queue?.state == .running && h.agent.isRegistered)
+        let other = QueueHarness()
+        _ = other.subject.register(SwitchAtOptions(from: a, to: b, at: 95, until: start + 3600, interval: 60, dryRun: false), other.list)
+        other.launchctl.bootoutWorks = false
+        #expect(other.subject.cancel().exit == .agentFailed)
+    }
+
+    @Test func `A switch that is due already is made at once`() {
+        h.used[a] = 96
+        #expect(register().line.hasPrefix("ended at once: switched: \(b) is now active"))
+        #expect(h.switches == [b] && !h.agent.isRegistered)
+    }
+
+    @Test func `Without launchd nothing stays`() {
+        h.launchctl.bootstrapExit = 5
+        #expect(register().exit == .agentFailed)
+        #expect(h.store.read() == .none && !h.agent.isRegistered)
+    }
+
+    @Test func `It ends when it can no longer be made`() {
+        func end(_ change: (QueueHarness) -> Void) -> String {
+            let h = QueueHarness()
+            _ = h.subject.register(SwitchAtOptions(from: a, to: b, at: 95, until: start + 3600, interval: 60, dryRun: false), h.list)
+            change(h)
+            h.pass(minutes: 2)
+            h.subject.runStep()
+            #expect(h.switches.isEmpty && !h.agent.isRegistered)
+            return h.reports.take().joined()
+        }
+        #expect(end { $0.active = c }.contains("not switched: the active account is \(c), not \(a)"))
+        #expect(end { $0.pass(minutes: 60) }.contains("passed before \(a) reached 95%"))
+        #expect(end { $0.used = [a: 95, b: 99] }.contains("but \(b) is at 99%"))
+        #expect(end { $0.used[a] = 95; $0.missing = [b] }.contains("is no longer in cswap"))
+    }
+
+    @Test func `The percentage holds exactly, also in the last hour`() {
+        h.resets[a] = start + 50 * 60
+        h.used[a] = 95
+        #expect(register().line.hasPrefix("ended at once: "))
+    }
+
+    @Test func `The end time passes also while cswap cannot be read`() {
+        _ = register(until: start + 3600)
+        h.readable = false
+        h.pass(minutes: 61)
+        h.subject.runStep()
+        #expect(h.queue?.state == .ended && !h.agent.isRegistered)
+    }
+}

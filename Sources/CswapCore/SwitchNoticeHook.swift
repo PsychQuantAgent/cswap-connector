@@ -35,7 +35,7 @@ public struct SwitchNoticeHook: Sendable {
     private func notice(_ input: HookInput, _ session: String, _ now: Date) -> String? {
         guard let current = notices.current() else { return nil }
         // It proposes to leave the account that was left already.
-        pending.discard(session, before: current.at + PlanProgress.oldLogin)
+        pending.discard(session, before: current.at + SwitchNotice.oldLogin)
         guard let notice = notices.take(NoticeReader(session: session), now: now), !notice.isTold(by: input.prompt) else { return nil }
         return text(notice, input)
     }

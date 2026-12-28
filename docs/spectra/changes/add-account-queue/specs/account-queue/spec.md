@@ -299,7 +299,7 @@ When the user set the queue to go on, a LaunchAgent SHALL start one look every 2
 
 #### Scenario: A queue that waits
 
-- **WHEN** the queue does not go on without an answer, is paused by a stop, or was removed
+- **WHEN** the queue does not go on without an answer, has ended, or was removed
 - **THEN** nothing of the queue is registered with launchd
 
 ##### Example: Registered only while it goes on

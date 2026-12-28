@@ -126,19 +126,28 @@ struct ReaderTests {
         }
     }
 
+    // spectra-scenario: switch-at / Hooks and MCP tools never switch / Only two files may switch
     @Test func `The guard keeps the switcher out of the hooks and the MCP server`() throws {
         let use = "AccountSwitcher().switchTo(email)"
-        for file in ["Tools.swift", "MCPServer.swift", "Hooks.swift", "Reader.swift", "SwitchAgent.swift"] {
+        for file in ["Tools.swift", "MCPServer.swift", "Hooks.swift", "Reader.swift", "QueueTools.swift", "QueueAskHook.swift", "QueueCommand.swift", "main.swift"] {
             #expect(try Self.violations(in: use, file: file).count == 1, "\(file)")
         }
         #expect(try Self.violations(in: use, file: "SwitchAt.swift") == [])
-        #expect(try Self.violations(in: "SwitchAgent(label: label)", file: "Hooks.swift").count == 1)
+        #expect(try Self.violations(in: use, file: "QueueSwitch.swift") == [])
+        #expect(try Self.violations(in: "QueueAgent(dataRoot: root)", file: "Hooks.swift").count == 1)
+        for call in ["queue.answer(email)", "queue.runStep()", "queue.step()", "queueSwitch().run(arguments)", "queue.register(options, accounts)"] {
+            for file in ["MCPServer.swift", "QueueTools.swift", "QueueAskHook.swift", "Hooks.swift"] {
+                #expect(try Self.violations(in: call, file: file).count == 1, "\(call) in \(file)")
+            }
+        }
     }
 
     /// The only file that may build a `cswap switch` argument list, and the files that may use its type.
     static let switchingFile = "AccountSwitcher.swift"
-    static let agentUsers = ["SwitchAgent.swift", "main.swift"]
-    static let switcherUsers = [switchingFile, "SwitchAt.swift", "main.swift"]
+    static let agentUsers = ["QueueAgent.swift", "QueueSwitch.swift"]
+    static let switcherUsers = [switchingFile, "SwitchAt.swift", "QueueSwitch.swift"]
+    /// Hooks and tools show and ask. None of them may call what switches, or what makes a later switch possible without the user's request.
+    static let neverSwitch = ["MCPServer.swift", "QueueTools.swift", "QueueAskHook.swift", "Hooks.swift", "Tools.swift"]
 
     /// What a source file does that could change cswap's state without being allowed to.
     static func violations(in text: String, file: String) throws -> [String] {
@@ -149,7 +158,9 @@ struct ReaderTests {
         let switches = text.matches(of: try Regex(#"\[\s*"switch""#)).count
         if switches > (file == switchingFile ? 1 : 0) { found.append("\(file) builds a cswap switch argument list") }
         if text.contains("--force") { found.append("\(file) mentions --force") }
-        if text.contains("SwitchAgent("), !agentUsers.contains(file) { found.append("\(file) uses SwitchAgent") }
+        if text.contains("QueueAgent("), !agentUsers.contains(file) { found.append("\(file) uses QueueAgent") }
+        let carriesOut = try Regex(#"\.(answer|runStep|step|advance|register)\(|ueue(Switch\(\))?\.run\("#)
+        if neverSwitch.contains(file), text.firstMatch(of: carriesOut) != nil { found.append("\(file) carries out a switch") }
         if text.contains("AccountSwitcher"), !switcherUsers.contains(file) { found.append("\(file) uses AccountSwitcher") }
         return found
     }

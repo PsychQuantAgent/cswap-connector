@@ -1,10 +1,10 @@
 import Foundation
 
-/// A rule for plans that the user stated, in their words. Only a note for the next proposal: nothing reads it to start or change a plan.
+/// A rule for the queue that the user stated, in their words. Only a note for the next proposal: nothing reads it to set or change a queue.
 public struct RecordedRule: Codable, Equatable, Sendable {
     public let number: Int
     public let text: String
-    /// The options of `switch-at` that carry it out, or empty when the program has none for it.
+    /// What the rule means, in options, or empty when the program has none for it.
     public let options: [String]
     public let recordedAt: Date
 
@@ -26,10 +26,11 @@ public struct RecordedRules: Sendable {
            cswap-connector plan-rules --list
            cswap-connector plan-rules --remove <number>
 
-    Keeps the user's rules for switch plans on this Mac, in plain words. The options after
-    --add are those of `switch-at` that carry the rule out; without --account they hold
-    for every account. Without any, the rule is a note, because the program cannot carry
-    it out. A recorded rule never starts or changes a plan.
+    Keeps the user's rules for the queue of accounts on this Mac, in plain words. The
+    options after --add say what a rule means; without --account they hold for every
+    account. Without any, the rule is a note, because the program cannot carry it out.
+    A recorded rule never sets or changes a queue: Claude reads the rules before it
+    proposes one.
     Exit codes: 0 done, 2 wrong arguments, 9 the file could not be read or written.
     """
 
@@ -67,23 +68,27 @@ public struct RecordedRules: Sendable {
         }
     }
 
-    /// Uses the parser of `switch-at`, so a rule can only hold options that a plan understands.
+    /// The words that a rule can hold besides its text. Claude carries them out when it sets a queue.
     private static func check(_ options: [String], now: Date) -> String? {
         guard !options.isEmpty else { return nil }
         var values: [String: String] = [:]
         for index in stride(from: 0, to: options.count, by: 2) {
-            guard ["--rules", "--account", "--at", "--after-reset"].contains(options[index]) else { return "unknown argument \(options[index])" }
-            guard index + 1 < options.count else { return "\(options[index]) needs a value" }
-            guard values.updateValue(options[index + 1], forKey: options[index]) == nil else { return "\(options[index]) is given twice" }
+            let name = options[index]
+            guard ["--rules", "--account", "--at", "--after-reset"].contains(name) else { return "unknown argument \(name)" }
+            guard index + 1 < options.count, !options[index + 1].hasPrefix("--") else { return "\(name) needs a value" }
+            guard values.updateValue(options[index + 1], forKey: name) == nil else { return "\(name) is given twice" }
         }
         guard values.keys.contains(where: { $0 != "--account" }) else { return "--account alone is no rule; add --at or --after-reset" }
-        let account = values["--account"] ?? "any"
-        var plan = ["--account", account]
-        for name in ["--at", "--after-reset"] { if let value = values[name] { plan += [name, value] } }
-        if let rules = values["--rules"] { plan += ["--rules", rules] }
-        if case .failure(let error) = SwitchAtCommand.parse(plan + ["--account", "\(account) 2", "--dry-run"], now: now) { return error.message }
+        if let rules = values["--rules"], !ruleNames.contains(rules) { return "--rules must be \(ruleNames.joined(separator: " or "))" }
+        if let after = values["--after-reset"], !["keep", "end"].contains(after) { return "--after-reset must be keep or end" }
+        if let at = values["--at"], !(Double(at).map(SwitchAtOptions.accepts) ?? false) {
+            guard let time = AccountsBlock.parseDate(at) else { return "--at must be \(SwitchAtOptions.accepted), or \(SwitchAtCommand.timeFormat)" }
+            guard time > now else { return "the time of --at is in the past" }
+        }
         return nil
     }
+
+    private static let ruleNames = ["use-what-expires-first", "use-everything-up"]
 
     /// Reads, changes and writes the rules while no other process does. `body` returns nil when there is nothing to do.
     private func change(_ body: (inout Contents) -> String?) -> SwitchAtOutcome? {

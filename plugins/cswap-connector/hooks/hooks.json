@@ -23,6 +23,13 @@
         ]
       }
     ],
+    "Stop": [
+      {
+        "hooks": [
+          { "type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/bin/cswap-connector-wrapper.sh", "args": ["queue-ask"], "timeout": 15 }
+        ]
+      }
+    ],
     "UserPromptSubmit": [
       {
         "hooks": [

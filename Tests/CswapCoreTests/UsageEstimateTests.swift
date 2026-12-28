@@ -207,7 +207,7 @@ struct UsageEstimateTests {
     @Test func `The block shows it below the account in use only`() {
         let line = calibrated()
         let block = AccountsBlock(timeZone: taipei)
-        let shown = { (active: String?) in block.render(accounts(planUsage(active: active, [95, 5, 5])), estimate: line.estimate).split(separator: "\n") }
+        let shown = { (active: String?) in block.render(accounts(queueList(active: active, [a: 95])), estimate: line.estimate).split(separator: "\n") }
         #expect(shown(a).count == 5)
         #expect(shown(a)[2].hasPrefix("    estimate: 7d reaches 100% about 12-29 "))
         #expect(shown(b).count == 4)
@@ -218,7 +218,7 @@ struct UsageEstimateTests {
     @Test func `Nothing that decides a switch knows the estimate`() throws {
         let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Sources/CswapCore")
-        for file in ["SwitchDecision", "SwitchAt", "SwitchAtOptions", "SwitchPlan", "PlanDecision", "PlanProgress", "SwitchPlanRun", "AccountSwitcher", "RetryWait", "AgentJob", "PlanOutlook", "PlanProposal", "PlanQuestion", "RecordedRules", "LimitErrors"] {
+        for file in ["SwitchDecision", "SwitchAt", "SwitchAtOptions", "AccountSwitcher", "RetryWait", "LeaveRule", "Queue", "QueueLook", "QueueReasons", "QueueSwitch", "QueueChange", "QueueStore", "QueueAgent", "SwitchAtQueue", "RecordedRules", "LimitErrors"] {
             let text = try String(contentsOf: sources.appendingPathComponent("\(file).swift"), encoding: .utf8)
             for name in ["UsageEstimate", "UsagePace", "UsageTracker", "UsageStore", "UsageLog", "UsageCalibration", "onRead"] {
                 #expect(!text.contains(name), "\(name) in \(file).swift")

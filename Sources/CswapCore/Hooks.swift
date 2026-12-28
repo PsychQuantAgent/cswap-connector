@@ -23,8 +23,8 @@ public func failOpenLine(_ failure: ReaderFailure) -> String {
 
 public enum SessionContext {
     /// Returns the hook's stdout JSON. Never throws; failures become one line.
-    /// Also hands over, once, how a registered switch or plan ended.
-    public static func output(reader: Reader, block: AccountsBlock = AccountsBlock(), reports: EndReports? = nil, question: PlanQuestion? = nil, tracker: UsageTracker? = nil) -> String {
+    /// Also hands over, once, how a registered switch or queue ended, and the state of the queue.
+    public static func output(reader: Reader, block: AccountsBlock = AccountsBlock(), reports: EndReports? = nil, queue: QueueHints? = nil, tracker: UsageTracker? = nil) -> String {
         let (reading, estimate) = tracker?.estimate(quick: true) { reader.accounts() } ?? (reader.accounts(), nil)
         var context: String
         switch reading {
@@ -34,7 +34,7 @@ public enum SessionContext {
         // After the read, which can take 5 s: a hook that is stopped there must not have taken a report.
         let ended = reports?.take() ?? []
         if !ended.isEmpty { context = ([context] + ended + [EndReports.instruction]).joined(separator: "\n\n") }
-        if let asked = question?.take() { context += "\n\n" + asked }
+        if let state = queue?.forNewSession() { context += "\n\n" + state }
         return jsonString([
             "hookSpecificOutput": [
                 "hookEventName": "SessionStart",
@@ -76,7 +76,7 @@ public struct PendingStore: Sendable {
     /// so they are measured against the wall clock, not an injected test time.
     public func sweep(now: Date = Date()) {
         let fm = FileManager.default
-        for (folder, limit) in [("pending", Self.maxAge), ("notified", Self.notifiedMaxAge), (StoppedSession.Store.folder, Self.notifiedMaxAge)] {
+        for (folder, limit) in [("pending", Self.maxAge), ("notified", Self.notifiedMaxAge), (StoppedSession.Store.folder, Self.notifiedMaxAge), (QueueHints.folder, Self.notifiedMaxAge)] {
             let dir = root.appendingPathComponent(folder)
             guard let files = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey]) else { continue }
             for file in files {
@@ -110,17 +110,23 @@ public struct PendingProposal: Codable, Equatable, Sendable {
     public let proposed: AccountRef
     public let trigger: String
     public let createdAt: Date
+    /// The proposal of the queue, instead of cswap's own.
+    var text: String?
 }
 
 public enum StopFailureHook {
     /// Handles a StopFailure event. Returns the stdout to print (a
     /// `terminalSequence` JSON on the session's first switch), or "".
-    public static func handle(error: String?, sessionID: String?, reader: Reader, store: PendingStore, now: Date = Date()) -> String {
+    public static func handle(error: String?, sessionID: String?, reader: Reader, store: PendingStore, queue: QueueHints? = nil, now: Date = Date()) -> String {
         guard error == "rate_limit", let sessionID else { return "" }
         store.sweep()
-        guard case .success(.switchTo(let target, let trigger)) = reader.switchPreview() else { return "" }
-
-        let proposal = PendingProposal(proposed: target, trigger: trigger, createdAt: now)
+        let proposal: PendingProposal
+        if let next = queue?.afterLimit(reader, now) {
+            proposal = PendingProposal(proposed: AccountRef(number: next.number, email: next.email), trigger: "queue", createdAt: now, text: next.text)
+        } else {
+            guard case .success(.switchTo(let target, let trigger)) = reader.switchPreview() else { return "" }
+            proposal = PendingProposal(proposed: target, trigger: trigger, createdAt: now)
+        }
         let fm = FileManager.default
         do {
             let pending = store.pendingURL(sessionID)
@@ -136,16 +142,16 @@ public enum StopFailureHook {
         guard !fm.fileExists(atPath: marker.path) else { return "" }
         try? fm.createDirectory(at: marker.deletingLastPathComponent(), withIntermediateDirectories: true)
         guard fm.createFile(atPath: marker.path, contents: Data()) else { return "" }
-        let text = "cswap-connector: rate limited. cswap would switch to account \(target.number) (\(target.email)); Claude will propose it on your next message."
+        let text = "cswap-connector: rate limited. \(proposal.text == nil ? "cswap would switch to account \(proposal.proposed.number) (\(proposal.proposed.email))" : "Next in the queue is \(proposal.proposed.email)"); Claude will propose it on your next message."
         return jsonString(["terminalSequence": "\u{1B}]9;\(text)\u{07}"])
     }
 }
 
 public enum PendingHintHook {
     /// Handles a UserPromptSubmit event. Never runs cswap.
-    /// Also hands over a question of the running plan, to whichever session asks first.
-    public static func handle(sessionID: String?, store: PendingStore, question: PlanQuestion? = nil, now: Date = Date()) -> String {
-        [proposal(sessionID: sessionID, store: store, now: now), question?.take() ?? ""].filter { !$0.isEmpty }.joined(separator: "\n\n")
+    /// Also hands over the question that this session showed.
+    public static func handle(sessionID: String?, store: PendingStore, queue: QueueHints? = nil, now: Date = Date()) -> String {
+        [proposal(sessionID: sessionID, store: store, now: now), queue?.forPrompt(sessionID) ?? ""].filter { !$0.isEmpty }.joined(separator: "\n\n")
     }
 
     private static func proposal(sessionID: String?, store: PendingStore, now: Date) -> String {
@@ -163,7 +169,7 @@ public enum PendingHintHook {
         guard let proposal = try? decoder.decode(PendingProposal.self, from: data),
               now.timeIntervalSince(proposal.createdAt) <= PendingStore.maxAge
         else { return "" }
-        return ProposalText.render(proposal.proposed, trigger: proposal.trigger)
+        return proposal.text ?? ProposalText.render(proposal.proposed, trigger: proposal.trigger)
     }
 }
 
@@ -179,6 +185,9 @@ public struct HookInput: Decodable, Sendable {
     let agentID: String?
     let transcriptPath: String?
     let prompt: String?
+    /// For Stop: how many of each still run or wait. nil when Claude Code does not say.
+    let backgroundTasks: Int?
+    let sessionCrons: Int?
 
     enum CodingKeys: String, CodingKey {
         case sessionID = "session_id"
@@ -188,6 +197,22 @@ public struct HookInput: Decodable, Sendable {
         case agentID = "agent_id"
         case transcriptPath = "transcript_path"
         case prompt
+        case backgroundTasks = "background_tasks"
+        case sessionCrons = "session_crons"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let input = try decoder.container(keyedBy: CodingKeys.self)
+        sessionID = try input.decodeIfPresent(String.self, forKey: .sessionID)
+        error = try input.decodeIfPresent(String.self, forKey: .error)
+        errorDetails = try input.decodeIfPresent(String.self, forKey: .errorDetails)
+        lastAssistantMessage = try input.decodeIfPresent(String.self, forKey: .lastAssistantMessage)
+        agentID = try input.decodeIfPresent(String.self, forKey: .agentID)
+        transcriptPath = try input.decodeIfPresent(String.self, forKey: .transcriptPath)
+        prompt = try input.decodeIfPresent(String.self, forKey: .prompt)
+        // Only the number counts, and another form of these lists must not cost the other fields.
+        backgroundTasks = (try? input.nestedUnkeyedContainer(forKey: .backgroundTasks))?.count
+        sessionCrons = (try? input.nestedUnkeyedContainer(forKey: .sessionCrons))?.count
     }
 
     public static func read(from data: Data) -> HookInput {
@@ -195,7 +220,7 @@ public struct HookInput: Decodable, Sendable {
     }
 
     init(sessionID: String?, error: String?, errorDetails: String? = nil, lastAssistantMessage: String? = nil,
-         agentID: String? = nil, transcriptPath: String? = nil, prompt: String? = nil) {
+         agentID: String? = nil, transcriptPath: String? = nil, prompt: String? = nil, backgroundTasks: Int? = nil, sessionCrons: Int? = nil) {
         self.sessionID = sessionID
         self.error = error
         self.errorDetails = errorDetails
@@ -203,7 +228,12 @@ public struct HookInput: Decodable, Sendable {
         self.agentID = agentID
         self.transcriptPath = transcriptPath
         self.prompt = prompt
+        self.backgroundTasks = backgroundTasks
+        self.sessionCrons = sessionCrons
     }
+
+    /// Nothing runs and nothing is waiting to start, as far as Claude Code says so.
+    var isBreak: Bool { agentID == nil && backgroundTasks == 0 && sessionCrons == 0 }
 }
 
 func jsonString(_ object: [String: Any]) -> String {

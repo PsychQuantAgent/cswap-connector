@@ -1,0 +1,149 @@
+import Foundation
+
+/// The accounts that the user uses in turn, with everything that decides what comes next.
+/// It is stored after every look, so a restart or a crash loses nothing.
+public struct Queue: Codable, Equatable, Sendable {
+    /// Raise it when an older version must not touch the file any more.
+    static let currentFormat = 1
+
+    enum State: String, Codable, Sendable { case running, paused, ended }
+
+    struct Rules: Codable, Equatable, Sendable {
+        /// The 7-day usage of the account in use at which the user is asked first.
+        var askAt = 80.0
+        /// Where a queue that goes on leaves an account: 40 to 99.9, or 100 for the limit itself.
+        var leaveAt = 99.0
+        /// The user allowed later switches without an answer.
+        var goOnWithoutAnswer = false
+        /// From `switch-at`: `leaveAt` was named for one switch and holds at any time, and nothing is asked.
+        var exact: Bool?
+
+        var leave: LeaveRule { LeaveRule(percent: leaveAt, exact: exact == true) }
+    }
+
+    /// One account, with what the last look saw of it. nil means that cswap did not say.
+    struct Entry: Codable, Equatable, Sendable {
+        let email: String
+        /// The end of the 7-day window, or the time at which it is expected.
+        var resetsAt: Date?
+        var used7d: Double?
+        var used5h: Double?
+        var resets5hAt: Date?
+        /// False once cswap does not list the account any more.
+        var known: Bool? = true
+        /// The points of this 7-day window that were asked about.
+        var asked: Set<String> = []
+        /// The end of the 5-hour window that was asked about.
+        var asked5h: Date?
+
+        init(email: String) { self.email = email }
+    }
+
+    struct Question: Codable, Equatable, Sendable {
+        let at: Date
+        let to: String
+        let text: String
+    }
+
+    /// Stored before `cswap switch` runs: after a crash, the queue must know its own switch from one by hand.
+    struct Attempt: Codable, Equatable, Sendable {
+        let from: String, to: String
+        let at: Date
+        let why: String
+        let by: SwitchRecord.Origin
+        let toUsed: String
+        let limits: LimitErrors
+        /// It failed. Until then, a `cswap switch` that this process left behind may still finish.
+        var failed: String?
+    }
+
+    /// Something to tell the user once. Unlike a question it holds until the user does something about it.
+    struct Notice: Codable, Equatable, Sendable {
+        let at: Date
+        let text: String
+        var told = false
+    }
+
+    var format = Queue.currentFormat
+    /// Grows with every change, so that a reader can tell two states apart.
+    var revision = 0
+    var state = State.running
+    /// Goes round once: an account that is left is dropped.
+    var once = false
+    /// The end of a `switch-at`.
+    var until: Date?
+    var rules = Rules()
+    var inUse: String
+    var inUseSince: Date
+    var accounts: [Entry]
+    /// When cswap was read last with success.
+    var readAt: Date?
+    /// The switches of the last hour, and always the last one.
+    var switches: [Date] = []
+    var attempt: Attempt?
+    var retry = RetryWait()
+    /// Limit errors of the account in use, and up to where the logs were read for them.
+    var limitErrors = LimitErrors()
+    var logsReadAt: Date?
+    /// Why it is paused or ended.
+    var stopped: Notice?
+    /// The reset times changed, and another order would follow them.
+    var newOrder: Notice?
+    var question: Question?
+
+    init(_ emails: [String], inUse: String, now: Date) {
+        accounts = emails.map(Entry.init)
+        self.inUse = inUse
+        inUseSince = now
+    }
+
+    var emails: [String] { accounts.map(\.email) }
+    /// The entry of the account in use. nil after a switch by hand to an account that is not in the queue.
+    var current: Entry? { accounts.first { $0.email == inUse } }
+    /// Set up by `switch-at`, which has its own commands.
+    var isSingleSwitch: Bool { rules.exact == true }
+    /// Whether launchd has to start looks.
+    var needsAgent: Bool { state != .ended && rules.goOnWithoutAnswer }
+
+    /// The text that has to be shown at the next break, whatever the usage is.
+    /// A queue that has ended leaves a report for the next session start instead.
+    var untold: Notice? { state == .ended ? nil : [stopped, newOrder].compactMap { $0 }.first { !$0.told } }
+
+    /// The first account that can be taken by itself.
+    func next(_ now: Date) -> Entry? {
+        accounts.first { $0.email != inUse && $0.obstacle(now) == nil }
+    }
+
+    mutating func markTold() {
+        if stopped?.told == false { stopped?.told = true } else { newOrder?.told = true }
+    }
+}
+
+extension Queue.Entry {
+    /// Below this, all open sessions would send their conversations again for little quota.
+    static let leastLeft = 10.0
+
+    /// The higher of both windows, or nil when nothing is known.
+    var used: Double? { [used7d, used5h].compactMap { $0 }.max() }
+    var isFull: Bool { (used ?? 0) >= LeaveRule.full }
+
+    /// Why the queue does not offer this account by itself, or nil when it does.
+    func obstacle(_ now: Date) -> String? {
+        if known == false { return "not in cswap any more" }
+        guard let used7d else { return "usage unknown" }
+        if used7d >= LeaveRule.full { return "full" }
+        if let used5h, used5h >= LeaveRule.full, (resets5hAt ?? .distantFuture) > now + LeaveRule.hour { return "5-hour limit" }
+        if 100 - used7d < Self.leastLeft { return "less than \(Int(Self.leastLeft))% left" }
+        if let resetsAt, resetsAt <= now + LeaveRule.hour { return "resets within an hour" }
+        return nil
+    }
+}
+
+/// One line of `history.jsonl`. Only for the user: nothing decides by it.
+struct SwitchRecord: Codable, Equatable, Sendable {
+    enum Origin: String, Codable, Sendable { case answer, queue }
+    let at: Date
+    let from: String, to: String
+    let why: String
+    let by: Origin
+}

@@ -257,45 +257,19 @@ struct SwitchAtTests {
         #expect(h.lines.filter { $0.hasSuffix("; a@example.com shows 100%, but Claude Code's session logs cannot be read, so it stays") }.count == 1)
     }
 
-    @Test func `At 100 percent a run that launchd starts again finds the error from its registration on`() {
-        let options = SwitchAtOptions(from: from, to: to, at: 100, until: start + 3600, interval: 60, dryRun: false)
-        func resumed(errorAt date: Date) -> SwitchAtExit {
-            let h = SwitchAtHarness(ScriptedCswap([.result(0, usage(100)), .result(0, usage(100)), .result(0, usage(100, active: to))]))
-            h.advance(1800)
-            h.stop(at: date)
-            return h.subject.resume(options, until: start + 3600, since: start, limits: h.limits).exit
-        }
-        #expect(resumed(errorAt: start + 600) == .switched)
-        // Never switched: the scripted list then shows a manual switch.
-        #expect(resumed(errorAt: start - 600) == .activeChanged)
-    }
-
     @Test func `At 100 percent both accounts at 100 can still be registered, because the limit was not reached`() throws {
         let options = SwitchAtOptions(from: from, to: to, at: 100, until: nil, interval: 60, dryRun: false)
         let h = SwitchAtHarness(ScriptedCswap([.result(0, usage(100, 100))]))
-        #expect(try h.subject.check(options).get().until == start + 6 * 3600)
+        #expect(try h.subject.check(options).get().options.until == start + 6 * 3600)
     }
 
-    // MARK: - Resumed by launchd
-
-    @Test func `A resumed run retries the first read and keeps its end time`() {
-        let options = SwitchAtOptions(from: from, to: to, at: 99, until: start + 600, interval: 60, dryRun: false)
-        let h = SwitchAtHarness(ScriptedCswap([
-            .failure(.notFound), .failure(.timedOut), .failure(.timedOut), .failure(.timedOut), .result(0, usage(99)), .result(0, usage(99, active: to)),
-        ]))
-        #expect(h.subject.resume(options, until: start + 600, since: start, limits: h.limits).exit == .switched)
-        #expect(h.sleeps == [60, 60, 60, 60])
-
-        let late = SwitchAtHarness(ScriptedCswap([.result(0, usage(99))]))
-        #expect(late.subject.resume(options, until: start, since: start, limits: late.limits).exit == .untilPassed)
-        #expect(late.cswap.calls.isEmpty)
-    }
+    // MARK: - Checking
 
     @Test func `Checking before registration fixes until and starts nothing`() throws {
         let options = SwitchAtOptions(from: from, to: to, at: 99, until: nil, interval: 60, dryRun: false)
         let h = SwitchAtHarness(ScriptedCswap([.result(0, usage(99))]))
         let checked = try #require(try? h.subject.check(options).get())
-        #expect(checked.until == start + 6 * 3600)
+        #expect(checked.options.until == start + 6 * 3600)
         #expect(h.cswap.switches.isEmpty)
 
         let changed = SwitchAtHarness(ScriptedCswap([.result(0, usage(50, active: third))]))
@@ -304,6 +278,13 @@ struct SwitchAtTests {
     }
 
     // MARK: - Start
+
+    // spectra-scenario: switch-at / The 5-hour window resets soon / Fifty minutes to the reset
+    @Test func `A 5-hour window that resets within the hour is no reason`() {
+        let list = { (resets: String) in listJSON(active: from, [Row(email: from, five: 99, seven: 40, fiveResets: resets), Row(email: to, seven: 5)]) }
+        #expect(SwitchAtHarness(ScriptedCswap([.result(0, list("2026-12-28T08:50:00+08:00"))])).run(at: 95, dryRun: true).exit == .wouldWait)
+        #expect(SwitchAtHarness(ScriptedCswap([.result(0, list("2026-12-28T11:00:00+08:00"))])).run(at: 95, dryRun: true).exit == .switched)
+    }
 
     @Test func `Unknown and ambiguous accounts`() {
         let h = SwitchAtHarness(ScriptedCswap([.result(0, usage(99))]))

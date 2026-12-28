@@ -7,6 +7,9 @@ public struct SwitchNotice: Codable, Equatable, Sendable {
     /// After five hours, the 5-hour window of the new account is another one, so its usage in the text says nothing any more.
     static let maxAge: TimeInterval = 5 * 3600
 
+    /// After a switch, sessions go on with the login of the account before for about 30 seconds.
+    static let oldLogin: TimeInterval = 120
+
     let from: String
     let to: String
     /// Why `from` was left, as the end of a sentence with "because". nil when it is not known.

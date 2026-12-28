@@ -91,23 +91,14 @@ final class MCPTests {
         return responses
     }
 
-    func call(_ id: Int, _ name: String) -> [String: Any] {
-        ["jsonrpc": "2.0", "id": id, "method": "tools/call", "params": ["name": name, "arguments": [:] as [String: Any]]]
+    func call(_ id: Int, _ name: String, _ arguments: [String: Any] = [:]) -> [String: Any] {
+        ["jsonrpc": "2.0", "id": id, "method": "tools/call", "params": ["name": name, "arguments": arguments]]
     }
 
     func texts(_ response: [String: Any]?) throws -> (texts: [String], isError: Bool) {
         let result = try #require(response?["result"] as? [String: Any])
         let content = try #require(result["content"] as? [[String: Any]])
         return (content.compactMap { $0["text"] as? String }, (result["isError"] as? Bool) ?? false)
-    }
-
-    @Test func `Tool list has exactly the two read-only tools`() throws {
-        try installFakeCswap()
-        let responses = try exchange([["jsonrpc": "2.0", "id": 1, "method": "tools/list"]])
-        let result = try #require(responses[1]?["result"] as? [String: Any])
-        let tools = try #require(result["tools"] as? [[String: Any]])
-        #expect(Set(tools.compactMap { $0["name"] as? String }) == ["cswap_usage", "cswap_switch_preview"])
-        #expect(tools.count == 2)
     }
 
     @Test func `Usage tool returns the block and a JSON array`() throws {

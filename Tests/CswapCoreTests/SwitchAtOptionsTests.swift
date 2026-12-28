@@ -89,15 +89,19 @@ struct SwitchAtOptionsTests {
         (["--cancel", "--from", from], "--cancel takes no other arguments"),
         (Self.valid + ["--status"], "--status takes no other arguments"),
         (Self.valid + ["--background", "--dry-run"], "--background and --dry-run cannot be combined"),
-        (Self.valid + ["--registered"], "--registered needs --until"),
     ])
     func `Forms that do not combine`(arguments: [String], expected: String) {
         #expect(message(arguments) == expected)
     }
 
-    @Test func `The registered command line gives the same options back, even after until`() throws {
-        let options = SwitchAtOptions(from: from, to: to, at: 85.5, until: start + 90, interval: 30, dryRun: false)
-        #expect(try SwitchAtCommand.parse(options.registeredArguments, now: start).get() == .resume(options))
-        #expect(try SwitchAtCommand.parse(options.registeredArguments, now: start + 3600).get() == .resume(options))
+    /// A plan of 0.7.0 is a queue that goes round once.
+    // spectra-scenario: switch-at / A plan / Two accounts of a plan
+    @Test func `The options of a plan name the queue command for the same accounts`() {
+        let accounts = ["--account", from, "--account", to]
+        #expect(message(accounts + ["--dry-run"])?.contains("`queue set a@example.com b@example.com --once`") == true)
+        for option in [["--rules", "use-everything-up"], ["--after-reset", "keep"], ["--replace"]] {
+            #expect(message(accounts + option)?.contains("queue set") == true, "\(option)")
+        }
+        #expect(message(["--from", from, "--to", to, "--at", "2026-12-29T08:00:00+08:00"])?.contains("queue switch") == true)
     }
 }
