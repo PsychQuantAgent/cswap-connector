@@ -62,13 +62,22 @@ public struct PlanProgress: Codable, Equatable, Sendable {
     private(set) var resets: [String: Date] = [:]
     /// The resets of unused accounts that were looked at for a better order, so that each is asked about once.
     private(set) var considered: [String: Date] = [:]
+    /// Found in the session logs since the account in use was taken. nil also in files from 0.5.0 and older.
+    private(set) var limitErrors: LimitErrors?
+    /// The usage the account in use shows while only a limit error is missing before it is left.
+    private(set) var notStopped: String?
     /// Accounts that plans replaced by this one had used.
     let usedBefore: [String]
     public private(set) var ended: Ended?
 
-    init(plan: SwitchPlan, startedAt: Date, usedBefore: [String] = []) {
+    /// After a switch, sessions go on with the login of the account before for about 30 seconds.
+    static let oldLogin: TimeInterval = 120
+
+    /// `limitErrors` are those of the first account, if a plan that this one replaces was already on it.
+    init(plan: SwitchPlan, startedAt: Date, usedBefore: [String] = [], limitErrors: LimitErrors? = nil) {
         self.plan = plan
         self.usedBefore = usedBefore
+        self.limitErrors = limitErrors
         current = plan.steps.first?.email ?? ""
         since = startedAt
     }
@@ -92,6 +101,16 @@ public struct PlanProgress: Codable, Equatable, Sendable {
             .compactMap { index, step in step.afterReset == .end ? hasReset(step.email, now).map { (step: step, at: $0, index: index) } : nil }
             .sorted { ($0.at, $0.index) < ($1.at, $1.index) }.map(\.step)
         return unused.filter { step in !moved.contains { $0.email == step.email } } + moved
+    }
+
+    /// Limit errors logged after this can belong to the account in use.
+    var countsErrorsFrom: Date { switches.isEmpty ? since : since + Self.oldLogin }
+
+    func finding(_ errors: LimitErrors, now: Date) -> PlanProgress {
+        guard !errors.isEmpty else { return self }
+        var next = self
+        next.limitErrors = errors.merging(limitErrors ?? LimitErrors(), now: now)
+        return next
     }
 
     func considering(_ resets: [String: Date]) -> PlanProgress {
@@ -148,6 +167,9 @@ public struct PlanProgress: Codable, Equatable, Sendable {
             guard let reported = PlanDecision.weekly(accounts.first(where: { $0.email == step.email }), now)?.reset else { continue }
             next.resets[step.email] = reported
         }
+        let account = accounts.first { $0.email == current }
+        let state = PlanDecision.state(plan.leave(current), account, reset: next.resets[current], errors: limitErrors, now)
+        next.notStopped = state == .limitNotReached ? UsageReading(account, now: now).text : nil
         return next
     }
 
@@ -162,6 +184,8 @@ public struct PlanProgress: Codable, Equatable, Sendable {
         next.retry = RetryWait()
         next.current = email
         next.since = made.startedAt
+        next.limitErrors = nil
+        next.notStopped = nil
         // A reset before its turn, or while the switch ran, does not count for its time in use.
         if hasReset(email, now) != nil { next.resets[email] = nil }
         return next
@@ -222,7 +246,8 @@ public struct PlanProgress: Codable, Equatable, Sendable {
 
     private func state(of step: SwitchPlan.Step) -> String {
         if step.email == current {
-            return ended == nil ? "in use, leaves at \(step.leave.text(reset: resets[step.email]))" : "in use when the plan ended"
+            let shown = notStopped.map { "shows \($0) but no request stopped by its limit was found yet, " } ?? ""
+            return ended == nil ? "in use, \(shown)leaves at \(step.leave.text(reset: resets[step.email]))" : "in use when the plan ended"
         }
         if let left = switches.first(where: { $0.from == step.email }) {
             return "used, left \(SwitchAt.timestamp(left.startedAt)) at \(left.fromUsed)"

@@ -39,22 +39,28 @@ public enum SwitchDecision: Equatable, Sendable {
     }
 
     case wait
+    /// The threshold is 100% and `from` shows at least 99%, but no request was stopped by the limit yet.
+    case waitForLimit
     /// `from` has reached the threshold, but the usage of `to` cannot be trusted right now.
     case waitForTarget
     case switchNow
     case stop(Stop)
 
-    public static func decide(accounts: [Account], from: String, to: String, at: Double, until: Date, now: Date) -> SwitchDecision {
+    public static func decide(accounts: [Account], from: String, to: String, at condition: LeaveCondition, errors: LimitErrors?, until: Date, now: Date) -> SwitchDecision {
         if now >= until { return .stop(.untilPassed) }
         // No active account means cswap could not tell, not that someone switched.
         guard let active = accounts.first(where: { $0.active == true }) else { return .wait }
         guard active.email == from else { return .stop(.activeChanged(active.email)) }
-        guard case .known(let used) = UsageReading(active, now: now), used >= at else { return .wait }
+        switch PlanDecision.state(condition, active, reset: nil, errors: errors, now) {
+        case .notMet: return .wait
+        case .limitNotReached: return .waitForLimit
+        case .met: break
+        }
 
         let account = accounts.first { $0.email == to }
         let target = UsageReading(account, now: now)
         switch target {
-        case .known(let pct): return pct < at ? .switchNow : .stop(.targetUnavailable(target))
+        case .known(let pct): return pct < condition.fullFrom ? .switchNow : .stop(.targetUnavailable(target))
         case .outdated, .unknown: return account == nil ? .stop(.targetUnavailable(target)) : .waitForTarget
         }
     }

@@ -10,9 +10,11 @@ func makePlan(_ leaves: [LeaveCondition] = [.usage(99), .usage(99), .usage(99)],
 }
 
 /// The accounts a, b and c at these percentages of their 7-day windows. nil means unreadable usage.
-func planUsage(active: String?, _ used: [Double?], firstResets: String? = farReset, resets: [String: Date?] = [:]) -> String {
+func planUsage(active: String?, _ used: [Double?], firstResets: String? = farReset, resets: [String: Date?] = [:],
+               five: [String: (used: Double, reset: Date)] = [:]) -> String {
     listJSON(active: active, zip([a, b, c], used).map {
-        Row(email: $0, seven: $1 ?? 50, status: $1 == nil ? "unavailable" : "ok",
+        Row(email: $0, five: five[$0]?.used, seven: $1 ?? 50, status: $1 == nil ? "unavailable" : "ok",
+            fiveResets: five[$0].map { SwitchAt.timestamp($0.reset) } ?? "",
             sevenResets: resets[$0].map { $0.map(SwitchAt.timestamp) } ?? ($0 == a ? firstResets : farReset))
     })
 }
@@ -33,6 +35,13 @@ final class PlanHarness: CommandRunner, @unchecked Sendable {
     var firstResets: String? = farReset
     /// The 7-day resets of any account, instead of a far one. nil: cswap gives none.
     var resets: [String: Date?] = [:]
+    /// The 5-hour windows, for accounts that have one.
+    var five: [String: (used: Double, reset: Date)] = [:]
+    /// Claude Code's session logs. Empty until `stop` or `log`.
+    let logs = FakeLogs()
+    private(set) lazy var limits = LimitErrorSearch(folder: logs.folder)
+    var looks: Int { limits.looks }
+    private var logged: Set<String> = []
     private(set) var questions: [String] = []
     var readable = true
     var behaviour: [SwitchBehaviour] = []
@@ -51,7 +60,7 @@ final class PlanHarness: CommandRunner, @unchecked Sendable {
             if reads > 10_000 { fatalError("the plan never ends") }
             beforeRead()
             guard readable else { throw CommandFailure.timedOut }
-            return CommandResult(exitCode: 0, stdout: Data(planUsage(active: active, used, firstResets: firstResets, resets: resets).utf8))
+            return CommandResult(exitCode: 0, stdout: Data(planUsage(active: active, used, firstResets: firstResets, resets: resets, five: five).utf8))
         }
         let target = arguments[1]
         switches.append(target)
@@ -72,7 +81,19 @@ final class PlanHarness: CommandRunner, @unchecked Sendable {
     }
 
     @discardableResult
-    func resume(_ plan: SwitchPlan = makePlan()) -> PlanProgress { subject.resume(plan, store: store, ask: { self.questions.append($0) }) }
+    func resume(_ plan: SwitchPlan = makePlan()) -> PlanProgress { subject.resume(plan, store: store, limits: limits, ask: { self.questions.append($0) }) }
+
+    /// Claude Code logs that the weekly limit of this account stopped a request. Once per account.
+    func stop(_ email: String, at date: Date? = nil) {
+        let reset = resets[email].flatMap { $0 } ?? AccountsBlock.parseDate(email == a ? firstResets ?? farReset : farReset)!
+        log(FakeLogs.limitText(resets: reset), at: date, once: email)
+    }
+
+    /// Claude Code logs a limit error with this text, once per `key`.
+    func log(_ text: String, at date: Date? = nil, once key: String = "") {
+        guard logged.insert(key).inserted else { return }
+        logs.write([FakeLogs.limitError(text, at: date ?? clock)], at: clock)
+    }
 
     func at(_ hours: Double) -> Bool { clock >= start + hours * 3600 }
 }

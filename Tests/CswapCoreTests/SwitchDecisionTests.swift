@@ -5,8 +5,8 @@ import Testing
 struct SwitchDecisionTests {
     let until = start + 6 * 3600
 
-    func decide(_ json: String, at: Double = 99, now: Date = start) -> SwitchDecision {
-        SwitchDecision.decide(accounts: accounts(json), from: from, to: to, at: at, until: until, now: now)
+    func decide(_ json: String, at: Double = 99, errors: LimitErrors? = nil, now: Date = start) -> SwitchDecision {
+        SwitchDecision.decide(accounts: accounts(json), from: from, to: to, at: .usage(at), errors: errors, until: until, now: now)
     }
 
     func decide(_ a: Row, _ b: Row = Row(email: to, seven: 5)) -> SwitchDecision {
@@ -16,6 +16,26 @@ struct SwitchDecisionTests {
     @Test(arguments: [(98.9, SwitchDecision.wait), (99, .switchNow), (100, .switchNow)])
     func `Threshold is inclusive`(pct: Double, expected: SwitchDecision) {
         #expect(decide(usage(pct)) == expected)
+    }
+
+    /// 100% means that the limit was reached, not the percentage that is shown.
+    @Test func `At 100 percent the limit decides, not the percentage`() {
+        let error = LimitErrors(weekly: [until])
+        for shown in [99.0, 100] {
+            #expect(decide(usage(shown), at: 100) == .waitForLimit)
+            #expect(decide(usage(shown), at: 100, errors: LimitErrors(weekly: [until + 3600])) == .waitForLimit)
+            #expect(decide(usage(shown), at: 100, errors: error) == .switchNow)
+        }
+        #expect(decide(usage(98.9), at: 100, errors: error) == .wait)
+        #expect(decide(usage(100, active: third), at: 100, errors: error) == .stop(.activeChanged(third)))
+        #expect(decide(usage(100), at: 100, errors: error, now: until) == .stop(.untilPassed))
+    }
+
+    @Test(arguments: [99.5, 99.9, 100])
+    func `A target at 99 percent is full, whatever the threshold`(at: Double) {
+        let error = LimitErrors(weekly: [until])
+        #expect(decide(usage(100, 99), at: at, errors: error) == .stop(.targetUnavailable(.known(99))))
+        #expect(decide(usage(100, 98.9), at: at, errors: error) == .switchNow)
     }
 
     @Test func `The higher window counts`() {

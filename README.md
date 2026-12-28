@@ -20,6 +20,8 @@ cswap-connector switch-at --status | --cancel
 ```
 
 - It compares `--at` with the higher of the 5-hour and 7-day windows. Per-model windows are not counted.
+- `--at 100` means that the limit was really reached, not that 100% is shown. It switches after the 5-hour or weekly limit has stopped a request, so at least one request fails; the plan rules below say how this is recognised.
+- An account at 99% or more is never switched to, also with a higher `--at`.
 - It never moves on to a third account and never switches back. If the target's usage cannot be read, it waits until it can. If `cswap switch` fails, it tries again after 1, 2, 5 and then every 10 minutes, because frequent switching can get accounts flagged. It ends without switching if you switch by hand, if the target is full or no longer in `cswap list`, or at `--until` (by default, the 7-day reset of `--from`).
 - The switch affects all Claude Code sessions on the machine.
 - Claude sets it up only when you name the target account and the threshold, and uses `--background`: a LaunchAgent keeps it running after the session closes and after a restart, and it removes itself when it ends. Only one can run at a time.
@@ -44,18 +46,21 @@ The first account must be the active one. When is an account left?
 
 | | Left at |
 |---|---|
-| `--rules use-what-expires-first` (default) | 99%, or 100% in the last hour before its 7-day reset, and at the latest at that reset |
-| `--rules use-everything-up` | 100%, and at the latest at its 7-day reset |
-| `--at <pct>` after an account | exactly that usage; it stays in use over its reset |
-| `--at <time>` after an account, with a UTC offset | that time, or earlier at 99% (100% in the last hour before its reset) |
+| `--rules use-what-expires-first` (default) | 99%, or 100% (limit really reached) in the last hour before its 7-day reset, and at the latest at that reset |
+| `--rules use-everything-up` | 100% (limit really reached), and at the latest at its 7-day reset |
+| `--at <pct>` after an account | exactly that usage, and at `--at 100` when the limit is really reached; it stays in use over its reset |
+| `--at <time>` after an account, with a UTC offset | that time, or earlier at 99%, or 100% (limit really reached) in the last hour before its reset |
+
+**100% means that the limit was reached, not the percentage that is shown.** The percentage is rounded, so an account that shows 100% can have quota left. It is left at 100% only when two things hold: cswap reports at least 99%, and Claude Code's session logs hold the error of a request that this account's 5-hour or weekly limit stopped, with the same reset time. So at least one request fails before the switch, and you have to continue that session. While an account shows 100% without such an error, `--status` says so. If the logs cannot be read, the account stays until its reset or the end time. Limits per model, such as Fable, do not count.
 
 What happens in each case:
 
 | Case | Result |
 |---|---|
 | An account meets its limit before its reset | One switch; its reset then changes nothing |
+| An account shows 100%, but its limit has not stopped a request | It stays in use, at the latest until its reset, or beyond it with `--at 100` |
 | An account reaches its reset below its limit | A switch under both rule sets; with `--at` it stays |
-| The next account is full (99% without a given usage) | It is passed over, and can be used at a later switch once it has reset. If all are full, the plan stays on the account in use, also at its reset |
+| The next account is full (at its given usage, at most 99%) | It is passed over, and can be used at a later switch once it has reset. If all are full, the plan stays on the account in use, also at its reset |
 | The usage of the next account cannot be read | Another free account is taken, or the plan waits |
 | cswap cannot be read, or the Mac sleeps | Decided at the next reading |
 | An account resets before its turn | With `--after-reset end` it moves to the end. Otherwise it keeps its place. If you had not chosen and another order can save more quota, Claude asks you once, at the next session start or prompt |
@@ -93,7 +98,7 @@ estimate: 7d reaches 100% about 12-29 16:10 (12-29 13:15 to 12-30 02:40), at the
 - **How.** The connector reads the time, model and token counts of your requests from Claude Code's session logs on this Mac, weighted by API price. A kernel regression over the last 24 hours gives the pace now. The percentages that cswap reports show how much use equals 1%.
 - **It is an estimate, and the range is rough.** In a replay of 28 days on one Mac, the use of the next hour lay in the range 81% of the time. Further ahead it says less, because you may work faster or slower later.
 - **It only sees this Mac.** Use from another computer or claude.ai is missing. When the percentage rises clearly more than the local use explains, the line says that the estimate is probably too late. A terminal started with `cswap run` is counted as use of the active account.
-- **It never decides a switch.** `switch-at` and plans use only the percentages and reset times that cswap reports.
+- **It never decides a switch.** `switch-at` and plans use only the percentages and reset times that cswap reports and, for 100%, the limit errors that Claude Code logged.
 
 This repo is both the plugin and a single-plugin marketplace. Design: [PsychQuantAgent/claude-hot-limit#42](https://github.com/PsychQuantAgent/claude-hot-limit/issues/42).
 
@@ -115,6 +120,7 @@ On first use the plugin downloads its signed, notarized binary from this repo's 
 
 - The hooks and the MCP server run only `cswap list --json` and `cswap auto --once --dry-run --json`. Neither changes cswap's state.
 - For the estimate, it reads Claude Code's session logs (`~/.claude/projects`, or under `CLAUDE_CONFIG_DIR`) in a short background process that a session start, `cswap_usage` or `switch-at --status` starts. The first read covers 48 hours; later ones only what was added. It keeps times and numbers: use per minute, how far each file was read, hashes of request ids, and the percentages of the active account with its email address. It never stores, prints or sends prompts, replies, tool output, project names or paths.
+- A running switch or plan reads the same logs for limit errors, only while the account in use shows at least 99% and its limit is 100%: first back to when the account was taken or the switch or plan was set up, then only what was added. It keeps the reset times that the errors name, and nothing else.
 - `switch-at` also runs `cswap switch <email> --json`: once for a single switch, and once per step for a plan. No hook and no MCP tool starts it.
 - Every failure (cswap missing, an error, a 5-second timeout, an unsupported version) produces at most one line and never blocks a session. `switch-at` is not a hook: it retries failed reads and reports its outcome in its exit code.
 - Writes only under the plugin data directory: the downloaded binary, the data for the estimate (`usage-*`, up to 8 days), the progress of a plan, a question about a running plan and a report of how a registered switch or plan ended (both deleted when shown), your recorded rules for plans (`plan-rules.json`), and a short-lived proposal file per session that is deleted when delivered or after 30 minutes. The one exception is `switch-at --background`: besides its log and lock file there, it writes one LaunchAgent, `~/Library/LaunchAgents/com.psychquantagent.cswap-connector.switch-at.plist`, and removes it when it ends.

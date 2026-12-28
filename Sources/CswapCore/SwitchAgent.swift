@@ -71,6 +71,11 @@ public struct SwitchAgent {
     public static let nothingToReplace = SwitchAtOutcome(
         exit: .agentFailed, line: "no plan is running that could be replaced; register the new one without --replace")
 
+    /// When the LaunchAgent file was written. It stays the same when launchd starts the run again.
+    public var registeredAt: Date? {
+        (try? FileManager.default.attributesOfItem(atPath: plistURL.path))?[.modificationDate] as? Date
+    }
+
     /// How far the registered plan is, or nil when none is registered or it has ended.
     public func runningPlan() -> PlanProgress? {
         guard case .plan(let plan)? = registration()?.job, plan.until > now(),
@@ -169,7 +174,7 @@ public struct SwitchAgent {
             if let asked { try? asked.write(to: question.url, options: .atomic) }
             return goOn(message)
         }
-        if let error = progress.save(PlanProgress(plan: plan, startedAt: now(), usedBefore: old.left)) {
+        if let error = progress.save(PlanProgress(plan: plan, startedAt: now(), usedBefore: old.left, limitErrors: old.limitErrors)) {
             return undone("could not store the new plan: \(error)")
         }
         do {
@@ -404,8 +409,8 @@ public struct SwitchAgent {
 
 extension SwitchAgent {
     /// Runs a registered plan to its end and returns the last line for the log and the report.
-    public func run(_ plan: SwitchPlan, with switchAt: SwitchAt) -> (line: String, report: String) {
-        let ended = switchAt.resume(plan, store: progress, ask: question.write)
+    public func run(_ plan: SwitchPlan, with switchAt: SwitchAt, limits: LimitErrorSearch) -> (line: String, report: String) {
+        let ended = switchAt.resume(plan, store: progress, limits: limits, ask: question.write)
         return (ended.endLine, ended.report)
     }
 }

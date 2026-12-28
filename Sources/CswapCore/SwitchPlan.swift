@@ -17,7 +17,8 @@ public enum AfterReset: String, CaseIterable, Codable, Sendable {
     var text: String { self == .keep ? "keeps its place" : "moves to the end" }
 }
 
-/// When a plan leaves an account.
+/// When a plan leaves an account. 100% means that the limit was really reached, so that it stopped a request,
+/// and not the percentage that is shown: see `PlanDecision.state`.
 public enum LeaveCondition: Codable, Equatable, Sendable {
     /// Nothing was given: at 99%. In the last hour before the account's 7-day reset at 100%,
     /// because what is left then would be lost. At the latest at that reset, so that the next
@@ -25,7 +26,7 @@ public enum LeaveCondition: Codable, Equatable, Sendable {
     case standard
     /// At 100% at any time, and at the latest at the account's 7-day reset.
     case useUp
-    /// At exactly this usage, also in the last hour.
+    /// At exactly this usage, also in the last hour and over a reset.
     case usage(Double)
     /// At this time, or earlier at the usage of the standard condition: staying on a full account would block the user.
     case time(Date)
@@ -34,9 +35,10 @@ public enum LeaveCondition: Codable, Equatable, Sendable {
     static let lastHourLimit = 100.0
     static let lastHour: TimeInterval = 3600
 
-    /// The usage from which an unused account counts as full, also in its last hour.
+    /// The usage from which an account that is to be taken counts as full, also in its last hour. Never above 99%:
+    /// it would have to be left again almost at once.
     var fullFrom: Double {
-        if case .usage(let percent) = self { return percent }
+        if case .usage(let percent) = self { return min(percent, Self.standardLimit) }
         return Self.standardLimit
     }
 
@@ -69,12 +71,13 @@ public enum LeaveCondition: Codable, Equatable, Sendable {
     /// With the reset time, when it is known.
     func text(reset: Date?) -> String {
         let atReset = ", at the latest at \(reset.map { "its 7-day reset \(SwitchAt.timestamp($0))" } ?? "that reset")"
-        let standard = "\(AccountsBlock.formatPercent(Self.standardLimit)) (\(AccountsBlock.formatPercent(Self.lastHourLimit)) in the last hour before its 7-day reset)"
+        let limit = "\(AccountsBlock.formatPercent(Self.lastHourLimit)) (limit really reached)"
+        let standard = "\(AccountsBlock.formatPercent(Self.standardLimit)), or \(limit) in the last hour before its 7-day reset"
         switch self {
         case .standard: return standard + atReset
         case .useUp:
-            return "\(AccountsBlock.formatPercent(Self.lastHourLimit))" + (reset == nil ? ", at the latest at its 7-day reset" : atReset)
-        case .usage(let percent): return AccountsBlock.formatPercent(percent)
+            return limit + (reset == nil ? ", at the latest at its 7-day reset" : atReset)
+        case .usage(let percent): return percent < Self.lastHourLimit ? AccountsBlock.formatPercent(percent) : limit
         case .time(let date): return "\(SwitchAt.timestamp(date)), or earlier at \(standard)"
         }
     }

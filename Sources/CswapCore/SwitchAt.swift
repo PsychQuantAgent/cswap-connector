@@ -45,7 +45,8 @@ public struct SwitchAt {
     the usage of --to is unknown, it waits until it is known. If the switch fails,
     it tries again after 1, 2, 5 and then every 10 minutes, because frequent
     switching can get accounts flagged. The switch affects every Claude Code session
-    on this machine. Per-model windows (such as Fable) are not counted.
+    on this machine. Per-model windows (such as Fable) are not counted. --at 100 means
+    that the limit was really reached, as below.
 
     A plan (two or more --account, in order)
 
@@ -56,10 +57,15 @@ public struct SwitchAt {
                                7-day reset, and at the latest at that reset
       use-everything-up        at 100, and at the latest at its 7-day reset
 
+    100 means that the limit was reached, not the percentage that is shown: the account
+    shows at least 99, and Claude Code's session logs on this Mac hold the error of a
+    request that its 5-hour or weekly limit stopped. So at least one request fails before
+    the switch. If the logs cannot be read, the account stays.
+
     Each --at belongs to the --account before it and replaces these rules for that
     account: a usage, which holds exactly, or a time, or earlier at 99 (100 in the last
     hour before the reset). Then the plan switches to the first account in the list that
-    it has not used yet and that is below its own limit (99 without a given usage). A
+    it has not used yet and that is below its own limit, at most 99. A
     full account is passed over and can be taken at a later switch, once its window has
     reset. An account whose usage cannot be read is not taken. While no account can be
     taken, the plan stays on the one in use, also at its reset. A failed switch is tried
@@ -78,7 +84,8 @@ public struct SwitchAt {
 
     Options
 
-      --at          40 to 99.9; in a plan also a time, ISO 8601 with an offset
+      --at          40 to 99.9, or 100 for the limit itself; in a plan also a time,
+                    ISO 8601 with an offset
       --until       stop at this time; ISO 8601 with an offset, such as
                     2026-01-31T14:00:00+08:00 (default: the 7-day reset of --from;
                     for a plan, the latest 7-day reset of its accounts, which
@@ -96,7 +103,7 @@ public struct SwitchAt {
       0  switched, and --to is active (with --dry-run: it would switch now;
          with --background: registered; also for --status and --cancel)
       2  wrong arguments
-      3  not switched: --to is at or above --at, or no longer in `cswap list`
+      3  not switched: --to is at or above --at or 99, or no longer in `cswap list`
       4  not switched: --from is no longer the active account; for a plan, not
          started: its first account is not the active one
       5  not switched: --until passed
@@ -132,14 +139,14 @@ public struct SwitchAt {
         self.log = log
     }
 
-    public func run(_ options: SwitchAtOptions) -> SwitchAtOutcome {
+    public func run(_ options: SwitchAtOptions, limits: LimitErrorSearch) -> SwitchAtOutcome {
         switch prepare(options) {
         case .failure(let outcome):
             return outcome
         case .success(let (options, until, accounts)):
             if options.dryRun { return dryRun(options, until, accounts) }
             log(Self.announcement(options, until))
-            return watch(options, until, firstReading: .success(accounts))
+            return watch(options, until, firstReading: .success(accounts), since: now(), limits)
         }
     }
 
@@ -153,10 +160,10 @@ public struct SwitchAt {
         }
     }
 
-    /// Continues a registered run. At login cswap may not be readable yet, so the first read is retried like any other.
-    public func resume(_ options: SwitchAtOptions, until: Date) -> SwitchAtOutcome {
+    /// Continues a registered run. Limit errors count from `since` on, when it was registered. At login cswap may not be readable yet, so the first read is retried like any other.
+    public func resume(_ options: SwitchAtOptions, until: Date, since: Date, limits: LimitErrorSearch) -> SwitchAtOutcome {
         log(Self.announcement(options, until))
-        return watch(options, until, firstReading: nil)
+        return watch(options, until, firstReading: nil, since: since, limits)
     }
 
     // MARK: - Steps
@@ -189,10 +196,11 @@ public struct SwitchAt {
         case .waitForTarget:
             return SwitchAtOutcome(
                 exit: .wouldWait,
-                line: "would keep waiting: \(status); it switches when the usage of \(options.to) is known and below \(percent(options.at))")
-        case .wait:
+                line: "would keep waiting: \(status); it switches when the usage of \(options.to) is known and below \(AccountsBlock.formatPercent(options.leave.fullFrom))")
+        case .wait, .waitForLimit:
             return SwitchAtOutcome(
-                exit: .wouldWait, line: "would keep waiting: \(status); it switches at \(percent(options.at))")
+                exit: .wouldWait, line: "would keep waiting: \(status); it switches at \(options.leave.text)"
+                    + (options.at < LeaveCondition.lastHourLimit ? "" : ", so after at least one request has failed"))
         }
     }
 
@@ -206,10 +214,11 @@ public struct SwitchAt {
     }
 
     private func watch(
-        _ options: SwitchAtOptions, _ until: Date, firstReading: Result<[Account], ReaderFailure>?
+        _ options: SwitchAtOptions, _ until: Date, firstReading: Result<[Account], ReaderFailure>?, since: Date, _ limits: LimitErrorSearch
     ) -> SwitchAtOutcome {
         var failed = FailedAttempts()
         var waitingForTarget = false
+        var errors = LimitErrors()
         func deadline() -> SwitchAtOutcome {
             if failed.count > 0 {
                 let times = failed.count == 1 ? "once" : "\(failed.count) times"
@@ -237,14 +246,22 @@ public struct SwitchAt {
             }
             if ended { return deadline() }
 
-            let status = statusLine(reading, options)
+            let decision = (try? reading.get()).map { decide($0, options, until, errors) }
+            var status = statusLine(reading, options)
+            // The logs can be large, so they are read only when a limit error would decide.
+            if decision == .waitForLimit, let accounts = try? reading.get() {
+                let found = limits.look(since: since, now: now())
+                errors = errors.merging(found ?? LimitErrors(), now: now())
+                // The look can take seconds, in which someone can switch by hand. So the accounts are read again before a switch.
+                if decide(accounts, options, until, errors) != decision { continue }
+                status += "; " + limitNotReached(options.from, accounts, canReadLogs: found != nil)
+            }
             if status != lastStatus { log(status) }
             lastStatus = status
 
-            if case .success(let accounts) = reading {
-                let decision = decide(accounts, options, until)
+            if case .success(let accounts) = reading, let decision {
                 if decision == .waitForTarget, !waitingForTarget {
-                    log("\(options.from) reached \(used(options.from, accounts)); waiting until the usage of \(options.to) is known")
+                    log("\(options.from) reached \(reached(options, accounts)); waiting until the usage of \(options.to) is known")
                 }
                 // The read itself can outlast `until`.
                 if decision == .stop(.untilPassed) { return deadline() }
@@ -256,13 +273,13 @@ public struct SwitchAt {
                     break
                 case .switchNow:
                     if failed.count == 0 { log("running `cswap switch \(options.to)`") }
-                    failed.reached = used(options.from, accounts)
+                    failed.reached = reached(options, accounts)
                     guard let error = attempt(options.to)?.error else { return switched(options, failed.reached) }
                     if error != failed.last { log("switch attempt failed: \(error); trying again") }
                     failed.last = error
                     failed.count += 1
                     failed.retry = failed.retry.failing(at: now())
-                case .wait, .waitForTarget:
+                case .wait, .waitForLimit, .waitForTarget:
                     break
                 }
             }
@@ -292,8 +309,8 @@ public struct SwitchAt {
         }
     }
 
-    private func decide(_ accounts: [Account], _ options: SwitchAtOptions, _ until: Date) -> SwitchDecision {
-        SwitchDecision.decide(accounts: accounts, from: options.from, to: options.to, at: options.at, until: until, now: now())
+    private func decide(_ accounts: [Account], _ options: SwitchAtOptions, _ until: Date, _ errors: LimitErrors? = nil) -> SwitchDecision {
+        SwitchDecision.decide(accounts: accounts, from: options.from, to: options.to, at: options.leave, errors: errors, until: until, now: now())
     }
 
     func active(_ accounts: [Account]) -> String? {
@@ -309,7 +326,7 @@ public struct SwitchAt {
         case .untilPassed:
             return SwitchAtOutcome(
                 exit: .untilPassed,
-                line: "not switched: \(Self.timestamp(until)) passed before \(options.from) reached \(percent(options.at))")
+                line: "not switched: \(Self.timestamp(until)) passed before \(options.from) reached \(options.leave.text)")
         case .activeChanged(let active):
             return SwitchAtOutcome(
                 exit: .activeChanged,
@@ -319,7 +336,7 @@ public struct SwitchAt {
         case .targetUnavailable(let target):
             return SwitchAtOutcome(
                 exit: .targetUnavailable,
-                line: "not switched: \(options.from) reached \(used(options.from, accounts)), but \(options.to) is at \(target.text)")
+                line: "not switched: \(options.from) reached \(reached(options, accounts)), but \(options.to) is at \(target.text)")
         }
     }
 
@@ -347,7 +364,7 @@ public struct SwitchAt {
     // MARK: - Text
 
     static func announcement(_ options: SwitchAtOptions, _ until: Date) -> String {
-        "will switch from \(options.from) to \(options.to) when \(options.from) reaches \(AccountsBlock.formatPercent(options.at)); "
+        "will switch from \(options.from) to \(options.to) when \(options.from) reaches \(options.leave.text); "
             + "checking every \(Int(options.interval)) s until \(timestamp(until))"
     }
 
@@ -365,7 +382,16 @@ public struct SwitchAt {
         UsageReading(accounts.first { $0.email == email }, now: now()).text
     }
 
-    private func percent(_ value: Double) -> String { AccountsBlock.formatPercent(value) }
+    /// At 100% the limit was reached, whatever the percentage shows.
+    private func reached(_ options: SwitchAtOptions, _ accounts: [Account]) -> String {
+        let shown = used(options.from, accounts)
+        return options.at < LeaveCondition.lastHourLimit ? shown : "its limit, shown as \(shown)"
+    }
+
+    func limitNotReached(_ email: String, _ accounts: [Account], canReadLogs: Bool) -> String {
+        "\(email) shows \(used(email, accounts)), but "
+            + (canReadLogs ? "no request stopped by its limit was found yet" : "Claude Code's session logs cannot be read, so it stays")
+    }
 
     /// Local time with its offset, e.g. 2026-01-31T14:00:00+08:00.
     public static func timestamp(_ date: Date) -> String {

@@ -449,7 +449,7 @@ struct SwitchAgentTests {
         let cswap = PlanHarness()
         cswap.used = [99, 100, 5]
         cswap.beforeRead = { if cswap.at(1) { cswap.used = [99, 0, 99] } }
-        let ended = agent.run(makePlan(), with: cswap.subject)
+        let ended = agent.run(makePlan(), with: cswap.subject, limits: cswap.limits)
         agent.finish(reporting: ended.report)
         #expect(cswap.switches == [c, b])
         #expect(ended.line == "plan ended: it switched to its last unused account, b@example.com")
@@ -469,6 +469,14 @@ struct SwitchAgentTests {
         _ = registerPlan()
         agent.finish(reporting: "the second")
         #expect(Set(agent.reports.take()) == ["the first", "the second"])
+    }
+
+    /// It stays the same when launchd starts the run again.
+    @Test func `The LaunchAgent file tells when a switch was registered`() throws {
+        #expect(agent.registeredAt == nil)
+        _ = register()
+        try FileManager.default.setAttributes([.modificationDate: start], ofItemAtPath: agent.plistURL.path)
+        #expect(agent.registeredAt == start)
     }
 
     @Test func `The default label is not the test label`() {

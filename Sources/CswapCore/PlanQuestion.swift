@@ -51,7 +51,8 @@ public struct PlanQuestion: Sendable {
 
         let current = SwitchPlan.Step(email: progress.current, leave: plan.leave(progress.current))
         let steps = [current] + progress.queue(now)
-        let leavesNow = PlanDecision.isMet(current.leave, accounts.first { $0.email == current.email }, reset: progress.resets[current.email], now)
+        let leavesNow = PlanDecision.state(
+            current.leave, accounts.first { $0.email == current.email }, reset: progress.resets[current.email], errors: progress.limitErrors, now) == .met
         let confirmed = PlanOutlook(steps, accounts, leavesNow: leavesNow, now: now, until: plan.until)
         guard let other = PlanOutlook.suggestion(insteadOf: confirmed, accounts, leavesNow: leavesNow, now: now, until: plan.until) else {
             return (considered, nil)

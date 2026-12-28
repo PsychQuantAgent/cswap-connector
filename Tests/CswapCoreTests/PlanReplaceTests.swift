@@ -46,6 +46,14 @@ extension SwitchAgentTests {
         #expect(reports.first?.contains("a@example.com (99%) -> c@example.com (5%)") == true)
     }
 
+    @Test func `A limit error the running plan has seen counts for the plan that takes its place`() throws {
+        let errors = LimitErrors(weekly: [start + 86400])
+        agent.progress.save(try onC().finding(errors, now: start))
+        launchctl.onStart = {}
+        _ = try replace([c, b]).get()
+        #expect(agent.progress.load()?.limitErrors == errors)
+    }
+
     @Test func `An account the running plan has used cannot come back, also after two replacements`() throws {
         let old = try onC()
         #expect(message(replace([c, b, a])) == "a@example.com was already used by the running plan, and a plan uses each account once; the running plan goes on unchanged")

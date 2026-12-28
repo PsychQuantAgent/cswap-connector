@@ -188,6 +188,94 @@ struct SwitchAtTests {
         #expect(h.cswap.switches.count == 1)
     }
 
+    // MARK: - At 100 percent
+
+    static let notStopped = "a@example.com 100%, b@example.com 5%; a@example.com shows 100%, but no request stopped by its limit was found yet"
+
+    @Test func `At 100 percent it switches once, after the limit stopped a request`() {
+        let h = SwitchAtHarness(ScriptedCswap([
+            .result(0, usage(98)), .result(0, usage(100)), .result(0, usage(100)), .result(0, usage(100)), .result(0, usage(100)), .result(0, usage(100, active: to)),
+        ]))
+        h.beforeRead = { if h.clock == start + 180 { h.stop() } }
+        let outcome = h.run(at: 100)
+        #expect(outcome == SwitchAtOutcome(
+            exit: .switched, line: "switched: b@example.com is now active (a@example.com reached its limit, shown as 100%)"))
+        #expect(h.switchTimes == [start + 180])
+        #expect(h.lines.filter { $0 == Self.notStopped }.count == 1)
+        #expect(h.lines[0].hasPrefix("will switch from a@example.com to b@example.com when a@example.com reaches 100% (limit really reached); "))
+        // Not at 98%, and not again once the error is known.
+        #expect(h.limits.looks == 3)
+    }
+
+    @Test func `At 100 percent a shown 100 percent alone ends at until`() {
+        let h = SwitchAtHarness(ScriptedCswap([.result(0, usage(100))]))
+        h.stop(at: start - 60)
+        let outcome = h.run(at: 100)
+        #expect(outcome.exit == .untilPassed)
+        #expect(outcome.line.hasSuffix(" passed before a@example.com reached 100% (limit really reached)"))
+        #expect(h.cswap.switches.isEmpty)
+    }
+
+    @Test func `At 100 percent a target at 99 percent is full`() {
+        let h = SwitchAtHarness(ScriptedCswap([.result(0, usage(100, 99))]))
+        h.stop()
+        let outcome = h.run(at: 100)
+        #expect(outcome == SwitchAtOutcome(
+            exit: .targetUnavailable, line: "not switched: a@example.com reached its limit, shown as 100%, but b@example.com is at 99%"))
+        #expect(h.cswap.switches.isEmpty)
+    }
+
+    @Test func `At 100 percent the error is kept while the target is unknown and while attempts fail`() {
+        let unknown = listJSON(active: from, [Row(email: from, seven: 99), Row(email: to, seven: 5, status: "unavailable")])
+        let h = SwitchAtHarness(ScriptedCswap(
+            [.result(0, unknown), .result(0, unknown), .result(0, unknown), .result(0, usage(99)), .result(0, usage(99)), .result(0, usage(99)), .result(0, usage(99, active: to))],
+            onSwitch: [.result(1, ""), .result(0, #"{"schemaVersion":1,"switched":true}"#)]))
+        h.stop()
+        #expect(h.run(at: 100).exit == .switched)
+        #expect(h.switchTimes == [start + 120, start + 180])
+        #expect(h.limits.looks == 1)
+    }
+
+    @Test func `At 100 percent a manual switch still ends it`() {
+        let h = SwitchAtHarness(ScriptedCswap([.result(0, usage(100)), .result(0, usage(100, active: third))]))
+        #expect(h.run(at: 100).exit == .activeChanged)
+        #expect(h.cswap.switches.isEmpty)
+    }
+
+    @Test func `At 100 percent a manual switch while the logs are read ends it`() {
+        let h = SwitchAtHarness(ScriptedCswap([.result(0, usage(100)), .result(0, usage(100, active: third))]))
+        h.stop()
+        #expect(h.run(at: 100).exit == .activeChanged)
+        #expect(h.cswap.switches.isEmpty)
+        #expect(h.sleeps.isEmpty)
+    }
+
+    @Test func `At 100 percent unreadable logs are said once, and it waits`() throws {
+        let h = SwitchAtHarness(ScriptedCswap([.result(0, usage(100))]))
+        try FileManager.default.removeItem(at: h.logs.root)
+        #expect(h.run(at: 100).exit == .untilPassed)
+        #expect(h.lines.filter { $0.hasSuffix("; a@example.com shows 100%, but Claude Code's session logs cannot be read, so it stays") }.count == 1)
+    }
+
+    @Test func `At 100 percent a run that launchd starts again finds the error from its registration on`() {
+        let options = SwitchAtOptions(from: from, to: to, at: 100, until: start + 3600, interval: 60, dryRun: false)
+        func resumed(errorAt date: Date) -> SwitchAtExit {
+            let h = SwitchAtHarness(ScriptedCswap([.result(0, usage(100)), .result(0, usage(100)), .result(0, usage(100, active: to))]))
+            h.advance(1800)
+            h.stop(at: date)
+            return h.subject.resume(options, until: start + 3600, since: start, limits: h.limits).exit
+        }
+        #expect(resumed(errorAt: start + 600) == .switched)
+        // Never switched: the scripted list then shows a manual switch.
+        #expect(resumed(errorAt: start - 600) == .activeChanged)
+    }
+
+    @Test func `At 100 percent both accounts at 100 can still be registered, because the limit was not reached`() throws {
+        let options = SwitchAtOptions(from: from, to: to, at: 100, until: nil, interval: 60, dryRun: false)
+        let h = SwitchAtHarness(ScriptedCswap([.result(0, usage(100, 100))]))
+        #expect(try h.subject.check(options).get().until == start + 6 * 3600)
+    }
+
     // MARK: - Resumed by launchd
 
     @Test func `A resumed run retries the first read and keeps its end time`() {
@@ -195,11 +283,11 @@ struct SwitchAtTests {
         let h = SwitchAtHarness(ScriptedCswap([
             .failure(.notFound), .failure(.timedOut), .failure(.timedOut), .failure(.timedOut), .result(0, usage(99)), .result(0, usage(99, active: to)),
         ]))
-        #expect(h.subject.resume(options, until: start + 600).exit == .switched)
+        #expect(h.subject.resume(options, until: start + 600, since: start, limits: h.limits).exit == .switched)
         #expect(h.sleeps == [60, 60, 60, 60])
 
         let late = SwitchAtHarness(ScriptedCswap([.result(0, usage(99))]))
-        #expect(late.subject.resume(options, until: start).exit == .untilPassed)
+        #expect(late.subject.resume(options, until: start, since: start, limits: late.limits).exit == .untilPassed)
         #expect(late.cswap.calls.isEmpty)
     }
 
@@ -278,6 +366,14 @@ struct SwitchAtTests {
         #expect(outcome == SwitchAtOutcome(exit: exit, line: line))
         #expect(h.cswap.calls == [Reader.listArguments])
         #expect(h.sleeps.isEmpty)
+    }
+
+    @Test func `A dry run at 100 percent does not read the logs`() {
+        let h = SwitchAtHarness(ScriptedCswap([.result(0, usage(100))]))
+        h.stop()
+        #expect(h.run(at: 100, dryRun: true) == SwitchAtOutcome(
+            exit: .wouldWait, line: "would keep waiting: a@example.com 100%, b@example.com 5%; it switches at 100% (limit really reached), so after at least one request has failed"))
+        #expect(h.limits.looks == 0)
     }
 
     @Test func `Exit codes are distinct and documented`() {

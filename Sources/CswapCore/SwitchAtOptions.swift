@@ -7,7 +7,10 @@ public struct SwitchAtArgumentError: Error, Equatable, Sendable {
 /// One agreed switch: which accounts, at what usage, and until when.
 public struct SwitchAtOptions: Equatable, Sendable {
     /// The range cswap accepts for its own auto-switch threshold.
-    static let thresholds = 40.0...99.9
+    private static let thresholds = 40.0...99.9
+    /// 100 means that the limit was really reached, which is why nothing between 99.9 and 100 is accepted.
+    static func accepts(_ percent: Double) -> Bool { thresholds.contains(percent) || percent == LeaveCondition.lastHourLimit }
+    static let accepted = "a number from 40 to 99.9, or 100"
     static let intervals: ClosedRange<TimeInterval> = 1...3600
 
     public let from: String
@@ -17,6 +20,9 @@ public struct SwitchAtOptions: Equatable, Sendable {
     public let until: Date?
     public let interval: TimeInterval
     public let dryRun: Bool
+
+    /// When `from` is left, by the same rules as in a plan.
+    var leave: LeaveCondition { .usage(at) }
 
     /// Checks that `from` and `to` each name one account.
     func check(against accounts: [Account]) -> SwitchAtArgumentError? {
@@ -107,8 +113,8 @@ public enum SwitchAtCommand: Equatable, Sendable {
         guard let to = values["--to"] else { return fail("--to is required") }
         guard let atText = values["--at"] else { return fail("--at is required") }
         guard from != to else { return fail("--from and --to are the same account") }
-        guard let at = Double(atText), SwitchAtOptions.thresholds.contains(at) else {
-            return fail("--at must be a number from 40 to 99.9")
+        guard let at = Double(atText), SwitchAtOptions.accepts(at) else {
+            return fail("--at must be \(SwitchAtOptions.accepted)")
         }
         let registered = flags.contains("--registered")
         return parseTimes(values, registered: registered, now: now).flatMap { until, interval in
@@ -163,13 +169,13 @@ public enum SwitchAtCommand: Equatable, Sendable {
             let leave: LeaveCondition
             if at == nil {
                 leave = rules.leave
-            } else if let percent = at.flatMap(Double.init), SwitchAtOptions.thresholds.contains(percent) {
+            } else if let percent = at.flatMap(Double.init), SwitchAtOptions.accepts(percent) {
                 leave = .usage(percent)
             } else if let time = at.flatMap(AccountsBlock.parseDate) {
                 guard registered || time > now else { return fail("the leave time of \(email) is in the past") }
                 leave = .time(time)
             } else {
-                return fail("--at must be a number from 40 to 99.9, or in a plan \(timeFormat)")
+                return fail("--at must be \(SwitchAtOptions.accepted), or in a plan \(timeFormat)")
             }
             steps.append(SwitchPlan.Step(email: email, leave: leave, afterReset: account.afterReset))
         }
