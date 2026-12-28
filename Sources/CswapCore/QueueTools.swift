@@ -2,11 +2,13 @@ import Foundation
 
 /// The user's answer in the dialog, with the text that they saw there.
 public struct DialogAnswer: Equatable, Sendable {
-    let accepted: Bool
+    public enum Reply: Sendable { case yes, no, closed }
+
+    let reply: Reply
     let text: String
 
-    public init(accepted: Bool, text: String) {
-        self.accepted = accepted
+    public init(_ reply: Reply, to text: String) {
+        self.reply = reply
         self.text = text
     }
 }
@@ -67,7 +69,12 @@ public enum QueueTools {
         switch parse(input) {
         case .failure(let error): return done(error.message, isError: true)
         case .success(let (change, dryRun)):
-            if answer?.accepted == false { return done("The user did not agree, so nothing was changed. Do not try it another way.", isError: false) }
+            switch answer?.reply {
+            case .no: return done("The user did not agree, so nothing was changed. Do not try it another way.", isError: false)
+            // A session without a window closes it by itself.
+            case .closed: return done("The dialog was closed without an answer, so nothing was changed. \(byCommand(change))", isError: false)
+            case .yes, nil: break
+            }
             var question: String?
             let outcome = queue.change(change, dryRun: dryRun) { text in
                 guard let answer else {
@@ -82,9 +89,12 @@ public enum QueueTools {
 
     /// When the client has no dialog, or it failed.
     public static func cannotAsk(input: Data) -> ToolOutput {
-        let command = if case .success(let (change, _)) = parse(input) { change.command } else { "queue" }
-        return ToolOutput(texts: ["Nothing was changed: the user must confirm this in a dialog, and this client did not show one. "
-            + "The user can set it with the command `\(command)`; the cswap-switch skill says how to run it. Tell them so, and do not run it unless they then ask you to."], isError: true)
+        guard case .success(let (change, _)) = parse(input) else { return ToolOutput(texts: ["Nothing was changed."], isError: true) }
+        return ToolOutput(texts: ["Nothing was changed: the user must confirm this in a dialog, and this client did not show one. \(byCommand(change))"], isError: true)
+    }
+
+    private static func byCommand(_ change: QueueChange) -> String {
+        "The user can set it with the command `\(change.command)`; the cswap-switch skill says how to run it. Tell them so, and do not run it unless they then ask you to."
     }
 
     /// Strict, because a parameter that is ignored would look like one that was carried out.

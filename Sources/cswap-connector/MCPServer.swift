@@ -43,12 +43,16 @@ enum MCPServer {
     /// How long an answer to the dialog counts.
     private static let answerTime = Duration.seconds(3600)
 
+    private static func said(_ reply: CreateElicitation.Result, to text: String) -> DialogAnswer {
+        DialogAnswer(reply.action == .accept ? .yes : reply.action == .decline ? .no : .closed, to: text)
+    }
+
     /// Since protocol revision 2026-07-28 a server sends no requests: the client asks the user and repeats the call.
     /// An older client gets the request during the call. The text that the user saw comes back in both.
     static func changeQueue(_ call: CallTool.Parameters, _ context: Server.HandlerContext) async -> CallTool.Result {
         let input = (try? JSONEncoder().encode(call.arguments ?? [:])) ?? Data()
         var answer: DialogAnswer?
-        if let reply = call.inputResponses?[dialog]?.elicitation, let text = call.requestState { answer = DialogAnswer(accepted: reply.action == .accept, text: text) }
+        if let reply = call.inputResponses?[dialog]?.elicitation, let text = call.requestState { answer = said(reply, to: text) }
 
         switch QueueTools.change(queueSwitch(), input: input, answer: answer) {
         case .done(let output): return result(output)
@@ -56,7 +60,7 @@ enum MCPServer {
             guard let elicitation = context.clientCapabilities?.elicitation, elicitation.form != nil || elicitation.url == nil else { break }
             if context.isStateless { return .inputRequired(.requests([dialog: .elicitation(message: text)], requestState: text)) }
             guard let reply = try? await context.requestElicitation(message: text),
-                  case .done(let output) = QueueTools.change(queueSwitch(), input: input, answer: DialogAnswer(accepted: reply.action == .accept, text: text)) else { break }
+                  case .done(let output) = QueueTools.change(queueSwitch(), input: input, answer: said(reply, to: text)) else { break }
             return result(output)
         }
         return result(QueueTools.cannotAsk(input: input))

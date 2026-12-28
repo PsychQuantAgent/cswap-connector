@@ -99,7 +99,7 @@ A newer version of the plugin puts its own program into the LaunchAgent at the n
 
 ### Claude cannot let the queue go on by itself: the user confirms it in a dialog
 
-A call of `cswap_queue_change` that lets the queue go on, or lowers `leaveAt` of a queue that goes on, opens a dialog of Claude Code ([MCP elicitation](https://code.claude.com/docs/en/mcp#respond-to-mcp-elicitation-requests)). It shows the order, the account in use and the percentage. Whether a call needs it follows from the queue before and after, not from the action, so that no other action can be a way around it.
+A call of `cswap_queue_change` that lets the queue go on, or lowers `leaveAt` of a queue that goes on, opens a dialog of Claude Code ([MCP elicitation](https://code.claude.com/docs/en/mcp#respond-to-mcp-elicitation-requests)). It shows the order, the account in use and the percentage in three lines, because Claude Code 2.1.358 shows no more and cuts each line at the width of the window. In `claude -p` it closes the dialog by itself, which changes nothing. Whether a call needs it follows from the queue before and after, not from the action, so that no other action can be a way around it.
 
 Two kinds of client are served, because Claude Code 2.1.323 and later ask a stdio server for protocol revision 2026-07-28, in which a server sends no requests:
 

@@ -21,21 +21,37 @@ struct QueueConsentTests {
         h.set()
         let before = h.queue
         let text = try #require(question(goOn))
-        #expect(text.contains("without asking you") && text.contains("1. \(a) (in use)\n2. \(b)\n3. \(c)") && text.contains("99%"))
+        #expect(text.contains("without asking you") && text.contains("\nOrder: \(a) (in use), \(b), \(c)\n") && text.contains("at 99%?"))
         #expect(!text.contains("% left"), "a new reading must not make the answer invalid")
         #expect(h.queue == before && !h.agent.isRegistered)
-        #expect(question(goOn.merging(["leaveAt": 100]) { $1 })?.contains("limit is really reached") == true)
+        #expect(question(goOn.merging(["leaveAt": 100]) { $1 })?.contains("at the limit?") == true)
+    }
+
+    /// Claude Code shows three lines of a dialog and cuts each at the width of the window.
+    @Test func `The dialog fits`() throws {
+        for count in 2...6 {
+            let emails = (0..<count).map { "account\($0)@example.com" }
+            var queue = Queue(emails, inUse: emails[0], now: start)
+            queue.rules.goOnWithoutAnswer = true
+            for leaveAt in [99.0, 100] {
+                queue.rules.leaveAt = leaveAt
+                let lines = try #require(QueueText.agreement(from: nil, to: queue)).split(separator: "\n", omittingEmptySubsequences: false)
+                #expect(lines.count == 3 && lines.allSatisfy { !$0.isEmpty } && lines[0].count <= 76)
+                #expect(emails.allSatisfy { lines[1...].joined().contains($0) })
+                #expect(lines.allSatisfy { $0.count <= 90 })
+            }
+        }
     }
 
     @Test func `Only a yes to this text stores it`() throws {
         h.set()
         let text = try #require(question(goOn))
-        for answer in [DialogAnswer(accepted: false, text: text), DialogAnswer(accepted: true, text: "another text")] {
+        for answer in [DialogAnswer(.no, to: text), DialogAnswer(.closed, to: text), DialogAnswer(.yes, to: "another text")] {
             guard case .done(let output) = change(goOn, answer) else { Issue.record("asked again"); continue }
             #expect(output.texts[0].contains("nothing was changed"))
             #expect(h.queue?.rules.goOnWithoutAnswer == false && !h.agent.isRegistered)
         }
-        guard case .done(let output) = change(goOn, DialogAnswer(accepted: true, text: text)) else { return #expect(Bool(false)) }
+        guard case .done(let output) = change(goOn, DialogAnswer(.yes, to: text)) else { return #expect(Bool(false)) }
         #expect(!output.isError && output.texts[0].contains("switches accounts without asking"))
         #expect(h.queue?.rules.goOnWithoutAnswer == true && h.agent.isRegistered)
     }
@@ -45,7 +61,7 @@ struct QueueConsentTests {
         h.set()
         let text = try #require(question(goOn))
         #expect(h.subject.change(.move(c, place: 2)).exit == .switched)
-        guard case .done(let output) = change(goOn, DialogAnswer(accepted: true, text: text)) else { return #expect(Bool(false)) }
+        guard case .done(let output) = change(goOn, DialogAnswer(.yes, to: text)) else { return #expect(Bool(false)) }
         #expect(output.isError && output.texts[0].contains("while the dialog was open"))
         #expect(h.queue?.emails == [a, c, b] && h.queue?.rules.goOnWithoutAnswer == false)
     }
@@ -56,7 +72,7 @@ struct QueueConsentTests {
         h.used[a] = 61
         h.pass(minutes: 3)
         h.subject.note(h.list)
-        guard case .done(let output) = change(goOn, DialogAnswer(accepted: true, text: text)) else { return #expect(Bool(false)) }
+        guard case .done(let output) = change(goOn, DialogAnswer(.yes, to: text)) else { return #expect(Bool(false)) }
         #expect(!output.isError && h.queue?.rules.goOnWithoutAnswer == true)
     }
 
@@ -128,7 +144,7 @@ struct QueueDialogTests {
         let (output, dialog) = try goOn(kind, .action("accept"))
         #expect(!output.isError && output.texts[0].contains("switches accounts without asking"), "\(output.texts)")
         let text = try #require(dialog)
-        #expect(text.contains("1. \(active) (in use)\n2. \(other)") && text.contains("99%"))
+        #expect(text.contains("Order: \(active) (in use), \(other)\n") && text.contains("99%"))
         #expect(goesOn == true)
     }
 
@@ -136,7 +152,7 @@ struct QueueDialogTests {
     @Test(arguments: Kind.allCases, ["decline", "cancel"])
     func `After a no nothing is changed`(kind: Kind, action: String) throws {
         let (output, dialog) = try goOn(kind, .action(action))
-        #expect(dialog != nil && output.texts[0].contains("The user did not agree, so nothing was changed"))
+        #expect(dialog != nil && output.texts[0].contains(action == "decline" ? "The user did not agree, so nothing was changed" : "closed without an answer, so nothing was changed"))
         #expect(goesOn == false)
     }
 

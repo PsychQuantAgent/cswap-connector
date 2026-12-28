@@ -77,7 +77,7 @@ The MCP server SHALL expose `cswap_usage`, `cswap_switch_preview`, `cswap_queue`
 
 ### Requirement: The user confirms going on without an answer in a dialog
 
-When a call of `cswap_queue_change` would let a queue go on without an answer that did not before, or would lower the percentage of one that does, the tool SHALL ask the user in a dialog of the client. The dialog SHALL show the order, the account in use, the percentage, and that later switches are made without asking. Only the user's yes there SHALL store the change. After a no, a closed dialog or no answer, nothing SHALL be changed. When the client cannot show a dialog, nothing SHALL be changed, and the answer SHALL say so and name the command with which the user can set it. No lock SHALL be held while the dialog is open. When the queue or the change is then no longer the one in the dialog, nothing SHALL be changed. A dry run SHALL NOT ask. Every other change SHALL NOT ask.
+When a call of `cswap_queue_change` would let a queue go on without an answer that did not before, or would lower the percentage of one that does, the tool SHALL ask the user in a dialog of the client. The dialog SHALL show the order, the account in use, the percentage, and that later switches are made without asking, in three lines. Only the user's yes there SHALL store the change. After a no, a closed dialog or no answer, nothing SHALL be changed. When the client cannot show a dialog, nothing SHALL be changed, and the answer SHALL say so and name the command with which the user can set it. No lock SHALL be held while the dialog is open. When the queue or the change is then no longer the one in the dialog, nothing SHALL be changed. A dry run SHALL NOT ask. Every other change SHALL NOT ask.
 
 This SHALL work with a client of protocol revision 2026-07-28, which repeats the call with the answer, and with an older one, which gets a request from the server.
 
@@ -90,12 +90,12 @@ This SHALL work with a client of protocol revision 2026-07-28, which repeats the
 
 - **GIVEN** a queue of a and b that waits, and a client of each kind
 - **WHEN** `rules` is called with `goOnWithoutAnswer: true` and the dialog is accepted
-- **THEN** the dialog had the order and 99%, and the stored queue goes on
+- **THEN** the dialog had, in three lines, the order and 99%, and the stored queue goes on
 
 #### Scenario: The user says no
 
 - **WHEN** the dialog is declined or closed
-- **THEN** the queue is as before, and Claude is told that the user did not agree
+- **THEN** the queue is as before, and Claude is told which of the two it was
 
 ##### Example: Declined and closed
 

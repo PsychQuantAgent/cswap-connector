@@ -155,14 +155,15 @@ enum QueueText {
     static func agreement(from before: Queue?, to after: Queue?) -> String? {
         guard let after, after.needsAgent else { return nil }
         if let before, before.needsAgent, before.rules.leaveAt <= after.rules.leaveAt { return nil }
-        let order = after.emails.enumerated().map { "\($0 + 1). \($1)\($1 == after.inUse ? " (in use)" : "")" }.joined(separator: "\n")
-        let leaves = after.rules.leaveAt < LeaveRule.limit ? "it has used \(percent(after.rules.leaveAt)) of its week or of its 5 hours" : "its limit is really reached"
+        let leaves = after.rules.leaveAt < LeaveRule.limit ? percent(after.rules.leaveAt) : "the limit"
+        let names = after.emails.map { $0 == after.inUse ? "\($0) (in use)" : $0 }
+        // Claude Code shows three lines and cuts each at the width of the window, so what matters most comes first.
+        let half = names.count > 3 ? (names.count + 1) / 2 : names.count
+        let order = names[half...].joined(separator: ", ")
         return """
-            Let the queue switch accounts without asking you?
-
-            \(order)
-
-            The account in use is left when \(leaves). Then all Claude Code sessions on this Mac use the next one. This holds until you change it.
+            Let the queue switch accounts on this Mac without asking you, at \(leaves)?
+            Order: \(names[..<half].joined(separator: ", "))\(order.isEmpty ? "" : ",")
+            \(order.isEmpty ? "All Claude Code sessions change with it. This holds until you change it." : order)
             """
     }
 
