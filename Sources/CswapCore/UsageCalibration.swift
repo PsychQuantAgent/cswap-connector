@@ -20,7 +20,7 @@ enum UsageCalibration {
 
     /// Consecutive readings of one window of one account that stayed in use.
     struct Stretch {
-        let email: String
+        let account: AccountID
         var window: UsageReadings.Window
         var changes: [Change] = []
         let first: Date
@@ -35,7 +35,7 @@ enum UsageCalibration {
         }
     }
 
-    static func key(_ email: String, _ kind: UsageWindowKind) -> String { "\(email) \(kind.rawValue)" }
+    static func key(_ account: AccountID, _ kind: UsageWindowKind) -> String { "\(account.stored) \(kind.rawValue)" }
 
     static func stretches(_ readings: UsageReadings, _ kind: UsageWindowKind) -> [Stretch] {
         var all: [Stretch] = []
@@ -43,7 +43,7 @@ enum UsageCalibration {
         for entry in readings.entries {
             defer { previous = entry }
             guard let window = kind.window(entry) else { continue }
-            if var current = all.last, let before = previous, before.email == entry.email, kind.window(before) != nil,
+            if var current = all.last, let before = previous, before.id == entry.id, kind.window(before) != nil,
                window.isSameWindow(as: current.window), window.pct >= current.window.pct {
                 if window.pct > current.window.pct {
                     current.changes.append(Change(pct: window.pct, at: before.last + entry.first.timeIntervalSince(before.last) / 2))
@@ -53,24 +53,24 @@ enum UsageCalibration {
                 all[all.count - 1] = current
             } else {
                 // Another account, a reset, or a correction: what was before says nothing about what comes now.
-                all.append(Stretch(email: entry.email, window: window, first: entry.first, last: entry.last))
+                all.append(Stretch(account: entry.id, window: window, first: entry.first, last: entry.last))
             }
         }
         return all
     }
 
     /// Units per 1%, or nil when the percentage did not change twice in any stretch.
-    static func unitsPerPercent(_ readings: UsageReadings, _ log: UsageLog, _ email: String, _ kind: UsageWindowKind) -> Double? {
-        let measured = stretches(readings, kind).filter { $0.email == email }.compactMap { $0.measured(log) }
+    static func unitsPerPercent(_ readings: UsageReadings, _ log: UsageLog, _ account: AccountID, _ kind: UsageWindowKind) -> Double? {
+        let measured = stretches(readings, kind).filter { $0.account == account }.compactMap { $0.measured(log) }
         let units = measured.map(\.units).reduce(0, +), rise = measured.map(\.rise).reduce(0, +)
         return units > 0 && rise > 0 ? units / rise : nil
     }
 
     static func all(_ readings: UsageReadings, _ log: UsageLog) -> [String: Double] {
         var all: [String: Double] = [:]
-        for email in Set(readings.entries.map(\.email)) {
+        for account in Set(readings.entries.map(\.id)) {
             for kind in UsageWindowKind.allCases {
-                all[key(email, kind)] = unitsPerPercent(readings, log, email, kind)
+                all[key(account, kind)] = unitsPerPercent(readings, log, account, kind)
             }
         }
         return all

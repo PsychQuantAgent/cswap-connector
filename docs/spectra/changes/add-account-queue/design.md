@@ -33,6 +33,14 @@ The program compares the list with the reset times only when a reset time is ano
 
 It checks first which account is in use. If cswap names another one than the file, someone switched by hand: the queue pauses and asks. No active account in the list means that cswap could not tell, so nothing happens. This also covers a restart of the Mac, because nothing is kept in memory.
 
+### An account is its email address and its organization
+
+Two accounts can have one email address, for example a personal one and one of a team. `cswap switch <email>` then fails, and a number can change when the user moves accounts. So everything that is stored or compared uses the pair of email address and `organizationUuid`; cswap 1.9.0 tells accounts apart in the same way. An empty organization is the personal account. An older cswap has no such field, and then the email address decides alone.
+
+It is stored as one text, `a@example.com <organizationUuid>`, in the fields that had the email address before. So the history, the percentages and a queue from before are read as they are, and take over the organization at the next look. If two accounts fit, the queue pauses until its order is set again.
+
+A switch runs `cswap switch <number>` with the number from the list just read, and counts only if this identity is active afterwards. The user and Claude can name a number, an alias or an email address; it is looked up once. The queue keeps the last list of cswap (identity, number, plan, alias), so it can show and find names without cswap. A shown name has the plan or the number only when the email address does not say enough.
+
 ### Reasons to ask
 
 | Reason | Asked |
@@ -47,7 +55,7 @@ Every asked point is stored with the reset time of its window, so it counts agai
 
 In the last hour before the 7-day reset of the account in use, its 7-day usage is no reason: the user decided for the plans that this quota may be used up. For the same reason a queue that goes on leaves the account in that hour only when its limit was really reached.
 
-A question needs an account to go to. The program offers only an account whose usage is known, that has **at least 10%** of its 7-day quota left, whose 7-day window lasts at least 1 more hour, and whose 5-hour window is not full (or resets within 1 hour). Below 10%, all open sessions would send their conversations again for little quota. Without such an account nothing is asked, and the point stays open until there is one. An account that the user names is refused only from 99%.
+A question needs an account to go to. The program offers only an account whose usage is known, that has **at least 10%** of its 7-day quota left, whose 7-day window lasts at least 1 more hour, and whose 5-hour window, if it has one, is not full. An account at its 5-hour limit is offered again after that window has reset. Below 10%, all open sessions would send their conversations again for little quota. Without such an account nothing is asked, and the point stays open until there is one. An account that the user names is refused only from 99%.
 
 The issue names no percentage for the 5-hour window. At 80% it could lead to a question every few hours, against the aim to switch rarely, so only 95 counts.
 
@@ -83,7 +91,7 @@ Only when a question is shown, the hook runs `claude agents --json`, for at most
 
 ### The switch after an answer
 
-Claude runs `queue switch <account>` after the user's yes. It reads cswap, checks that the account in use is the one in the file and that the target is below 99%, stores the attempt, switches, reads again, writes `history.jsonl` and tells all sessions with the present notice. It refuses within **3 minutes** of the last switch and says when it can. The **third switch within 1 hour** is carried out, and then the queue pauses and asks. Both use the times in `queue.json`; `history.jsonl` is only for the user and is never read for a decision.
+Claude runs `queue switch <account>` after the user's yes. It reads cswap, checks that the account in use is the one in the file and that the target is below 99%, stores the attempt, switches, reads again, writes `history.jsonl` and tells all sessions with the present notice. It refuses within **3 minutes** of the last switch and says when it can. The **third switch within 1 hour** is carried out, and then the queue pauses and asks. Both use the times in `queue.json`. A new queue or `switch-at` takes the switches of the last hour from `history.jsonl`, which stays when a queue is stopped: a new queue does not make frequent switching less of a risk.
 
 An attempt that was stored but not confirmed is settled by the next look: if the target is in use, it worked.
 
@@ -99,7 +107,9 @@ A newer version of the plugin puts its own program into the LaunchAgent at the n
 
 ### Claude cannot let the queue go on by itself: the user confirms it in a dialog
 
-A call of `cswap_queue_change` that lets the queue go on, or lowers `leaveAt` of a queue that goes on, opens a dialog of Claude Code ([MCP elicitation](https://code.claude.com/docs/en/mcp#respond-to-mcp-elicitation-requests)). It shows the order, the account in use and the percentage in three lines, because Claude Code 2.1.358 shows no more and cuts each line at the width of the window. In `claude -p` it closes the dialog by itself, which changes nothing. Whether a call needs it follows from the queue before and after, not from the action, so that no other action can be a way around it.
+A call of `cswap_queue_change` after which the queue can do more by itself than before opens a dialog of Claude Code ([MCP elicitation](https://code.claude.com/docs/en/mcp#respond-to-mcp-elicitation-requests)). It shows the order, the account in use and the percentage in three lines, because Claude Code 2.1.358 shows no more and cuts each line at the width of the window. In `claude -p` it closes the dialog by itself, which changes nothing. Whether a call needs it follows from the queue before and after, not from the action, so that no other action can be a way around it.
+
+The user agreed to certain accounts, in an order, down to a percentage, and for a queue that runs. No dialog is needed only when the queue ran and went on before, `leaveAt` is not lower, the accounts are the same or some of the same in the same order, and `once` was not taken away. So `resume`, `add` and a new order ask, and removing an account or a higher `leaveAt` do not. Setting a paused queue to go on asks too, and `resume` asks again. The queue before and after come from the same look, so an account that the queue itself has moved to the end after a reset is in the same place in both.
 
 Two kinds of client are served, because Claude Code 2.1.323 and later ask a stdio server for protocol revision 2026-07-28, in which a server sends no requests:
 
@@ -132,7 +142,7 @@ Its LaunchAgent has its own label and starts the program of its own version, whi
 
 | File in `.cswap` | Content |
 | --- | --- |
-| `queue.json` | `format`, `accounts` with the last usage, resets and asked points, `rules`, account in use, recent switches, open question, running or paused and why |
+| `queue.json` | `format`, the last list of cswap for the names, `accounts` with the last usage, resets and asked points, `rules`, account in use, recent switches, open question, running or paused and why |
 | `history.jsonl` | time, from, to, reason, and whether by an answer or by the queue |
 | `next-look`, `now`, `lock` | empty |
 

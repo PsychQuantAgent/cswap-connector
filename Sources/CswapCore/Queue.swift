@@ -23,7 +23,8 @@ public struct Queue: Codable, Equatable, Sendable {
 
     /// One account, with what the last look saw of it. nil means that cswap did not say.
     struct Entry: Codable, Equatable, Sendable {
-        let email: String
+        /// Only a missing organization is ever filled in.
+        var id: AccountID
         /// The end of the 7-day window, or the time at which it is expected.
         var resetsAt: Date?
         var used7d: Double?
@@ -36,18 +37,21 @@ public struct Queue: Codable, Equatable, Sendable {
         /// The end of the 5-hour window that was asked about.
         var asked5h: Date?
 
-        init(email: String) { self.email = email }
+        init(_ id: AccountID) { self.id = id }
+
+        /// `id` was the email address alone before, and is still read as that.
+        private enum CodingKeys: String, CodingKey { case id = "email", resetsAt, used7d, used5h, resets5hAt, known, asked, asked5h }
     }
 
     struct Question: Codable, Equatable, Sendable {
         let at: Date
-        let to: String
+        var to: AccountID
         let text: String
     }
 
     /// Stored before `cswap switch` runs: after a crash, the queue must know its own switch from one by hand.
     struct Attempt: Codable, Equatable, Sendable {
-        let from: String, to: String
+        var from: AccountID, to: AccountID
         let at: Date
         let why: String
         let by: SwitchRecord.Origin
@@ -73,9 +77,11 @@ public struct Queue: Codable, Equatable, Sendable {
     /// The end of a `switch-at`.
     var until: Date?
     var rules = Rules()
-    var inUse: String
+    var inUse: AccountID
     var inUseSince: Date
     var accounts: [Entry]
+    /// The accounts of cswap at the last look, and those of the queue that cswap does not list any more. Only for their names.
+    var listed: [ListedAccount]?
     /// When cswap was read last with success.
     var readAt: Date?
     /// The switches of the last hour, and always the last one.
@@ -91,15 +97,17 @@ public struct Queue: Codable, Equatable, Sendable {
     var newOrder: Notice?
     var question: Question?
 
-    init(_ emails: [String], inUse: String, now: Date) {
-        accounts = emails.map(Entry.init)
+    init(_ ids: [AccountID], inUse: AccountID, now: Date) {
+        accounts = ids.map(Entry.init)
         self.inUse = inUse
         inUseSince = now
     }
 
-    var emails: [String] { accounts.map(\.email) }
+    var names: AccountNames { AccountNames(listed ?? []) }
+    func name(_ id: AccountID) -> String { names.name(id) }
+    func isInUse(_ entry: Entry) -> Bool { entry.id.isSame(as: inUse) }
     /// The entry of the account in use. nil after a switch by hand to an account that is not in the queue.
-    var current: Entry? { accounts.first { $0.email == inUse } }
+    var current: Entry? { index(of: inUse).map { accounts[$0] } }
     /// Set up by `switch-at`, which has its own commands.
     var isSingleSwitch: Bool { rules.exact == true }
     /// Whether launchd has to start looks.
@@ -111,7 +119,7 @@ public struct Queue: Codable, Equatable, Sendable {
 
     /// The first account that can be taken by itself.
     func next(_ now: Date) -> Entry? {
-        accounts.first { $0.email != inUse && $0.obstacle(now) == nil }
+        accounts.first { !isInUse($0) && $0.obstacle(now) == nil }
     }
 
     mutating func markTold() {
@@ -134,18 +142,18 @@ extension Queue.Entry {
         if known == false { return "not in cswap any more" }
         guard let used7d else { return "usage unknown" }
         if used7d >= LeaveRule.full { return "full" }
-        if let used5h, used5h >= LeaveRule.full, (resets5hAt ?? .distantFuture) > now + LeaveRule.hour { return "5-hour limit" }
+        if let used5h, used5h >= LeaveRule.full, (resets5hAt ?? .distantFuture) > now { return "5-hour limit" }
         if 100 - used7d < Self.leastLeft { return "less than \(Int(Self.leastLeft))% left" }
         if let resetsAt, resetsAt <= now + LeaveRule.hour { return "resets within an hour" }
         return nil
     }
 }
 
-/// One line of `history.jsonl`. Only for the user: nothing decides by it.
+/// One line of `history.jsonl`: for the user, and for the limits on frequent switches, which outlast a queue.
 struct SwitchRecord: Codable, Equatable, Sendable {
     enum Origin: String, Codable, Sendable { case answer, queue }
     let at: Date
-    let from: String, to: String
+    let from: AccountID, to: AccountID
     let why: String
     let by: Origin
 }

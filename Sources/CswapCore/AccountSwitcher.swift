@@ -1,6 +1,6 @@
 import Foundation
 
-/// The only component that changes cswap's state: each call switches to one named account.
+/// The only component that changes cswap's state: each call switches to one account.
 /// Only `SwitchAt` and `QueueSwitch` use it (see `ReaderTests`).
 public struct AccountSwitcher: Sendable {
     /// cswap can wait for several locks, the Keychain and a token refresh in one
@@ -22,11 +22,12 @@ public struct AccountSwitcher: Sendable {
         var exited = true
     }
 
-    /// The caller must still read the account list to know which account is active.
-    func switchTo(_ email: String) -> Reply {
+    /// `number` must come from a list that was just read, because it can change. The caller must still read the list
+    /// again to know which account is active.
+    private func switchTo(_ number: Int) -> Reply {
         do {
             // --json never prompts.
-            let result = try runner.run(executable, ["switch", email, "--json"], timeout: Self.timeout)
+            let result = try runner.run(executable, ["switch", String(number), "--json"], timeout: Self.timeout)
             if let message = (try? JSONDecoder().decode(Envelope.self, from: result.stdout))?.error?.message {
                 return Reply(error: message.split(whereSeparator: \.isNewline).joined(separator: " "))
             }
@@ -54,15 +55,22 @@ extension AccountSwitcher {
     }
 
     /// Switches and reads the list again. It worked when `to` is active then, whatever cswap reported.
-    func attempt(_ to: String, reader: Reader) -> Attempt {
-        let reply = switchTo(to)
+    /// `before` is the list just read. When it does not have this account exactly once, nothing is switched.
+    func attempt(_ to: AccountID, in before: [Account], reader: Reader) -> Attempt {
+        let found = before.matching(to)
+        guard let target = found.first, found.count == 1 else {
+            let name = AccountNames(before).name(to)
+            return Attempt(error: found.isEmpty ? "\(name) is not in cswap any more" : "cswap lists \(name) more than once", accounts: before, exited: true)
+        }
+        let reply = switchTo(target.number)
         let detail = reply.error.map { " (cswap: \($0))" } ?? ""
         switch reader.accounts() {
         case .failure(let failure):
             return Attempt(error: "no reading, \(failure.message)\(detail)", accounts: nil, exited: reply.exited)
         case .success(let accounts):
-            let active = accounts.first { $0.active == true }?.email
-            return Attempt(error: active == to ? nil : "\(active ?? "no account") is still active\(detail)", accounts: accounts, exited: reply.exited)
+            if accounts.one(to)?.active == true { return Attempt(error: nil, accounts: accounts, exited: reply.exited) }
+            let active = accounts.active.map { AccountNames(accounts).name($0.id) } ?? "no account"
+            return Attempt(error: "\(active) is \(accounts.active?.id == before.active?.id ? "still " : "")active\(detail)", accounts: accounts, exited: reply.exited)
         }
     }
 }

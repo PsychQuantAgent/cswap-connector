@@ -48,7 +48,8 @@ public struct QueueSwitch: Sendable {
         let (next, made) = queue.noting(accounts, now)
         guard let made else { return (next, nil) }
         store.add(SwitchRecord(at: made.at, from: made.from, to: made.to, why: made.why, by: made.by))
-        return (next, announce(SwitchNotice(from: made.from, to: made.to, why: made.why, toUsed: made.toUsed, at: made.at, limits: made.limits)))
+        return (next, announce(SwitchNotice(from: queue.name(made.from), to: next.name(made.to), why: made.why, toUsed: made.toUsed, at: made.at, limits: made.limits,
+                                            fromAccount: made.from, toAccount: made.to)))
     }
 
     /// Stores the queue, and a report if it has just ended. Returns nil, or why nothing is stored.
@@ -61,7 +62,7 @@ public struct QueueSwitch: Sendable {
         store.setNextLook(queue.nextLook(time))
         if queue.state == .ended, before?.state != .ended, let stopped = queue.stopped {
             reports.setAside()
-            reports.write("\(EndReports.heading) \(queue.name) ended at \(SwitchAt.timestamp(stopped.at)): \(stopped.text)")
+            reports.write("\(EndReports.heading) \(queue.title) ended at \(SwitchAt.timestamp(stopped.at)): \(stopped.text)")
         }
         return nil
     }
@@ -77,8 +78,8 @@ public struct QueueSwitch: Sendable {
 
     // MARK: - Switching
 
-    /// `queue switch`: the user has agreed to this switch.
-    public func answer(_ email: String) -> SwitchAtOutcome {
+    /// `queue switch`: the user has agreed to this switch. `account` is what they named, or what the question named.
+    public func answer(_ account: String) -> SwitchAtOutcome {
         store.withLock(waiting: Self.wait) { () -> SwitchAtOutcome in
             let stored: Queue
             switch store.read() {
@@ -91,11 +92,13 @@ public struct QueueSwitch: Sendable {
             }
             let time = now()
             let queue = look(stored, accounts, time).queue
-            if let refusal = queue.refusal(of: email, time) {
+            switch queue.target(account, time) {
+            case .failure(let refusal):
                 commit(queue, before: stored)
                 return refusal
+            case .success(let id):
+                return carryOut(queue, before: stored, accounts, to: id, why: "the user agreed to it", by: .answer).outcome
             }
-            return carryOut(queue, before: stored, accounts, to: email, why: "the user agreed to it", by: .answer).outcome
         } ?? (store.queue == nil ? SwitchAtOutcome(exit: .badArguments, line: QueueText.howToBegin) : Self.busy)
     }
 
@@ -103,17 +106,17 @@ public struct QueueSwitch: Sendable {
         SwitchAtOutcome(exit: .cannotRead, line: "the queue is paused, because \(why). Nothing is switched. `queue stop` sets that file aside, and then a new queue can be set")
     }
 
-    private func carryOut(_ queue: Queue, before: Queue?, _ accounts: [Account], to email: String, why: String, by: SwitchRecord.Origin) -> (queue: Queue, outcome: SwitchAtOutcome) {
+    private func carryOut(_ queue: Queue, before: Queue?, _ accounts: [Account], to id: AccountID, why: String, by: SwitchRecord.Origin) -> (queue: Queue, outcome: SwitchAtOutcome) {
         var next = queue
-        let time = now()
+        let time = now(), name = queue.name(id)
         let attempt = Queue.Attempt(
-            from: queue.inUse, to: email, at: time, why: why, by: by, toUsed: UsageReading(accounts.first { $0.email == email }, now: time).text,
-            limits: LimitErrors.resets(of: accounts.first { $0.email == queue.inUse }, now: time))
+            from: queue.inUse, to: id, at: time, why: why, by: by, toUsed: UsageReading(accounts.one(id), now: time).text,
+            limits: LimitErrors.resets(of: accounts.one(queue.inUse), now: time))
         next.attempt = attempt
         // Without this on disk, a crash would make the queue take its own switch for one by hand.
         if let error = commit(next, before: before) { return (queue, SwitchAtOutcome(exit: .agentFailed, line: "nothing was switched: \(error)")) }
 
-        let result = switcher.attempt(email, reader: reader)
+        let result = switcher.attempt(id, in: accounts, reader: reader)
         let started = next
         var trouble: String?
         if let after = result.accounts { (next, trouble) = look(next, after, now()) }
@@ -121,11 +124,11 @@ public struct QueueSwitch: Sendable {
             if result.isSettled { next.fail(attempt, failure, now()) }
             commit(next, before: started)
             return (next, SwitchAtOutcome(exit: .switchFailed, line: result.isSettled ? "not switched: \(failure)"
-                : "it is not known whether the switch to \(email) worked: \(failure). `queue show` looks again"))
+                : "it is not known whether the switch to \(name) worked: \(failure). `queue show` looks again"))
         }
         let error = commit(next, before: started)
-        guard next.inUse == email else { return (next, SwitchAtOutcome(exit: .switchFailed, line: "not switched: \(next.inUse) is in use now")) }
-        var lines = ["switched: \(email) is in use now; all running sessions go on with it"]
+        guard next.inUse == id else { return (next, SwitchAtOutcome(exit: .switchFailed, line: "not switched to \(name): \(next.name(next.inUse)) is in use now")) }
+        var lines = ["switched: \(name) is in use now; all running sessions go on with it"]
         if let stopped = next.stopped, !stopped.told, next.state == .paused { lines.append("The queue is paused now, because \(stopped.text). `queue resume` goes on.") }
         if next.state == .ended { lines.append("The queue has gone round once and has ended.") }
         lines += [trouble.map { "Running sessions are not told about it: \($0)." }, error.map { "But \($0)." }].compactMap { $0 }
@@ -162,7 +165,7 @@ public struct QueueSwitch: Sendable {
         switch queue.due(accounts, now()) {
         case .nothing, .logs: break
         case .end(let text): queue.stop(text, now())
-        case .switchTo(let email, let why): return carryOut(queue, before: before, accounts, to: email, why: why, by: .queue).queue
+        case .switchTo(let id, let why): return carryOut(queue, before: before, accounts, to: id, why: why, by: .queue).queue
         }
         commit(queue, before: before)
         return queue
@@ -171,28 +174,50 @@ public struct QueueSwitch: Sendable {
 
 extension Queue {
     /// For a report.
-    var name: String {
-        isSingleSwitch ? "the switch \(singleText)" : "the queue of \(emails.joined(separator: ", ")) that goes round once"
+    var title: String {
+        isSingleSwitch ? "the switch \(singleText)" : "the queue of \(accounts.map { name($0.id) }.joined(separator: ", ")) that goes round once"
     }
 
     /// Of a queue from `switch-at`. After the switch only the target is left.
     var singleText: String {
-        let to = accounts.last?.email ?? inUse
-        return (accounts.count > 1 ? "from \(accounts[0].email) to \(to)" : "to \(to)") + " at \(rules.leave.text)"
+        let to = name(accounts.last?.id ?? inUse)
+        return (accounts.count > 1 ? "from \(name(accounts[0].id)) to \(to)" : "to \(to)") + " at \(rules.leave.text)"
+    }
+
+    /// The account that the user means, or why no switch to it is made now.
+    func target(_ text: String, _ now: Date) -> Result<AccountID, SwitchAtOutcome> {
+        if let closed { return .failure(closed) }
+        let id: AccountID
+        switch names.find(text) {
+        case .failure(.unclear(let why)): return .failure(Self.no("\(text) \(why)", .badArguments))
+        case .failure(.unknown): id = AccountID(email: text)
+        case .success(let found): id = found
+        }
+        return refusal(of: id, now).map { .failure($0) } ?? .success(id)
+    }
+
+    private static func no(_ why: String, _ exit: SwitchAtExit = .targetUnavailable) -> SwitchAtOutcome { SwitchAtOutcome(exit: exit, line: "not switched: \(why)") }
+
+    /// Why this queue makes no switch at all now, or nil.
+    private var closed: SwitchAtOutcome? {
+        func no(_ why: String) -> SwitchAtOutcome { Self.no(why, .activeChanged) }
+        guard state != .ended else { return no("the queue has ended; set a new one with `queue set`") }
+        guard state == .running else { return no("the queue is paused, because \(stopped?.text ?? "it was stopped"); `queue resume` goes on") }
+        guard !isSingleSwitch else { return no("a switch from `switch-at` is waiting; end it with `switch-at --cancel` first") }
+        return nil
     }
 
     /// Why the user's switch to this account is not made now, or nil.
-    func refusal(of email: String, _ now: Date) -> SwitchAtOutcome? {
-        func no(_ why: String, _ exit: SwitchAtExit = .targetUnavailable) -> SwitchAtOutcome { SwitchAtOutcome(exit: exit, line: "not switched: \(why)") }
-        guard state != .ended else { return no("the queue has ended; set a new one with `queue set`", .activeChanged) }
-        guard state == .running else { return no("the queue is paused, because \(stopped?.text ?? "it was stopped"); `queue resume` goes on", .activeChanged) }
-        guard !isSingleSwitch else { return no("a switch from `switch-at` is waiting; end it with `switch-at --cancel` first", .activeChanged) }
-        guard let entry = accounts.first(where: { $0.email == email }) else { return no("\(email) is not in the queue; add it with `queue add \(email)`", .badArguments) }
-        guard email != inUse else { return no("\(email) is in use already", .activeChanged) }
-        if let attempt, attempt.failed == nil { return no("the switch to \(attempt.to) from \(SwitchAt.timestamp(attempt.at)) may still be running; try again in 2 minutes", .switchFailed) }
-        if entry.known == false { return no("\(email) is not in cswap any more") }
-        guard let used = entry.used, entry.used7d != nil else { return no("the usage of \(email) is unknown now") }
-        guard used < LeaveRule.full else { return no("\(email) has used \(AccountsBlock.formatPercent(used))") }
+    func refusal(of id: AccountID, _ now: Date) -> SwitchAtOutcome? {
+        func no(_ why: String, _ exit: SwitchAtExit = .targetUnavailable) -> SwitchAtOutcome { Self.no(why, exit) }
+        if let closed { return closed }
+        let name = name(id)
+        guard let entry = index(of: id).map({ accounts[$0] }) else { return no("\(name) is not in the queue; add it with `queue add \(shellWord(name))`", .badArguments) }
+        guard !isInUse(entry) else { return no("\(name) is in use already", .activeChanged) }
+        if let attempt, attempt.failed == nil { return no("the switch to \(self.name(attempt.to)) from \(SwitchAt.timestamp(attempt.at)) may still be running; try again in 2 minutes", .switchFailed) }
+        if entry.known == false { return no("\(name) is not in cswap any more") }
+        guard let used = entry.used, entry.used7d != nil else { return no("the usage of \(name) is unknown now") }
+        guard used < LeaveRule.full else { return no("\(name) has used \(AccountsBlock.formatPercent(used))") }
         if let earliestSwitch, earliestSwitch > now {
             return no("the last switch was less than 3 minutes ago, and frequent switching can get accounts flagged; it is possible from \(QueueText.format(earliestSwitch.roundedUp, "HH:mm"))", .switchFailed)
         }

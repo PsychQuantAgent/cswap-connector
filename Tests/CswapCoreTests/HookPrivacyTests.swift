@@ -114,7 +114,7 @@ struct HookPrivacyTests {
         #expect(try run(["queue", "switch", b]).hasPrefix("switched: \(b)"))
         #expect(try run(["queue", "show"]).contains("\(a) -> \(b)"))
 
-        #expect(text("seen").components(separatedBy: "switch \(b) --json").count == 2)
+        #expect(text("seen").components(separatedBy: "switch 2 --json").count == 2)
         let files = try #require(FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil)?.allObjects as? [URL])
         #expect(files.contains { $0.lastPathComponent == "history.jsonl" })
         for file in files { #expect((try? String(contentsOf: file, encoding: .utf8))?.contains("secret") != true, "\(file.lastPathComponent)") }

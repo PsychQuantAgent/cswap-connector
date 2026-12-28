@@ -23,7 +23,7 @@ struct QueueStoreTests {
         DispatchQueue.concurrentPerform(iterations: 8) { number in
             store.withLock(waiting: 20) {
                 var queue = store.queue!
-                queue.accounts.append(Queue.Entry(email: "n\(number)@example.com"))
+                queue.accounts.append(Queue.Entry(AccountID("n\(number)@example.com")))
                 Thread.sleep(forTimeInterval: 0.01)
                 store.save(queue)
             }
@@ -69,10 +69,10 @@ struct QueueStoreTests {
             queue.rules = .init(askAt: 70, leaveAt: 100, goOnWithoutAnswer: true)
             queue.accounts[1].asked = ["2 days"]
             queue.switches = [start - 60]
-            queue.question = .init(at: start, to: b, text: "?")
+            queue.question = .init(at: start, to: AccountID(b), text: "?")
         }
         let queue = h.queue
-        #expect(queue?.rules.leaveAt == 100 && queue?.accounts[1].asked == ["2 days"] && queue?.switches == [start - 60] && queue?.question?.to == b)
+        #expect(queue?.rules.leaveAt == 100 && queue?.accounts[1].asked == ["2 days"] && queue?.switches == [start - 60] && queue?.question?.to.stored == b)
         #expect(queue?.revision == 1)
     }
 

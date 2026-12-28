@@ -14,6 +14,7 @@ Shows [claude-swap](https://github.com/realiti4/claude-swap) (`cswap`) account u
 | UserPromptSubmit delivery of the proposal (`pending-hint`; never calls cswap) | hook | done |
 | MCP server `cswap`: `cswap_usage`, `cswap_switch_preview`, `cswap_queue`, `cswap_queue_change` (`Tools`, `QueueTools`; no tool switches) | mcp | done |
 | The queue: model and file (`Queue`, `QueueStore`), what a reading changes (`QueueLook`), reasons to ask or to leave (`QueueReasons`, `LeaveRule`), every text (`QueueText`) | shared | done |
+| Which account is meant, how it is shown, and what a typed name means (`AccountID`, `AccountNames`) | shared | done |
 | `queue`: show and change it (`QueueCommand`, `QueueChange`), and switch after an answer (`QueueSwitch`) | subcommand | done |
 | The question at a break (`queue-ask`, `QueueAskHook`, `Stop`), and what Claude is told about it (`QueueHints`; next prompt, session start, rate limit) | hook | done |
 | Looks of a queue that goes on without an answer (`queue-step`, `QueueAgent`): launchd starts one, and it ends by itself | subcommand, launchd | done |
@@ -36,6 +37,8 @@ All entry points are subcommands of one Swift binary (`Sources/`), reached throu
 - Never reimplement cswap's switching or ranking; call its JSON interface.
 - Never switch accounts without the user's agreement: an answer to the question, a queue that the user set to go on without an answer, or a target and threshold that the user named for `switch-at`. A recorded rule is none of these. `RecordedRulesTests` checks that nothing but the command line reads them.
 - The program never changes the accounts of the queue. It changes their order only when a week resets at the expected time (the account goes to the end). Any other new order is a question.
+- Two accounts can have one email address. Compare, store and look up accounts by `AccountID` (email address and organization), with `isSame`, `matching` or `one`, never by `email` or number. A missing organization (older cswap, older file) fits any; an empty one is the personal account. `SameEmailTests` covers this.
+- Show an account with `AccountNames.name`, never its organization, and put `shellWord` around a name in a command. Look up what the user or Claude typed once, with `AccountNames.find`.
 - `Queue` and its extensions are pure functions of the stored queue, one reading and the time. Keep them that way, and let nothing but cswap's usage and reset times and the logged limit errors reach them: no projection decides a question or a switch.
 - Every way to change the queue goes through `QueueSwitch`, under one lock, and is stored before it is shown. The command and the MCP tool share that code. An MCP tool that switches must not exist.
 - A question is claimed in the file before it is shown, so that of several sessions one asks. Keep that order: a question that nobody sees is better than eight.
@@ -45,12 +48,14 @@ All entry points are subcommands of one Swift binary (`Sources/`), reached throu
 - 100% means that the limit was reached, not the percentage that is shown. An account is left at 100% only with at least 99% reported and a limit error whose reset is that of the same window. Both are needed: two accounts can reset at the same time, and sessions keep the old login for about 30 seconds after a switch, so errors of the first two minutes after a switch are not counted either. `LeaveRule` is the one place for this; `SwitchDecision` and the queue use it.
 - An account at 99% or more is never switched to, whatever `--at` says (`LeaveRule.full`).
 - The queue stores an attempt before it runs `cswap switch`. That is how it tells its own switch from one by hand after a crash.
+- `cswap switch` gets the number from the list that was just read, because cswap refuses an email address of two accounts and a number can change. The check afterwards compares the identity.
+- `history.jsonl` also counts for the limits on frequent switches (`QueueStore.recentSwitches`), because it outlasts `queue stop`.
 - Only `AccountSwitcher` runs `cswap switch`; `ReaderTests` scans the sources for it, and only `SwitchAt` and `QueueSwitch` may use it.
 - The LaunchAgent of the queue names the program of one version. `usage-update` moves it to the running version, so a look must work with a queue that another version stored; `Queue.currentFormat` guards this.
 - A registration of 0.7.0 or older starts its own program until it ends. Only that program knows its files, so `--status` and `--cancel` go through it, and only if it lies in the plugin's data.
 - `${CLAUDE_PLUGIN_DATA}/bin` belongs to 0.6.0 and older: their open sessions replace the program there, and their registrations start it. Never read, write or remove it.
 - When the wrapper makes a new file in a version folder, add it to `ProgramVersions.remove`, or no old version is removed any more. Never let the clean-up run at a prompt.
-- A change through the MCP server that lets the queue switch without asking needs the user's yes in a dialog (`QueueText.agreement`, `MCPServer.changeQueue`). Since protocol revision 2026-07-28 the client repeats the call with the answer; an older client gets a request during the call. `QueueDialogTests` covers both. Do not hold the lock while the dialog is open.
+- A change through the MCP server after which the queue can switch by itself needs the user's yes in a dialog, unless it could do so before and can do no more now (`QueueText.agreement`, `MCPServer.changeQueue`). So `resume`, another account, another order and a lower percentage ask; removing an account and a higher percentage do not. Since protocol revision 2026-07-28 the client repeats the call with the answer; an older client gets a request during the call. `QueueConsentTests` covers both. Do not hold the lock while the dialog is open.
 - Never try `--background` or `queue rules --go-on` out under the default label. Set `CSWAP_CONNECTOR_AGENT_LABEL` and put a fake `cswap` first on `PATH`.
 - Failed switches are spaced out by `RetryWait` (1, 2, 5, then every 10 minutes), because frequent switching can get accounts flagged. Never retry a switch at every read. For the same reason, tests and manual checks never run a real switch; see the root `CLAUDE.md`.
 - The estimate is for display. `UsageEstimateTests` checks that no deciding file names it.

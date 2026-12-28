@@ -15,16 +15,16 @@ extension Queue {
         guard state == .running, !isSingleSwitch, let current, let next = next(now) else { return nil }
         let usage = duePoints(of: current, now)
         let five = isFiveHourDue(current, now)
-        let expiring = accounts.filter { $0.email != inUse && $0.obstacle(now) == nil }
+        let expiring = accounts.filter { !isInUse($0) && $0.obstacle(now) == nil }
             .compactMap { entry in dueExpiry(of: entry, before: current, now).map { (entry, $0) } }
 
         let text: String, to: Entry
         if !usage.isEmpty {
-            (text, to) = (QueueText.used(current, next, now), next)
+            (text, to) = (QueueText.used(self, current, next, now), next)
         } else if five {
-            (text, to) = (QueueText.usedFiveHours(current, next, now), next)
+            (text, to) = (QueueText.usedFiveHours(self, current, next, now), next)
         } else if let (entry, _) = expiring.first {
-            (text, to) = (QueueText.expiring(entry, current, now), entry)
+            (text, to) = (QueueText.expiring(self, entry, current, now), entry)
         } else {
             return nil
         }
@@ -32,8 +32,8 @@ extension Queue {
             accounts[index].asked.formUnion(usage)
             if five { accounts[index].asked5h = current.resets5hAt }
         }
-        for (entry, points) in expiring { index(of: entry.email).map { accounts[$0].asked.formUnion(points) } }
-        let question = Question(at: now, to: to.email, text: text)
+        for (entry, points) in expiring { index(of: entry.id).map { accounts[$0].asked.formUnion(points) } }
+        let question = Question(at: now, to: to.id, text: text)
         self.question = question
         return question
     }
@@ -66,7 +66,7 @@ extension Queue {
         case nothing
         /// Only the limit itself counts, so the session logs decide.
         case logs
-        case switchTo(String, why: String)
+        case switchTo(AccountID, why: String)
         case end(String)
     }
 
@@ -74,32 +74,32 @@ extension Queue {
     func due(_ list: [Account], _ now: Date) -> Due {
         guard state == .running, rules.goOnWithoutAnswer else { return .nothing }
         if let until, now >= until { return .end(overdue(until)) }
-        guard attempt == nil || attempt?.failed != nil, let account = list.first(where: { $0.email == inUse }), account.active == true else { return .nothing }
+        guard attempt == nil || attempt?.failed != nil, let account = list.one(inUse), account.active == true else { return .nothing }
         let used = UsageReading(account, now: now).text
         switch rules.leave.state(account, errors: limitErrors, now) {
         case .notMet: return .nothing
         case .limitNotReached: return .logs
         case .met(let reason):
             guard !retry.blocks(now), earliestSwitch.map({ $0 <= now }) ?? true else { return .nothing }
-            let why = reason.text(inUse, used: used)
+            let why = reason.text(name(inUse), used: used)
             if isSingleSwitch { return singleSwitch(why, now) }
-            let target = accounts.first { $0.email != inUse && $0.obstacle(now) == nil && ($0.used ?? 0) < rules.leaveAt }
-            return target.map { .switchTo($0.email, why: why) } ?? .nothing
+            let target = accounts.first { !isInUse($0) && $0.obstacle(now) == nil && ($0.used ?? 0) < rules.leaveAt }
+            return target.map { .switchTo($0.id, why: why) } ?? .nothing
         }
     }
 
     /// The user named the one account to switch to: when it is full, there is nothing left to do.
     private func singleSwitch(_ why: String, _ now: Date) -> Due {
-        guard let target = accounts.first(where: { $0.email != inUse }) else { return .nothing }
-        if target.known == false { return .end("not switched: \(why), but \(target.email) is no longer in cswap") }
+        guard let target = accounts.first(where: { !isInUse($0) }) else { return .nothing }
+        if target.known == false { return .end("not switched: \(why), but \(name(target.id)) is no longer in cswap") }
         guard target.used7d != nil || target.used5h != nil, let used = target.used else { return .nothing }
-        guard used < min(rules.leaveAt, LeaveRule.full) else { return .end("not switched: \(why), but \(target.email) is at \(AccountsBlock.formatPercent(used))") }
-        return .switchTo(target.email, why: why)
+        guard used < min(rules.leaveAt, LeaveRule.full) else { return .end("not switched: \(why), but \(name(target.id)) is at \(AccountsBlock.formatPercent(used))") }
+        return .switchTo(target.id, why: why)
     }
 
     private func overdue(_ until: Date) -> String {
         if let error = attempt?.failed { return "switch failed: no attempt worked before \(SwitchAt.timestamp(until)); \(error)" }
-        return "not switched: \(SwitchAt.timestamp(until)) passed before \(inUse) reached \(rules.leave.text)"
+        return "not switched: \(SwitchAt.timestamp(until)) passed before \(name(inUse)) reached \(rules.leave.text)"
     }
 
     static let betweenSwitches: TimeInterval = 180

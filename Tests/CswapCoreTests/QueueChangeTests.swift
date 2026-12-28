@@ -154,7 +154,7 @@ struct QueueChangeTests {
         #expect(outcome.exit == .badArguments && outcome.line.contains("queue add \(c)"))
         run("add c")
         #expect(run("resume").exit == .switched)
-        #expect(h.queue?.inUse == c && h.queue?.state == .running)
+        #expect(h.queue?.inUse.stored == c && h.queue?.state == .running)
     }
 
     @Test func `A higher percentage asks again only when it is reached`() {

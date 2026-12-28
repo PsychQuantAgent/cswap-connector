@@ -13,22 +13,56 @@ extension Queue {
     func noting(_ list: [Account], _ now: Date) -> (queue: Queue, made: Attempt?) {
         guard state != .ended else { return (self, nil) }
         var next = self, made: Attempt?
+        next.nameAccounts(from: list)
+        next.takeOverIdentities(from: list, now)
         // No active account means that cswap could not tell, not that someone switched.
-        if let active = list.first(where: { $0.active == true })?.email {
-            if active != inUse {
-                if let attempt, attempt.to == active, attempt.failed == nil || now < attempt.at + Self.lateSwitch {
+        if let active = list.active?.id {
+            if !active.isSame(as: next.inUse) {
+                if let attempt = next.attempt, active.isSame(as: attempt.to), attempt.failed == nil || now < attempt.at + Self.lateSwitch {
                     made = attempt
                     next.confirm(attempt)
                 } else {
                     next.followHand(to: active, now)
                 }
-            } else if let attempt, attempt.failed == nil, now >= attempt.at + SwitchAt.switchTimeout {
+            } else if let attempt = next.attempt, attempt.failed == nil, now >= attempt.at + SwitchAt.switchTimeout {
                 next.fail(attempt, "it was interrupted", now)
             }
         }
         next.readAt = now
         next.update(with: list, now)
         return (next, made)
+    }
+
+    // MARK: - Which account is which
+
+    private mutating func nameAccounts(from list: [Account]) {
+        let gone = names.all.filter { old in list.matching(old.id).isEmpty && (index(of: old.id) != nil || old.id.isSame(as: inUse)) }
+        listed = list.map(ListedAccount.init) + gone.map { var old = $0; old.number = nil; return old }
+    }
+
+    /// The accounts that are stored without an organization, although cswap has more than one with their email address.
+    private func unclear(in list: [Account]) -> [AccountID] {
+        (accounts.map(\.id) + [inUse]).filter { $0.organization == nil && Set(list.matching($0).map(\.id)).count > 1 }
+    }
+
+    /// A file from before has only the email addresses.
+    private mutating func takeOverIdentities(from list: [Account], _ now: Date) {
+        func known(_ id: AccountID) -> AccountID { id.organization == nil ? list.one(id)?.id ?? id : id }
+        for index in accounts.indices { accounts[index].id = known(accounts[index].id) }
+        inUse = known(inUse)
+        if let attempt {
+            self.attempt?.from = known(attempt.from)
+            self.attempt?.to = known(attempt.to)
+        }
+        if let question { self.question?.to = known(question.to) }
+        if state == .running, let unclear = unclear(in: list).first {
+            stop("\(unclear.email) fits more than one account in cswap now, and the queue does not know which one is meant; set the order again with their numbers", now)
+        }
+    }
+
+    /// Why the queue cannot go on before its order is set again, or nil.
+    func mustBeSetAgain(_ list: [Account]) -> String? {
+        unclear(in: list).first.map { "\($0.email) fits more than one account, so set the order again with their numbers: `queue set <number> <number> …`" }
     }
 
     // MARK: - Which account is in use
@@ -40,24 +74,25 @@ extension Queue {
         retry = RetryWait()
         // It was taken with this usage, so only the later question is of use.
         if let index = index(of: attempt.to), (accounts[index].used7d ?? 0) >= rules.askAt { accounts[index].asked.insert(Point.first) }
-        if once { accounts.removeAll { $0.email == attempt.from } }
+        if once, let index = index(of: attempt.from) { accounts.remove(at: index) }
         if once, accounts.count == 1 {
-            stop("switched: \(attempt.to) is now active, because \(attempt.why)", attempt.at)
+            stop("switched: \(name(attempt.to)) is now active, because \(attempt.why)", attempt.at)
         } else if switches.count >= Self.pauseAfter.switches {
             stop("this was switch \(switches.count) within an hour, and frequent switching can get accounts flagged", attempt.at)
         }
     }
 
     /// Someone switched with cswap. The queue never switches back.
-    private mutating func followHand(to active: String, _ now: Date) {
-        let left = inUse
+    private mutating func followHand(to active: AccountID, _ now: Date) {
+        let left = name(inUse), tried = attempt.flatMap { $0.failed == nil ? name($0.to) : nil }
         use(active, since: now)
         guard state == .running else { return }
-        stop(once ? "not switched: the active account is \(active), not \(left)" : "the account in use was changed by hand, from \(left) to \(active)", now)
+        stop(once ? "not switched: the active account is \(name(active)), not \(left)"
+            : tried.map { "\(name(active)) is in use after a switch to \($0)" } ?? "the account in use was changed by hand, from \(left) to \(name(active))", now)
     }
 
-    private mutating func use(_ email: String, since: Date) {
-        inUse = email
+    private mutating func use(_ id: AccountID, since: Date) {
+        inUse = id
         inUseSince = since
         attempt = nil
         question = nil
@@ -78,16 +113,17 @@ extension Queue {
         retry = retry.failing(at: now)
     }
 
-    func index(of email: String) -> Int? { accounts.firstIndex { $0.email == email } }
+    func index(of id: AccountID) -> Int? { accounts.firstIndex { $0.id == id } ?? accounts.firstIndex { $0.id.isSame(as: id) } }
 
     // MARK: - Usage and resets
 
     private mutating func update(with list: [Account], _ now: Date) {
-        var over: [(email: String, at: Date)] = []
+        var over: [(id: AccountID, at: Date)] = []
         var unexpected = false
         for index in accounts.indices {
-            let account = list.first { $0.email == accounts[index].email }
+            let account = list.one(accounts[index].id)
             accounts[index].read(account, now)
+            accounts[index].known = !list.matching(accounts[index].id).isEmpty
             let reset = account?.weeklyReset(now)
             guard let old = accounts[index].resetsAt else {
                 accounts[index].resetsAt = reset
@@ -96,17 +132,17 @@ extension Queue {
             switch Self.compare(old, reset, now) {
             case .same: accounts[index].resetsAt = reset ?? old
             case .over(let new):
-                over.append((accounts[index].email, old))
+                over.append((accounts[index].id, old))
                 accounts[index].begin(new)
             case .unexpected:
                 unexpected = true
                 accounts[index].begin(reset)
             }
         }
-        for email in over.sorted(by: { $0.at < $1.at }).map(\.email) {
-            guard let index = index(of: email) else { continue }
+        for id in over.sorted(by: { $0.at < $1.at }).map(\.id) {
+            guard let index = index(of: id) else { continue }
             accounts.append(accounts.remove(at: index))
-            if email == inUse || email == question?.to { question = nil }
+            if id == inUse || id == question?.to { question = nil }
         }
         if unexpected, !isSingleSwitch { compareOrder(now) }
     }
@@ -126,8 +162,8 @@ extension Queue {
     }
 
     private mutating func compareOrder(_ now: Date) {
-        let proposed = Self.byReset(accounts).map(\.email)
-        newOrder = proposed == emails ? nil : Notice(at: now, text: QueueText.newOrder(from: emails, to: proposed))
+        let old = accounts.map(\.id), proposed = Self.byReset(accounts).map(\.id)
+        newOrder = proposed == old ? nil : Notice(at: now, text: QueueText.newOrder(from: old.map(name), to: proposed.map(name)))
     }
 
     /// Accounts that reset together keep their order, and so do those without a known reset.
@@ -142,9 +178,9 @@ extension Queue {
     }
 
     /// Neighbours whose resets are too close to say which one is first.
-    var together: [(String, String)] {
+    var together: [(AccountID, AccountID)] {
         let known = accounts.filter { $0.resetsAt != nil }.sorted { $0.resetsAt! < $1.resetsAt! }
-        return zip(known, known.dropFirst()).filter { $1.resetsAt! <= $0.resetsAt! + Self.sameReset }.map { ($0.email, $1.email) }
+        return zip(known, known.dropFirst()).filter { $1.resetsAt! <= $0.resetsAt! + Self.sameReset }.map { ($0.id, $1.id) }
     }
 
     // MARK: - The next look

@@ -4,11 +4,12 @@ import Foundation
 public enum ProposalText {
     public static let consentSentence = "Switching happens only after the user agrees."
 
+    /// The commands have the number, because two accounts can have one email address.
     public static func render(_ target: AccountRef, trigger: String) -> String {
         """
         cswap proposes switching to account \(target.number) (\(target.email)), trigger: \(trigger).
-        All sessions: cswap switch \(target.email)
-        This terminal only: cswap run \(target.email)
+        All sessions: cswap switch \(target.number)
+        This terminal only: cswap run \(target.number)
         \(consentSentence)
         """
     }
@@ -122,7 +123,7 @@ public enum StopFailureHook {
         store.sweep()
         let proposal: PendingProposal
         if let next = queue?.afterLimit(reader, now) {
-            proposal = PendingProposal(proposed: AccountRef(number: next.number, email: next.email), trigger: "queue", createdAt: now, text: next.text)
+            proposal = PendingProposal(proposed: AccountRef(number: next.number, email: next.name), trigger: "queue", createdAt: now, text: next.text)
         } else {
             guard case .success(.switchTo(let target, let trigger)) = reader.switchPreview() else { return "" }
             proposal = PendingProposal(proposed: target, trigger: trigger, createdAt: now)

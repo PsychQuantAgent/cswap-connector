@@ -91,11 +91,104 @@ struct QueueConsentTests {
         #expect(question(["action": "rules", "goOnWithoutAnswer": true, "dryRun": true]) == nil)
         h.set { $0.rules.goOnWithoutAnswer = true }
         #expect(h.agent.register() == nil)
-        for input: [String: Any] in [goOn, ["action": "move", "account": c, "position": 2], ["action": "set", "accounts": [a, b, c]], ["action": "pause"], ["action": "resume"],
-                                     ["action": "rules", "goOnWithoutAnswer": false]] {
+        for input: [String: Any] in [goOn, ["action": "set", "accounts": [a, b, c]], ["action": "rules", "askAt": 70], ["action": "rules", "goOnWithoutAnswer": false]] {
             #expect(question(input) == nil, "\(input)")
         }
         #expect(h.queue?.rules.goOnWithoutAnswer == false)
+    }
+
+    /// The user's yes counts for these accounts in this order, and no longer once the queue has paused.
+    func goingOn(_ keys: [String]? = nil, _ change: (inout Queue) -> Void = { _ in }) {
+        h.set(keys) { $0.rules.goOnWithoutAnswer = true; change(&$0) }
+        #expect(h.agent.register() == nil)
+    }
+
+    // spectra-scenario: usage-mcp-tools / A paused queue goes on / Resumed after a switch by hand
+    @Test func `Resume asks after a switch by hand`() throws {
+        goingOn()
+        h.active = c
+        h.subject.note(h.list)
+        #expect(h.queue?.state == .paused)
+        let resume: [String: Any] = ["action": "resume"]
+        let text = try #require(question(resume))
+        #expect(text.contains("\nOrder: \(a), \(b), \(c) (in use)\n") && h.queue?.state == .paused)
+        guard case .done = change(resume, DialogAnswer(.no, to: text)) else { return #expect(Bool(false)) }
+        #expect(h.queue?.state == .paused)
+        guard case .done(let output) = change(resume, DialogAnswer(.yes, to: text)) else { return #expect(Bool(false)) }
+        #expect(!output.isError && h.queue?.state == .running)
+        #expect(QueueTools.cannotAsk(input: Data(jsonString(resume).utf8)).texts[0].contains("`queue resume`"))
+    }
+
+    // spectra-scenario: usage-mcp-tools / A paused queue goes on / Resumed after three switches
+    @Test func `Resume asks after three switches`() {
+        goingOn()
+        for next in [b, c, a] {
+            #expect(h.subject.answer(next).exit == .switched)
+            h.pass(minutes: 4)
+        }
+        #expect(h.queue?.state == .paused)
+        #expect(question(["action": "resume"]) != nil)
+    }
+
+    @Test func `Going on is agreed to while the queue is paused, and once more when it is resumed`() throws {
+        h.set { $0.stop("x", start) }
+        let text = try #require(question(goOn))
+        guard case .done = change(goOn, DialogAnswer(.yes, to: text)) else { return #expect(Bool(false)) }
+        #expect(h.queue?.rules.goOnWithoutAnswer == true && h.queue?.state == .paused)
+        #expect(question(["action": "move", "account": c, "position": 2]) == nil, "a paused queue switches nothing")
+        #expect(question(["action": "resume"]) != nil)
+    }
+
+    // spectra-scenario: usage-mcp-tools / Other accounts or another order / Added, moved and set
+    @Test func `A new account and a new order are asked about`() {
+        h.shareOneEmail()
+        h.keys.append(c)
+        goingOn([aHome, b])
+        #expect(question(["action": "add", "account": "3"])?.contains("\(a) (Team)") == true)
+        #expect(question(["action": "set", "accounts": ["1", c]])?.contains(c) == true)
+        #expect(question(["action": "set", "accounts": [b, "1"]]) != nil)
+        #expect(h.queue?.emails == [aHome, b])
+
+        let h2 = QueueConsentTests()
+        h2.goingOn()
+        #expect(h2.question(["action": "move", "account": c, "position": 2]) != nil)
+        #expect(h2.h.queue?.emails == [a, b, c])
+    }
+
+    // spectra-scenario: usage-mcp-tools / Other accounts or another order / No longer once round
+    @Test func `Going round again and again is more than once`() {
+        var once = Queue([a, b], inUse: a, now: start)
+        once.once = true
+        once.rules.goOnWithoutAnswer = true
+        var always = once
+        always.once = false
+        #expect(QueueText.agreement(from: once, to: always) != nil)
+        #expect(QueueText.agreement(from: always, to: once) == nil && QueueText.agreement(from: once, to: once) == nil)
+    }
+
+    // spectra-scenario: usage-mcp-tools / Less than was agreed to / Removed, raised and paused
+    @Test func `Less than was agreed to is not asked about`() {
+        goingOn()
+        for input: [String: Any] in [["action": "remove", "account": b], ["action": "rules", "leaveAt": 99.5], ["action": "pause"]] {
+            #expect(question(input) == nil, "\(input)")
+        }
+        #expect(h.queue?.emails == [a, c] && h.queue?.rules.leaveAt == 99.5 && h.queue?.state == .paused)
+    }
+
+    /// The queue moves an account to its end after a reset. That lies before the change, so it is no new order.
+    @Test func `An order that the queue made itself is no change`() {
+        h.resets[b] = start + 3600 * 2
+        goingOn([a, b, c])
+        h.pass(minutes: 180)
+        h.resets[b] = start + 7200 + 7 * 86400
+        #expect(question(["action": "rules", "leaveAt": 99.5]) == nil)
+        #expect(h.queue?.emails == [a, c, b])
+    }
+
+    @Test func `The command for each change`() {
+        #expect(QueueChange.add("a@example.com (Team)", place: 2).command == "queue add 'a@example.com (Team)' --at 2")
+        #expect(QueueChange.set([a, "3"], once: true).command == "queue set \(a) 3 --once" && QueueChange.move("3", place: 1).command == "queue move 3 1")
+        #expect(QueueChange.remove(b).command == "queue remove \(b)" && QueueChange.pause.command == "queue pause")
     }
 
     @Test func `The command asks nothing`() {

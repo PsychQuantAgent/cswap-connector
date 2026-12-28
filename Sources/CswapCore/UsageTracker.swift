@@ -37,9 +37,9 @@ public struct UsageTracker: Sendable {
     }
 
     /// For `switch-at --status`: from what the watcher recorded.
-    public func statusLine() -> String? {
+    public func statusLine(_ name: (AccountID) -> String) -> String? {
         let (_, estimate) = estimate(quick: false) {}
-        return estimate.map { "\($0.email): \($0.text(AccountsBlock().format))" }
+        return estimate.map { "\(name($0.account)): \($0.text(AccountsBlock().format))" }
     }
 
     /// The body of `usage-update`.

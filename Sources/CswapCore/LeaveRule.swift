@@ -25,8 +25,8 @@ struct LeaveRule: Equatable, Sendable {
         case usage, limit
 
         /// The end of a sentence with "because".
-        func text(_ email: String, used: String) -> String {
-            self == .limit ? "\(email) had reached its limit" : "\(email) had used \(used)"
+        func text(_ name: String, used: String) -> String {
+            self == .limit ? "\(name) had reached its limit" : "\(name) had used \(used)"
         }
     }
 

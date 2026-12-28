@@ -22,6 +22,9 @@ public enum QueueCommand: Equatable, Sendable {
     one line at the end of an answer asks the user. Without an answer the account stays,
     unless the queue is set to go on.
 
+    <account> is its number in `cswap list`, its alias or its email address. An email
+    address that two accounts have is refused; use the number then.
+
       show       the accounts in order, what is left, and what comes next
       set        set the order; on a queue that exists, the rules stay. --once: each
                  account is dropped when it is left, and the queue ends at the last one
@@ -106,7 +109,7 @@ extension QueueSwitch {
         case .success(.help): return SwitchAtOutcome(exit: .switched, line: QueueCommand.usage)
         case .success(.show): return SwitchAtOutcome(exit: .switched, line: show().text)
         case .success(.change(let change, let dryRun)): return self.change(change, dryRun: dryRun)
-        case .success(.switchTo(let email)): return answer(email)
+        case .success(.switchTo(let account)): return answer(account)
         }
     }
 
@@ -140,7 +143,7 @@ extension QueueSwitch {
             }
         }
         var text = QueueText.show(queue, time, trouble: trouble)
-        if let last = QueueText.lastSwitches(store.lastSwitches(5), time) { text += "\n\(last)" }
+        if let last = QueueText.lastSwitches(store.lastSwitches(5), queue.names, time) { text += "\n\(last)" }
         if queue.state == .ended { text += "\n\(QueueText.howToBegin)" }
         return (text, QueueText.json(queue, time, trouble: trouble))
     }
@@ -183,7 +186,7 @@ extension QueueSwitch {
         var current = before
         if let queue = before, !accounts.isEmpty { current = dryRun ? queue.noting(accounts, time).queue : look(queue, accounts, time).queue }
 
-        switch Queue.changing(current, change, accounts, time) {
+        switch Queue.changing(current, change, accounts, recent: store.recentSwitches(time), time) {
         case .failure(let refusal):
             if !dryRun, let current { commit(current, before: before) }
             return SwitchAtOutcome(exit: .badArguments, line: refusal.text)
@@ -212,7 +215,7 @@ extension QueueSwitch {
         guard let next else {
             if let before, before.once, before.state != .ended {
                 reports.setAside()
-                reports.write("\(EndReports.heading) \(before.name) ended at \(SwitchAt.timestamp(now())): cancelled")
+                reports.write("\(EndReports.heading) \(before.title) ended at \(SwitchAt.timestamp(now())): cancelled")
             }
             store.remove()
             return !agent.isRegistered || agent.remove() ? nil : Problem(text: QueueAgent.notStopped, stored: true)

@@ -120,6 +120,7 @@ final class MCPTests {
         #expect(responses[2]?["result"] != nil)
     }
 
+    // spectra-scenario: usage-mcp-tools / Preview proposes without switching / The commands have the number
     @Test func `Switch preview proposes without switching`() throws {
         try installFakeCswap()
         let (out, isError) = try texts(exchange([call(1, "cswap_switch_preview")])[1])
@@ -127,8 +128,8 @@ final class MCPTests {
         let text = try #require(out.first)
         #expect(text.hasPrefix("switch\n"))
         #expect(text.contains("account 2 (b@example.com)"))
-        #expect(text.contains("cswap switch b@example.com"))
-        #expect(text.contains("cswap run b@example.com"))
+        #expect(text.contains("cswap switch 2"))
+        #expect(text.contains("cswap run 2"))
         #expect(text.hasSuffix("Switching happens only after the user agrees."))
         // The only cswap call was the dry run: nothing that could switch accounts.
         let calls = try String(contentsOf: callLog, encoding: .utf8).split(separator: "\n").map(String.init)

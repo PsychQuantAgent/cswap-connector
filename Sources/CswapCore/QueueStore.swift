@@ -46,6 +46,11 @@ public struct QueueStore: Sendable {
         return nil
     }
 
+    /// The switches that still count against frequent switching, whichever queue or `switch-at` made them.
+    func recentSwitches(_ now: Date) -> [Date] {
+        lastSwitches(Queue.pauseAfter.switches).map(\.at).filter { $0 > now - Queue.pauseAfter.time }
+    }
+
     // MARK: - Writing, only with the lock
 
     /// Runs `body` while no other process changes the queue. nil when it is still held after `seconds`.

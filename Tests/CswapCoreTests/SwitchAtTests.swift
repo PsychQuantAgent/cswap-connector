@@ -3,7 +3,7 @@ import Testing
 @testable import CswapCore
 
 struct SwitchAtTests {
-    static let switchCall = ["switch", to, "--json"]
+    static let switchCall = ["switch", "2", "--json"]
 
     // spectra-scenario: switch-at / Threshold reached / From 98 to 99 percent
     @Test func `Waits, switches once and confirms`() {
@@ -114,7 +114,7 @@ struct SwitchAtTests {
         #expect(Array(h.lines[1...3]) == [
             "a@example.com 97%, b@example.com 5%", "a@example.com 97.5%, b@example.com 5%", "a@example.com 99%, b@example.com 5%",
         ])
-        #expect(h.lines[4] == "running `cswap switch b@example.com`")
+        #expect(h.lines[4] == "running `cswap switch` for b@example.com")
     }
 
     // MARK: - Failed attempts
@@ -296,7 +296,7 @@ struct SwitchAtTests {
         #expect(h.run(from: "nobody@example.com").line == "--from nobody@example.com is not in `cswap list`")
 
         let twice = SwitchAtHarness(ScriptedCswap([.result(0, listJSON(active: from, [Row(email: from, seven: 9), Row(email: to, seven: 5), Row(email: to, seven: 6)]))]))
-        #expect(twice.run().line == "--to b@example.com matches more than one account in `cswap list`")
+        #expect(twice.run().line == "--to b@example.com is listed more than once in cswap (2, 3), so it is not known which one is meant")
         #expect(h.cswap.switches.isEmpty && twice.cswap.switches.isEmpty)
     }
 

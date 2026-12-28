@@ -25,20 +25,20 @@ enum QueueText {
 
     // MARK: - Reasons, each a sentence for the question
 
-    static func used(_ current: Queue.Entry, _ next: Queue.Entry, _ now: Date) -> String {
-        "\(current.email) has used \(percent(current.used7d ?? 0)) of its week\(current.resetsAt.map { ", which resets \(time($0, now: now))" } ?? ""). \(comes(next, now))"
+    static func used(_ queue: Queue, _ current: Queue.Entry, _ next: Queue.Entry, _ now: Date) -> String {
+        "\(queue.name(current.id)) has used \(percent(current.used7d ?? 0)) of its week\(current.resetsAt.map { ", which resets \(time($0, now: now))" } ?? ""). \(comes(queue, next, now))"
     }
 
-    static func usedFiveHours(_ current: Queue.Entry, _ next: Queue.Entry, _ now: Date) -> String {
-        "\(current.email) has used \(percent(current.used5h ?? 0)) of its 5 hours\(current.resets5hAt.map { ", which reset \(time($0, now: now))" } ?? ""). \(comes(next, now))"
+    static func usedFiveHours(_ queue: Queue, _ current: Queue.Entry, _ next: Queue.Entry, _ now: Date) -> String {
+        "\(queue.name(current.id)) has used \(percent(current.used5h ?? 0)) of its 5 hours\(current.resets5hAt.map { ", which reset \(time($0, now: now))" } ?? ""). \(comes(queue, next, now))"
     }
 
-    static func expiring(_ entry: Queue.Entry, _ current: Queue.Entry, _ now: Date) -> String {
-        "\(entry.email) has \(left(entry))\(entry.resetsAt.map { ", which expires \(time($0, now: now))" } ?? ""), before that of \(current.email)\(current.resetsAt.map { " (\(time($0, now: now)))" } ?? "")."
+    static func expiring(_ queue: Queue, _ entry: Queue.Entry, _ current: Queue.Entry, _ now: Date) -> String {
+        "\(queue.name(entry.id)) has \(left(entry))\(entry.resetsAt.map { ", which expires \(time($0, now: now))" } ?? ""), before that of \(queue.name(current.id))\(current.resetsAt.map { " (\(time($0, now: now)))" } ?? "")."
     }
 
-    private static func comes(_ next: Queue.Entry, _ now: Date) -> String {
-        "Next is \(next.email) with \(left(next))\(next.resetsAt.map { ", which expires \(time($0, now: now))" } ?? "")."
+    private static func comes(_ queue: Queue, _ next: Queue.Entry, _ now: Date) -> String {
+        "Next is \(queue.name(next.id)) with \(left(next))\(next.resetsAt.map { ", which expires \(time($0, now: now))" } ?? "")."
     }
 
     static func newOrder(from old: [String], to new: [String]) -> String {
@@ -68,14 +68,14 @@ enum QueueText {
     /// `trouble` is why cswap could not be read, so the usage is that of the last look.
     static func show(_ queue: Queue, _ now: Date, trouble: String? = nil) -> String {
         var lines = [heading(queue, now, trouble)]
-        let next = queue.next(now).flatMap { $0.hasReset(now) ? nil : $0.email }
-        let width = queue.emails.map(\.count).max() ?? 0
+        let next = queue.next(now).flatMap { $0.hasReset(now) ? nil : $0.id }
+        let names = queue.accounts.map { queue.name($0.id) }, width = names.map(\.count).max() ?? 0
         for (index, entry) in queue.accounts.enumerated() {
-            let mark = entry.email == queue.inUse ? ">" : " "
-            let name = entry.email.padding(toLength: width, withPad: " ", startingAt: 0)
-            lines.append("\(mark) \(index + 1) \(name)  \(details(entry, queue, now, isNext: entry.email == next))")
+            let mark = queue.isInUse(entry) ? ">" : " "
+            let name = names[index].padding(toLength: width, withPad: " ", startingAt: 0)
+            lines.append("\(mark) \(index + 1) \(name)  \(details(entry, queue, now, isNext: entry.id == next))")
         }
-        if queue.current == nil, queue.state != .ended { lines.append("  In use is \(queue.inUse), which is not in the queue.") }
+        if queue.current == nil, queue.state != .ended { lines.append("  In use is \(queue.name(queue.inUse)), which is not in the queue.") }
         if let order = queue.newOrder { lines.append("New order? \(capitalized(order.text)) Set the order that you want.") }
         if let question = queue.question { lines.append("Open question since \(time(question.at, now: now)): \(question.text)") }
         if queue.state == .running, let points = nextQuestion(queue, now) { lines.append("Next question: \(points)") }
@@ -99,7 +99,7 @@ enum QueueText {
 
     private static func details(_ entry: Queue.Entry, _ queue: Queue, _ now: Date, isNext: Bool) -> String {
         var parts: [String] = []
-        if entry.email == queue.inUse { parts.append("in use") }
+        if queue.isInUse(entry) { parts.append("in use") }
         if entry.hasReset(now) {
             parts.append("has reset since then")
             return parts.joined(separator: "  ")
@@ -110,7 +110,7 @@ enum QueueText {
             parts.append("5 hours \(percent(used))\(entry.resets5hAt.map { " until \(format($0, "HH:mm"))" } ?? "")")
         }
         if isNext { parts.append("<- next") }
-        if entry.email != queue.inUse, let why = entry.obstacle(now), entry.used7d != nil || entry.known == false { parts.append("passed over: \(why)") }
+        if !queue.isInUse(entry), let why = entry.obstacle(now), entry.used7d != nil || entry.known == false { parts.append("passed over: \(why)") }
         return parts.joined(separator: "  ")
     }
 
@@ -127,38 +127,37 @@ enum QueueText {
         guard !queue.isSingleSwitch, let current = queue.current else { return nil }
         var points: [String] = []
         if !current.asked.contains(Queue.Point.first) {
-            points.append("\(current.email) at \(percent(queue.rules.askAt))")
+            points.append("\(queue.name(current.id)) at \(percent(queue.rules.askAt))")
         } else if !current.asked.contains(Queue.Point.second), queue.rules.askAt < Queue.Point.secondAt {
-            points.append("\(current.email) at \(percent(Queue.Point.secondAt))")
+            points.append("\(queue.name(current.id)) at \(percent(Queue.Point.secondAt))")
         }
         if let limit = current.resetsAt {
-            let times = queue.accounts.filter { $0.email != queue.inUse && ($0.resetsAt ?? limit) + Queue.sameReset < limit }.compactMap { entry -> (Date, String)? in
+            let times = queue.accounts.filter { !queue.isInUse($0) && ($0.resetsAt ?? limit) + Queue.sameReset < limit }.compactMap { entry -> (Date, String)? in
                 let point = Queue.Point.expiring.first { entry.resetsAt! - $0.hours * 3600 > now && !entry.asked.contains($0.name) }
-                return point.map { (entry.resetsAt! - $0.hours * 3600, "\(entry.email) \($0.name) before its reset (\(time(entry.resetsAt! - $0.hours * 3600, now: now)))") }
+                return point.map { (entry.resetsAt! - $0.hours * 3600, "\(queue.name(entry.id)) \($0.name) before its reset (\(time(entry.resetsAt! - $0.hours * 3600, now: now)))") }
             }
             if let first = times.min(by: { $0.0 < $1.0 }) { points.append(first.1) }
         }
         return points.isEmpty ? nil : points.joined(separator: ", or ")
     }
 
-    static func lastSwitches(_ records: [SwitchRecord], _ now: Date) -> String? {
+    static func lastSwitches(_ records: [SwitchRecord], _ names: AccountNames, _ now: Date) -> String? {
         guard !records.isEmpty else { return nil }
-        return "Last switches: " + records.map { "\(time($0.at, now: now)) \($0.from) -> \($0.to)" }.joined(separator: "; ")
+        return "Last switches: " + records.map { "\(time($0.at, now: now)) \(names.name($0.from)) -> \(names.name($0.to))" }.joined(separator: "; ")
     }
 
     static func capitalized(_ text: String) -> String { text.prefix(1).uppercased() + text.dropFirst() }
 
     // MARK: - The dialog
 
-    /// What the user has to confirm, or nil when the change lets nothing switch by itself that did not before.
+    /// What the user has to confirm, or nil when the queue can do no more by itself after the change than before.
     /// It has no usage and no time, so the same agreement always has the same text.
     static func agreement(from before: Queue?, to after: Queue?) -> String? {
-        guard let after, after.needsAgent else { return nil }
-        if let before, before.needsAgent, before.rules.leaveAt <= after.rules.leaveAt { return nil }
+        guard let after, after.needsAgent, allowsMore(after, than: before) else { return nil }
         let leaves = after.rules.leaveAt < LeaveRule.limit ? percent(after.rules.leaveAt) : "the limit"
-        let names = after.emails.map { $0 == after.inUse ? "\($0) (in use)" : $0 }
+        let names = after.accounts.map { after.name($0.id) + (after.isInUse($0) ? " (in use)" : "") }
         // Claude Code shows three lines and cuts each at the width of the window, so what matters most comes first.
-        let half = names.count > 3 ? (names.count + 1) / 2 : names.count
+        let half = names.count > 3 || names.joined(separator: ", ").count > 76 ? (names.count + 1) / 2 : names.count
         let order = names[half...].joined(separator: ", ")
         return """
             Let the queue switch accounts on this Mac without asking you, at \(leaves)?
@@ -167,19 +166,35 @@ enum QueueText {
             """
     }
 
+    /// `after` is set to go on without an answer. Both come from the same look, so what the queue itself has moved
+    /// after a reset is the same in both, and is no new order.
+    private static func allowsMore(_ after: Queue, than before: Queue?) -> Bool {
+        guard let before, before.needsAgent else { return true }
+        // A paused queue switches nothing. `resume` asks.
+        guard after.state == .running else { return false }
+        var left = before.accounts.map(\.id)[...]
+        let isPart = after.accounts.allSatisfy { entry in
+            guard let index = left.firstIndex(of: entry.id) else { return false }
+            left = left[(index + 1)...]
+            return true
+        }
+        return before.state != .running || !isPart || after.rules.leaveAt < before.rules.leaveAt || (before.once && !after.once)
+    }
+
     // MARK: - JSON for the tools
 
     static func json(_ queue: Queue, _ now: Date, trouble: String?) -> String {
         func some(_ value: Any?) -> Any { value ?? NSNull() }
         func time(_ date: Date?) -> Any { some(date.map(SwitchAt.timestamp)) }
         let accounts: [[String: Any]] = queue.accounts.enumerated().map { index, entry in
-            ["position": index + 1, "account": entry.email, "inUse": entry.email == queue.inUse, "used7d": some(entry.hasReset(now) ? nil : entry.used7d), "used5h": some(entry.used5h),
+            let listed = queue.names.listed(entry.id)
+            return ["position": index + 1, "account": queue.name(entry.id), "number": some(listed?.number), "plan": some(listed?.plan), "inUse": queue.isInUse(entry), "used7d": some(entry.hasReset(now) ? nil : entry.used7d), "used5h": some(entry.used5h),
              "resets7dAt": time(entry.resetsAt), "resets5hAt": time(entry.resets5hAt),
-             "passedOver": some(entry.email == queue.inUse ? nil : entry.obstacle(now))] as [String: Any]
+             "passedOver": some(queue.isInUse(entry) ? nil : entry.obstacle(now))] as [String: Any]
         }
         return jsonString([
             "accounts": accounts, "state": queue.state.rawValue, "why": some(queue.stopped?.text), "once": queue.once,
-            "inUse": queue.inUse, "next": some(queue.next(now).flatMap { $0.hasReset(now) ? nil : $0.email }), "usageReadAt": time(queue.readAt), "usageNotNewerBecause": some(trouble),
+            "inUse": queue.name(queue.inUse), "next": some(queue.next(now).flatMap { $0.hasReset(now) ? nil : queue.name($0.id) }), "usageReadAt": time(queue.readAt), "usageNotNewerBecause": some(trouble),
             "question": some(queue.question?.text), "newOrder": some(queue.newOrder?.text),
             "rules": ["askAt": queue.rules.askAt, "leaveAt": queue.rules.leaveAt, "goOnWithoutAnswer": queue.rules.goOnWithoutAnswer] as [String: Any],
             "switchesInTheLastHour": queue.switches.filter { $0 > now - 3600 }.count,

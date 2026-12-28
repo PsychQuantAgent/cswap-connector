@@ -15,7 +15,7 @@ public struct AccountsBlock: Sendable {
     func render(_ accounts: [Account], estimate: UsageEstimate?) -> String {
         ([Self.header] + accounts.flatMap { account in
             // The last recorded account is another one when the usage of the active one cannot be read.
-            let shown = account.active == true && estimate?.email == account.email ? estimate : nil
+            let shown = account.active == true ? estimate.flatMap { $0.account.isSame(as: account.id) ? $0 : nil } : nil
             return [line(for: account)] + (shown.map { ["    \($0.text(format))"] } ?? [])
         }).joined(separator: "\n")
     }

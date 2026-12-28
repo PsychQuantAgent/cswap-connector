@@ -31,6 +31,9 @@ public struct Plan: Decodable, Equatable, Sendable {
 public struct Account: Decodable, Equatable, Sendable {
     public let number: Int
     public let email: String
+    /// Empty for a personal account. An older cswap leaves it out.
+    let organizationUuid: String?
+    let alias: String?
     public let active: Bool?
     public let plan: Plan?
     public let usageStatus: String?

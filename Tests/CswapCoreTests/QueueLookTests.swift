@@ -42,6 +42,26 @@ struct QueueLookTests {
         #expect(world.queue.emails == [a, b, c])
     }
 
+    // spectra-scenario: account-queue / An account at its 5-hour limit / Passed over until the reset
+    @Test func `An account at its 5-hour limit is offered again after the reset`() {
+        var world = World([a, b, c])
+        world.five[b] = (100, start + 1800)
+        world.look()
+        #expect(world.queue.next(start)?.email == c && world.queue.accounts[1].obstacle(start) == "5-hour limit")
+        #expect(world.queue.emails == [a, b, c])
+        #expect(world.queue.next(start + 31 * 60)?.email == b)
+    }
+
+    // spectra-scenario: account-queue / An account at its 5-hour limit / A window that has not begun
+    @Test func `A 5-hour window without a reset time has not begun`() {
+        let list = accounts(listJSON(active: a, [Row(email: a, seven: 50, sevenResets: SwitchAt.timestamp(resetOf[a]!)),
+                                                 Row(email: b, five: 0, seven: 5, fiveResets: "", sevenResets: SwitchAt.timestamp(resetOf[b]!))]))
+        let queue = Queue([a, b], inUse: a, now: start).noting(list, start).queue
+        #expect(queue.accounts[1].used5h == 0 && queue.accounts[1].resets5hAt == nil)
+        #expect(queue.next(start)?.email == b && queue.refusal(of: AccountID(b), start) == nil)
+        #expect(UsageReading(list[1], now: start) == .known(5))
+    }
+
     // spectra-scenario: account-queue / A weekly reset / The account that reset goes to the end
     @Test func `An account that has reset goes to the end, and nothing is asked`() {
         var world = World([a, b, c], resets: [b: start + 2 * day])
@@ -95,7 +115,7 @@ struct QueueLookTests {
             return world.ask() != nil
         }
         #expect(asked == [false, true, false, true, false])
-        #expect(world.queue.question?.to == b)
+        #expect(world.queue.question?.to.stored == b)
     }
 
     @Test func `The user's percentage counts, also above 95`() {
@@ -112,7 +132,7 @@ struct QueueLookTests {
     // spectra-scenario: account-queue / Two points passed / Only the latest point is asked
     @Test func `Of several points that passed, one is asked`() {
         var world = World([a, b], resets: [b: start + 20 * 3600])
-        #expect(world.ask()?.to == b)
+        #expect(world.ask()?.to.stored == b)
         #expect(world.ask() == nil)
         world.now = start + 7 * 3600
         #expect(world.ask() == nil)
@@ -134,7 +154,7 @@ struct QueueLookTests {
         var world = World([a, b], [a: 85, b: 94])
         #expect(world.ask() == nil)
         world.used[b] = 5
-        #expect(world.ask()?.to == b)
+        #expect(world.ask()?.to.stored == b)
     }
 
     // spectra-scenario: account-queue / Unknown usage / An old reading decides nothing
@@ -197,14 +217,14 @@ struct QueueLookTests {
         var world = World()
         world.active = nil
         world.look()
-        #expect(world.queue.state == .running && world.queue.inUse == a)
+        #expect(world.queue.state == .running && world.queue.inUse.stored == a)
         world.active = c
         world.look()
-        #expect(world.queue.state == .paused && world.queue.inUse == c)
+        #expect(world.queue.state == .paused && world.queue.inUse.stored == c)
         #expect(world.queue.untold?.text == "the account in use was changed by hand, from \(a) to \(c)")
         world.active = b
         world.look()
-        #expect(world.queue.state == .paused && world.queue.inUse == b)
+        #expect(world.queue.state == .paused && world.queue.inUse.stored == b)
     }
 
     @Test func `An account that cswap no longer lists is passed over`() {
@@ -216,6 +236,6 @@ struct QueueLookTests {
 
     @Test func `Accounts that reset together are named as pairs, whatever their place`() {
         let world = World([a, b, c], resets: [c: resetOf[a]! + 1200])
-        #expect(world.queue.together.map { [$0.0, $0.1] } == [[a, c]])
+        #expect(world.queue.together.map { [$0.0.stored, $0.1.stored] } == [[a, c]])
     }
 }

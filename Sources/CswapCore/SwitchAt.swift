@@ -28,13 +28,13 @@ public struct SwitchAtOutcome: Error, Equatable, Sendable {
 /// Waits until one account reaches a given usage, switches to another named account, and ends once that succeeded.
 public struct SwitchAt {
     public static let usage = """
-    usage: cswap-connector switch-at --from <email> --to <email> --at <pct>
+    usage: cswap-connector switch-at --from <account> --to <account> --at <pct>
                                      [--until <time>] [--interval <seconds>]
                                      [--background | --dry-run]
            cswap-connector switch-at --status | --cancel
 
     Waits until the active account --from has used --at percent of its 5-hour or
-    7-day window, whichever is higher, then runs `cswap switch <to>` and ends. A
+    7-day window, whichever is higher, then runs `cswap switch` for --to and ends. A
     5-hour window that resets within 1 hour does not count. If the usage of --to is
     unknown, it waits until it is known. If the switch fails, it tries again after
     1, 2, 5 and then every 10 minutes, because frequent switching can get accounts
@@ -45,6 +45,9 @@ public struct SwitchAt {
     account shows at least 99, and Claude Code's session logs on this Mac hold the error
     of a request that its 5-hour or weekly limit stopped. So at least one request fails
     before the switch. If the logs cannot be read, the account stays.
+
+    <account> is its number in `cswap list`, its alias or its email address. An email
+    address that two accounts have is refused; use the number then.
 
     To use several accounts in order, see `queue --help`.
 
@@ -130,15 +133,17 @@ public struct SwitchAt {
 
     private typealias Prepared = (options: SwitchAtOptions, until: Date, accounts: [Account])
 
-    private func prepare(_ options: SwitchAtOptions) -> Result<Prepared, SwitchAtOutcome> {
+    private func prepare(_ named: SwitchAtOptions) -> Result<Prepared, SwitchAtOutcome> {
         switch firstRead() {
         case .failure(let failure):
             return .failure(SwitchAtOutcome(exit: .cannotRead, line: failure.message))
         case .success(let accounts):
-            if let error = options.check(against: accounts) {
-                return .failure(SwitchAtOutcome(exit: .badArguments, line: error.message))
+            let options: SwitchAtOptions
+            switch named.resolved(in: accounts) {
+            case .failure(let error): return .failure(SwitchAtOutcome(exit: .badArguments, line: error.message))
+            case .success(let found): options = found
             }
-            guard let until = options.until ?? weeklyReset(of: options.from, in: accounts) else {
+            guard let until = options.until ?? accounts.one(options.fromID)?.weeklyReset(now()) else {
                 return .failure(SwitchAtOutcome(
                     exit: .badArguments, line: "cswap reports no 7-day reset time for \(options.from); pass --until"))
             }
@@ -203,7 +208,7 @@ public struct SwitchAt {
             // Each read creates Foundation process and pipe objects; free them now, since this can run for days.
             let reading = pending ?? autoreleasepool { reader.accounts() }
             pending = nil
-            if case .success(let accounts) = reading, failed.count > 0, active(accounts) == options.to {
+            if case .success(let accounts) = reading, failed.count > 0, accounts.one(options.toID)?.active == true {
                 return switched(options, failed.reached, failed.notice)
             }
             if ended { return deadline() }
@@ -216,7 +221,7 @@ public struct SwitchAt {
                 errors = errors.merging(found ?? LimitErrors(), now: now())
                 // The look can take seconds, in which someone can switch by hand. So the accounts are read again before a switch.
                 if decide(accounts, options, until, errors) != decision { continue }
-                status += "; " + limitNotReached(options.from, accounts, canReadLogs: found != nil)
+                status += "; " + limitNotReached(options, accounts, canReadLogs: found != nil)
             }
             if status != lastStatus { log(status) }
             lastStatus = status
@@ -234,12 +239,13 @@ public struct SwitchAt {
                 case .switchNow where failed.retry.blocks(now()):
                     break
                 case .switchNow:
-                    if failed.count == 0 { log("running `cswap switch \(options.to)`") }
+                    if failed.count == 0 { log("running `cswap switch` for \(options.to)") }
                     failed.reached = reached(options, accounts)
                     failed.notice = SwitchNotice(
                         from: options.from, to: options.to, why: why(options, accounts, errors),
-                        toUsed: used(options.to, accounts), at: now(), limits: LimitErrors.resets(of: accounts.first { $0.email == options.from }, now: now()))
-                    guard let error = switcher.attempt(options.to, reader: reader).error else { return switched(options, failed.reached, failed.notice) }
+                        toUsed: used(options.toID, accounts), at: now(), limits: LimitErrors.resets(of: accounts.one(options.fromID), now: now()),
+                        fromAccount: options.fromID, toAccount: options.toID)
+                    guard let error = switcher.attempt(options.toID, in: accounts, reader: reader).error else { return switched(options, failed.reached, failed.notice) }
                     if error != failed.last { log("switch attempt failed: \(error); trying again") }
                     failed.last = error
                     failed.count += 1
@@ -253,17 +259,13 @@ public struct SwitchAt {
     }
 
     private func decide(_ accounts: [Account], _ options: SwitchAtOptions, _ until: Date, _ errors: LimitErrors? = nil) -> SwitchDecision {
-        SwitchDecision.decide(accounts: accounts, from: options.from, to: options.to, at: options.leave, errors: errors, until: until, now: now())
-    }
-
-    private func active(_ accounts: [Account]) -> String? {
-        accounts.first { $0.active == true }?.email
+        SwitchDecision.decide(accounts: accounts, from: options.fromID, to: options.toID, at: options.leave, errors: errors, until: until, now: now())
     }
 
     /// Why this account is left now, for running sessions.
     private func why(_ options: SwitchAtOptions, _ accounts: [Account], _ errors: LimitErrors) -> String? {
-        guard case .met(let reason) = options.leave.state(accounts.first { $0.email == options.from }, errors: errors, now()) else { return nil }
-        return reason.text(options.from, used: used(options.from, accounts))
+        guard case .met(let reason) = options.leave.state(accounts.one(options.fromID), errors: errors, now()) else { return nil }
+        return reason.text(options.from, used: used(options.fromID, accounts))
     }
 
     private func switched(_ options: SwitchAtOptions, _ reached: String, _ notice: SwitchNotice?) -> SwitchAtOutcome {
@@ -280,9 +282,9 @@ public struct SwitchAt {
         case .activeChanged(let active):
             return SwitchAtOutcome(
                 exit: .activeChanged,
-                line: active == options.to
-                    ? "not switched: \(active) is already the active account"
-                    : "not switched: the active account is \(active), not \(options.from)")
+                line: active.isSame(as: options.toID)
+                    ? "not switched: \(options.to) is already the active account"
+                    : "not switched: the active account is \(AccountNames(accounts).name(active)), not \(options.from)")
         case .targetUnavailable(let target):
             return SwitchAtOutcome(
                 exit: .targetUnavailable,
@@ -304,10 +306,6 @@ public struct SwitchAt {
         return result
     }
 
-    private func weeklyReset(of email: String, in accounts: [Account]) -> Date? {
-        accounts.first { $0.email == email }?.weeklyReset(now())
-    }
-
     // MARK: - Text
 
     static func announcement(_ options: SwitchAtOptions, _ until: Date) -> String {
@@ -320,23 +318,23 @@ public struct SwitchAt {
         case .failure(let failure):
             return "no reading, still checking: \(failure.message)"
         case .success(let accounts):
-            let line = "\(options.from) \(used(options.from, accounts)), \(options.to) \(used(options.to, accounts))"
+            let line = "\(options.from) \(used(options.fromID, accounts)), \(options.to) \(used(options.toID, accounts))"
             return accounts.contains { $0.active == true } ? line : line + "; cswap reports no active account"
         }
     }
 
-    private func used(_ email: String, _ accounts: [Account]) -> String {
-        UsageReading(accounts.first { $0.email == email }, now: now()).text
+    private func used(_ id: AccountID, _ accounts: [Account]) -> String {
+        UsageReading(accounts.one(id), now: now()).text
     }
 
     /// At 100% the limit was reached, whatever the percentage shows.
     private func reached(_ options: SwitchAtOptions, _ accounts: [Account]) -> String {
-        let shown = used(options.from, accounts)
+        let shown = used(options.fromID, accounts)
         return options.at < LeaveRule.limit ? shown : "its limit, shown as \(shown)"
     }
 
-    private func limitNotReached(_ email: String, _ accounts: [Account], canReadLogs: Bool) -> String {
-        "\(email) shows \(used(email, accounts)), but "
+    private func limitNotReached(_ options: SwitchAtOptions, _ accounts: [Account], canReadLogs: Bool) -> String {
+        "\(options.from) shows \(used(options.fromID, accounts)), but "
             + (canReadLogs ? "no request stopped by its limit was found yet" : "Claude Code's session logs cannot be read, so it stays")
     }
 

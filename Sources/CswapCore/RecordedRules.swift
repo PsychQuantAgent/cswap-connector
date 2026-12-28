@@ -1,16 +1,16 @@
 import Foundation
 
-/// A rule for the queue that the user stated, in their words. Only a note for the next proposal: nothing reads it to set or change a queue.
+/// A rule for the queue that the user stated, in their words. Claude reads it before it proposes a queue; the program never uses it.
 public struct RecordedRule: Codable, Equatable, Sendable {
     public let number: Int
     public let text: String
-    /// What the rule means, in options, or empty when the program has none for it.
+    /// What the rule stands for, in the words of the options, or empty.
     public let options: [String]
     public let recordedAt: Date
 
     var line: String {
-        "\(number). \(text) [" + (options.isEmpty ? "note only: the program cannot carry this out" : "carried out with: \(options.joined(separator: " "))")
-            + ", recorded \(SwitchAt.timestamp(recordedAt))]"
+        "\(number). \(text) [" + (options.isEmpty ? "" : "stands for: \(options.joined(separator: " ")), which Claude reads before it proposes a queue; ")
+            + "recorded \(SwitchAt.timestamp(recordedAt))]"
     }
 }
 
@@ -22,15 +22,14 @@ public struct RecordedRules: Sendable {
     }
 
     public static let usage = """
-    usage: cswap-connector plan-rules --add <text> [--rules <name>] [--account <email>] [--at <pct or time>] [--after-reset keep|end]
+    usage: cswap-connector plan-rules --add <text> [--rules <name>] [--account <account>] [--at <pct or time>] [--after-reset keep|end]
            cswap-connector plan-rules --list
            cswap-connector plan-rules --remove <number>
 
     Keeps the user's rules for the queue of accounts on this Mac, in plain words. The
-    options after --add say what a rule means; without --account they hold for every
-    account. Without any, the rule is a note, because the program cannot carry it out.
-    A recorded rule never sets or changes a queue: Claude reads the rules before it
-    proposes one.
+    options after --add say what a rule stands for; without --account it holds for every
+    account. The program itself uses no rule, and no rule sets or changes a queue:
+    Claude reads them before it proposes one.
     Exit codes: 0 done, 2 wrong arguments, 9 the file could not be read or written.
     """
 
@@ -68,7 +67,7 @@ public struct RecordedRules: Sendable {
         }
     }
 
-    /// The words that a rule can hold besides its text. Claude carries them out when it sets a queue.
+    /// The words that a rule can hold besides its text. Claude uses them when it proposes a queue.
     private static func check(_ options: [String], now: Date) -> String? {
         guard !options.isEmpty else { return nil }
         var values: [String: String] = [:]

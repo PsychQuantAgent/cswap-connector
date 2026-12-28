@@ -74,7 +74,7 @@ public struct SwitchNoticeHook: Sendable {
 
     /// SessionStart, after these accounts were read, which the session sees.
     public func showedAccounts(_ accounts: [Account], session: String?, now: Date = Date()) {
-        guard let session, let active = accounts.first(where: { $0.active == true })?.email, notices.current()?.to == active else { return }
+        guard let session, let active = accounts.active?.id, notices.current()?.led(to: active) == true else { return }
         _ = notices.take(NoticeReader(session: session), now: now)
     }
 

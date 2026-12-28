@@ -22,7 +22,7 @@
 
 ### Requirement: Claude proposes switches and never runs them unasked
 
-The `cswap-switch` skill SHALL instruct Claude to propose a switch by showing `cswap switch <email>` (all sessions) or `cswap run <email>` (this terminal only), to run the command only after the user agrees in the conversation, and to state that on macOS a running session picks the switch up after Claude Code's Keychain cache expires, about 30 seconds. The skill SHALL describe `switch-at`, and a queue that goes on without an answer, as the only ways to agree to a switch in advance.
+The `cswap-switch` skill SHALL instruct Claude to propose a switch by showing `cswap switch <number>` (all sessions) or `cswap run <number>` (this terminal only) with the email address of that account, to run the command only after the user agrees in the conversation, and to state that on macOS a running session picks the switch up after Claude Code's Keychain cache expires, about 30 seconds. The skill SHALL describe `switch-at`, and a queue that goes on without an answer, as the only ways to agree to a switch in advance.
 
 No executable check: the skill is text that Claude follows.
 

@@ -10,6 +10,7 @@ public struct SwitchNotice: Codable, Equatable, Sendable {
     /// After a switch, sessions go on with the login of the account before for about 30 seconds.
     static let oldLogin: TimeInterval = 120
 
+    /// As they are shown.
     let from: String
     let to: String
     /// Why `from` was left, as the end of a sentence with "because". nil when it is not known.
@@ -18,6 +19,12 @@ public struct SwitchNotice: Codable, Equatable, Sendable {
     let at: Date
     /// The current resets of the windows of `from`. A session stopped by a limit with one of them was stopped by `from`.
     let limits: LimitErrors
+    /// Which accounts these are. nil in a notice from an older version.
+    var fromAccount: AccountID?
+    var toAccount: AccountID?
+
+    /// Whether the switch was to this account.
+    func led(to account: AccountID) -> Bool { (toAccount ?? AccountID(email: to)).isSame(as: account) }
 
     private var change: String {
         "\(Self.heading) the account in use changed from \(from) to \(to) at \(SwitchAt.timestamp(at))"
@@ -39,7 +46,7 @@ public struct SwitchNotice: Codable, Equatable, Sendable {
 
     /// This notice after `last`, a later switch: the account that was left stays, and the one to go on with is the one in use now.
     func followed(by last: SwitchNotice) -> SwitchNotice {
-        self == last ? self : SwitchNotice(from: from, to: last.to, why: nil, toUsed: last.toUsed, at: last.at, limits: limits)
+        self == last ? self : SwitchNotice(from: from, to: last.to, why: nil, toUsed: last.toUsed, at: last.at, limits: limits, fromAccount: fromAccount, toAccount: last.toAccount)
     }
 
     /// For a session that the limit of `from` stopped.

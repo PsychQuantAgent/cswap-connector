@@ -13,6 +13,7 @@ public struct SwitchAtOptions: Equatable, Sendable {
     static let accepted = "a number from 40 to 99.9, or 100"
     static let intervals: ClosedRange<TimeInterval> = 1...3600
 
+    /// As the user named them, and as they are shown once `accounts` is set.
     public let from: String
     public let to: String
     public let at: Double
@@ -20,24 +21,30 @@ public struct SwitchAtOptions: Equatable, Sendable {
     public let until: Date?
     public let interval: TimeInterval
     public let dryRun: Bool
+    /// Which accounts these are, once they were found in the list.
+    var accounts: Accounts?
+
+    struct Accounts: Equatable { let from: AccountID, to: AccountID }
+
+    var fromID: AccountID { accounts?.from ?? AccountID(email: from) }
+    var toID: AccountID { accounts?.to ?? AccountID(email: to) }
 
     var leave: LeaveRule { LeaveRule(percent: at, exact: true) }
 
-    /// Checks that `from` and `to` each name one account.
-    func check(against accounts: [Account]) -> SwitchAtArgumentError? {
-        Self.check("--from", from, in: accounts) ?? Self.check("--to", to, in: accounts)
-    }
-
-    static func check(_ name: String, _ email: String, in accounts: [Account]) -> SwitchAtArgumentError? {
-        switch accounts.filter({ $0.email == email }).count {
-        case 1: return nil
-        case 0: return SwitchAtArgumentError(message: "\(name) \(email) is not in `cswap list`")
-        default: return SwitchAtArgumentError(message: "\(name) \(email) matches more than one account in `cswap list`")
+    /// The same with the accounts that `from` and `to` name.
+    func resolved(in list: [Account]) -> Result<SwitchAtOptions, SwitchAtArgumentError> {
+        let names = AccountNames(list)
+        return names.find(from, as: "--from").flatMap { from in
+            names.find(to, as: "--to").flatMap { to in
+                guard from != to else { return .failure(SwitchAtArgumentError(message: "--from and --to are the same account")) }
+                return .success(SwitchAtOptions(from: names.name(from), to: names.name(to), at: at, until: until, interval: interval, dryRun: dryRun,
+                                                accounts: Accounts(from: from, to: to)))
+            }
         }
     }
 
     func with(until: Date? = nil, interval: TimeInterval? = nil) -> SwitchAtOptions {
-        SwitchAtOptions(from: from, to: to, at: at, until: until ?? self.until, interval: interval ?? self.interval, dryRun: dryRun)
+        SwitchAtOptions(from: from, to: to, at: at, until: until ?? self.until, interval: interval ?? self.interval, dryRun: dryRun, accounts: accounts)
     }
 }
 
@@ -83,7 +90,7 @@ public enum SwitchAtCommand: Equatable, Sendable {
         guard let atText = values["--at"] else { return fail("--at is required") }
         guard from != to else { return fail("--from and --to are the same account") }
         guard let at = Double(atText), SwitchAtOptions.accepts(at) else {
-            let time = AccountsBlock.parseDate(atText) == nil ? "" : "; a time is no longer possible, so tell the user, or use `queue switch \(to)` when the time has come"
+            let time = AccountsBlock.parseDate(atText) == nil ? "" : "; a time is no longer possible, so tell the user, or use `queue switch \(shellWord(to))` when the time has come"
             return fail("--at must be \(SwitchAtOptions.accepted)\(time)")
         }
         guard let interval = Double(values["--interval"] ?? "60"), SwitchAtOptions.intervals.contains(interval) else {

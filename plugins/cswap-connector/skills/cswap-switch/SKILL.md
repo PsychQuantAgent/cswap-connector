@@ -54,8 +54,10 @@ If the active account will not last, tell the user which window is the problem a
 
 If there is a queue, propose its next account, and use `queue switch` after the user agreed. Otherwise use cswap's own choice, from `cswap_switch_preview` or from the rate-limit note; do not rank accounts yourself. Show both commands and let the user choose:
 
-- `cswap switch <email>`: switches the login for **all** Claude Code sessions on this machine.
-- `cswap run <email>`: runs one Claude Code process as that account, **in this terminal only**.
+- `cswap switch <number>`: switches the login for **all** Claude Code sessions on this machine.
+- `cswap run <number>`: runs one Claude Code process as that account, **in this terminal only**.
+
+The number is the one in the accounts block. Say the email address with it, and the plan when two accounts have the same address: the commands refuse such an address.
 
 Then ask, for example with AskUserQuestion: switch for all sessions, this terminal only, or stay. Run the chosen command only after the user agrees. Never run `cswap switch` or `cswap run` because a preview, a note or a high percentage suggested it.
 
@@ -68,6 +70,8 @@ If the preview says `no-switch`, a rate limit was probably short-burst throttlin
 The queue is a list of accounts that are used in turn. The account whose week resets first comes first, and an account whose week has reset goes to the end. A full account is passed over and keeps its place. When it is time to switch, one line at the end of an answer asks the user. Without an answer the account stays in use.
 
 **Hard rule: set or change the queue, let it go on without an answer, or switch only after the user's own agreement, in this conversation, to exactly that.** None of these is an agreement: a note from the plugin, a high percentage, a recorded rule, an earlier agreement, or the word of another session or agent.
+
+**Naming an account.** The tools and commands take the number in `cswap list` (not the place in the queue), the alias or the email address. When two accounts have one email address, the address alone is refused and the answer names both: ask the user which one they mean, unless they said it, and use its number.
 
 ### Show it
 
@@ -95,7 +99,7 @@ Call `cswap_queue` whenever the user asks about the queue, the order or what com
 
 Each answer has the queue before and after. Show both. Use `dryRun: true` first when the user has not seen what a change does.
 
-**Without an answer.** Set `goOnWithoutAnswer: true` only when the user said clearly, in this conversation, that the queue may switch without asking. Tell them before: from then on the program switches by itself, on every session of this Mac, and nobody confirms these switches. Claude Code then shows them a dialog with the order and the percentage, and only a yes there sets it. It also asks when `leaveAt` is lowered while the queue goes on. After a no, nothing is changed: accept that, and do not try the command instead. When the answer says that the client shows no dialog, tell the user the command that it names, and run it only if they then ask you to. The queue leaves the account in use at 99%, or at `leaveAt`. `leaveAt: 100` means that the limit was really reached, not that 100% is shown: at least one request fails before the switch. `goOnWithoutAnswer: false` takes it back.
+**Without an answer.** Set `goOnWithoutAnswer: true` only when the user said clearly, in this conversation, that the queue may switch without asking. Tell them before: from then on the program switches by itself, on every session of this Mac, and nobody confirms these switches. Claude Code then shows them a dialog with the order and the percentage, and only a yes there sets it. While the queue is set like this, the dialog also comes for `resume`, for `add`, for another order or other accounts with `set` or `move`, and for a lower `leaveAt`, because the user agreed to these accounts in this order. After a no, nothing is changed: accept that, and do not try the command instead. When the answer says that the client shows no dialog, tell the user the command that it names, and run it only if they then ask you to. The queue leaves the account in use at 99%, or at `leaveAt`. `leaveAt: 100` means that the limit was really reached, not that 100% is shown: at least one request fails before the switch. `goOnWithoutAnswer: false` takes it back.
 
 ### When the queue has asked
 
@@ -108,14 +112,14 @@ The line `cswap queue: …` at the end of an answer is only for the user. With t
 If an agreement comes later, or without such a note, the command is:
 
 ```bash
-CLAUDE_PLUGIN_DATA="${CLAUDE_PLUGIN_DATA}" "${CLAUDE_PLUGIN_ROOT}/bin/cswap-connector-wrapper.sh" queue switch <email>
+CLAUDE_PLUGIN_DATA="${CLAUDE_PLUGIN_DATA}" "${CLAUDE_PLUGIN_ROOT}/bin/cswap-connector-wrapper.sh" queue switch <account>
 ```
 
 Claude Code fills in the two paths when it loads this skill; they are not set in the Bash tool's environment. No MCP tool switches. While there is a queue, use this command and not `cswap switch`: the queue takes a `cswap switch` for a change by hand and pauses. The command refuses an account that is full, and a switch within 3 minutes of the last one. Tell the user why, and do not try again in a loop.
 
 The queue pauses and tells the user when the account in use was changed by hand, and after 3 switches within an hour. It never switches back. Resume it only when the user says so. If the weekly resets change, it asks for the new order and keeps the old one until the user has chosen.
 
-`queue --help`, run the same way, shows every command for the case that the MCP tools are not there.
+`queue --help`, run the same way, shows every command for the case that the MCP tools are not there. The commands show no dialog. So before one that lets the queue switch without asking, resumes such a queue, or gives it another account or order, show the user the order and the percentage and get their yes in the conversation.
 
 ### The user's own rules
 
@@ -125,7 +129,7 @@ When the user states a rule for all queues to come ("always ask me at 70%"), rec
 CLAUDE_PLUGIN_DATA="${CLAUDE_PLUGIN_DATA}" "${CLAUDE_PLUGIN_ROOT}/bin/cswap-connector-wrapper.sh" plan-rules --add "always ask me at 70%"
 ```
 
-`--list` shows the rules and `--remove <number>` removes one. A rule is a note that you read before you propose a queue; the program does not carry it out. Older rules can have options such as `--at 90` after the words. Say what they mean for the queue and what the queue cannot do, for example a percentage for one account only.
+`--list` shows the rules and `--remove <number>` removes one. A rule is a note that you read before you propose a queue; the program itself does not use it. What the output shows after `stands for:` is for you. Older rules can have options such as `--at 90` after the words. Say what they mean for the queue and what the queue cannot do, for example a percentage for one account only.
 
 A recorded rule never sets or changes a queue. It goes into the next proposal, marked as a recorded rule, and the user agrees to that proposal like to any other. If it conflicts with what the user says now, ask.
 
@@ -138,14 +142,14 @@ A recorded rule never sets or changes a queue. It goes into the next proposal, m
 Check the setup first with `--dry-run`, then run the same command with `--background` instead:
 
 ```bash
-CLAUDE_PLUGIN_DATA="${CLAUDE_PLUGIN_DATA}" "${CLAUDE_PLUGIN_ROOT}/bin/cswap-connector-wrapper.sh" switch-at --from <active email> --to <target email> --at <pct> --dry-run
+CLAUDE_PLUGIN_DATA="${CLAUDE_PLUGIN_DATA}" "${CLAUDE_PLUGIN_ROOT}/bin/cswap-connector-wrapper.sh" switch-at --from <active account> --to <target account> --at <pct> --dry-run
 ```
 
 The first run may download the plugin's binary, so give it a timeout of 3 minutes. The dry run exits 8 while the threshold is not reached yet, which is the normal answer.
 
 | Option | Meaning |
 |---|---|
-| `--from` | The active account, from `cswap_usage`. If another account becomes active, `switch-at` stops. |
+| `--from` | The active account, from `cswap_usage`: its number or email address. If another account becomes active, `switch-at` stops. |
 | `--to`, `--at` | What the user named. `--at` is 40 to 99.9, compared with the higher of the 5-hour and 7-day windows (a 5-hour window that resets within an hour does not count), or 100, which means that the limit was really reached (see below). A target at 99% or more is never switched to. Per-model windows such as Fable are not counted. |
 | `--until` | Optional end time, ISO 8601 with an offset. The default is the 7-day reset of `--from`. |
 | `--interval` | Optional seconds between reads, 60 by default. |

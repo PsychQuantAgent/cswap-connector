@@ -25,7 +25,7 @@ The MCP server SHALL expose `cswap_usage`, `cswap_switch_preview`, `cswap_queue`
 
 ### Requirement: cswap_queue shows the queue
 
-`cswap_queue` SHALL return the text of `queue show` first and the same facts as JSON after it. The JSON SHALL have the time at which the usage was read. A cswap that cannot be read SHALL NOT be an error of the tool.
+`cswap_queue` SHALL return the text of `queue show` first and the same facts as JSON after it. The JSON SHALL have the number and the plan of each account, and the time at which the usage was read. A cswap that cannot be read SHALL NOT be an error of the tool.
 
 #### Scenario: The queue is looked at
 
@@ -77,7 +77,7 @@ The MCP server SHALL expose `cswap_usage`, `cswap_switch_preview`, `cswap_queue`
 
 ### Requirement: The user confirms going on without an answer in a dialog
 
-When a call of `cswap_queue_change` would let a queue go on without an answer that did not before, or would lower the percentage of one that does, the tool SHALL ask the user in a dialog of the client. The dialog SHALL show the order, the account in use, the percentage, and that later switches are made without asking, in three lines. Only the user's yes there SHALL store the change. After a no, a closed dialog or no answer, nothing SHALL be changed. When the client cannot show a dialog, nothing SHALL be changed, and the answer SHALL say so and name the command with which the user can set it. No lock SHALL be held while the dialog is open. When the queue or the change is then no longer the one in the dialog, nothing SHALL be changed. A dry run SHALL NOT ask. Every other change SHALL NOT ask.
+When the queue after a call of `cswap_queue_change` can switch by itself, the tool SHALL ask the user in a dialog of the client. A queue can switch by itself when it is running and set to go on without an answer. No dialog is needed only when all of these hold: the queue could switch by itself before the call, the percentage at which it leaves an account is not lower, the accounts are the same or some of the same in the same order, and a queue that goes round once still does. The tool SHALL also ask when a call sets a paused queue to go on without an answer; `resume` then asks again. The dialog SHALL show the order, the account in use, the percentage, and that later switches are made without asking, in three lines. Only the user's yes there SHALL store the change. After a no, a closed dialog or no answer, nothing SHALL be changed. When the client cannot show a dialog, nothing SHALL be changed, and the answer SHALL say so and name the command with which the user can set it. No lock SHALL be held while the dialog is open. When the queue or the change is then no longer the one in the dialog, nothing SHALL be changed. A dry run SHALL NOT ask. A new order that the queue makes itself after a reset SHALL NOT count as a change.
 
 This SHALL work with a client of protocol revision 2026-07-28, which repeats the call with the answer, and with an older one, which gets a request from the server.
 
@@ -135,3 +135,65 @@ This SHALL work with a client of protocol revision 2026-07-28, which repeats the
 - **GIVEN** a queue that goes on at 99%
 - **WHEN** `rules` is called with `leaveAt: 90`, and in another try with `leaveAt: 100`
 - **THEN** only the first one asks
+
+#### Scenario: A paused queue goes on
+
+- **WHEN** a queue that goes on without an answer was paused, and `resume` is called
+- **THEN** the user is asked
+
+##### Example: Resumed after a switch by hand
+
+- **GIVEN** a queue that goes on without an answer, and that paused because the user switched by hand
+- **WHEN** `resume` is called
+- **THEN** the dialog has the order and the account in use, and the queue stays paused until the user accepts
+
+##### Example: Resumed after three switches
+
+- **GIVEN** a queue that goes on without an answer, and that paused after its third switch within an hour
+- **WHEN** `resume` is called
+- **THEN** the user is asked
+
+#### Scenario: Other accounts or another order
+
+- **WHEN** the queue goes on without an answer, and a call brings in an account or changes the order
+- **THEN** the user is asked, also about a second account with an email address that is in the queue already
+
+##### Example: Added, moved and set
+
+- **GIVEN** a queue of a, b and c that goes on without an answer
+- **WHEN** `add` names the second account of a, `move` puts c before b, or `set` names another account instead of c
+- **THEN** each of them asks
+
+##### Example: No longer once round
+
+- **GIVEN** a queue that goes round once without asking
+- **WHEN** a change would let it go round again and again
+- **THEN** the user is asked
+
+#### Scenario: Less than was agreed to
+
+- **WHEN** an account is removed, the percentage is raised, or the queue is paused
+- **THEN** the user is not asked
+
+##### Example: Removed, raised and paused
+
+- **GIVEN** a queue of a, b and c that goes on without an answer
+- **WHEN** `remove` names b, `leaveAt` is raised, and `pause` is called
+- **THEN** none of them asks
+
+## MODIFIED Requirements
+
+### Requirement: cswap_switch_preview reports cswap's own choice
+
+`cswap_switch_preview` SHALL return the reader's dry-run outcome. A `switch` result SHALL name the account with its number and email address, and SHALL end with the commands `cswap switch <number>` and `cswap run <number>`, and with the sentence `Switching happens only after the user agrees.` The number is used because two accounts can have the same email address.
+
+#### Scenario: Preview proposes without switching
+
+- **WHEN** the dry-run outcome is `switch` to account 2 `b@example.com`
+- **THEN** the tool result names account 2, contains `cswap switch 2` and `cswap run 2`, and the active account in `cswap list --json` is unchanged afterwards
+
+##### Example: The commands have the number
+
+- **GIVEN** a cswap that would switch to account 2 `b@example.com`
+- **WHEN** `cswap_switch_preview` is called
+- **THEN** the text has `account 2 (b@example.com)`, `cswap switch 2` and `cswap run 2`

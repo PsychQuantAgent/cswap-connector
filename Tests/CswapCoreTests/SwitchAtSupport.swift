@@ -9,6 +9,7 @@ let start = ISO8601DateFormatter().date(from: "2026-12-28T08:00:00+08:00")!
 let weeklyReset = "2026-12-28T14:00:00+08:00"
 
 /// One account row in the shape `cswap list --json` prints.
+/// `email` can have the organization after a space, as `AccountID` stores it: two accounts can share an email address.
 struct Row {
     var email: String
     var five: Double?
@@ -17,17 +18,25 @@ struct Row {
     var status = "ok"
     var fiveResets = "2026-12-28T12:00:00+08:00"
     var sevenResets: String? = weeklyReset
+    var plan: String?
+    var alias: String?
 
     var json: [String: Any] {
         var usage: [String: Any] = [:]
-        if let five { usage["fiveHour"] = ["pct": five, "resetsAt": fiveResets] }
+        // cswap leaves the time out while a window has not begun.
+        if let five { usage["fiveHour"] = fiveResets.isEmpty ? ["pct": five] : ["pct": five, "resetsAt": fiveResets] as [String: Any] }
         if let seven {
             var window: [String: Any] = ["pct": seven]
             if let sevenResets { window["resetsAt"] = sevenResets }
             usage["sevenDay"] = window
         }
         if let scoped { usage["scoped"] = [["name": "Fable", "pct": scoped]] }
-        return ["email": email, "usageStatus": status, status == "ok" ? "usage" : "lastGoodUsage": usage]
+        let id = email.split(separator: " ", maxSplits: 1).map(String.init)
+        var row: [String: Any] = ["email": id[0], "usageStatus": status, status == "ok" ? "usage" : "lastGoodUsage": usage]
+        if id.count > 1 { row["organizationUuid"] = id[1] }
+        if let plan { row["plan"] = ["label": plan] }
+        if let alias { row["alias"] = alias }
+        return row
     }
 }
 

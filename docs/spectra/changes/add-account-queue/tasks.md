@@ -32,3 +32,11 @@ Every Example of a requirement has a test, in the file named below, with the mar
 - [x] 5.3 [after: 3.4] Older requirements that spoke of plans, the watcher or one way to switch. Each has an Example with a marked test or the line `No executable check:`. Verify: a search for markers without Example and Examples without marker finds none.
 - [x] 5.4 [after: 5.1, 5.2] Skill, README, CLAUDE.md and CHANGELOG. Verify: content review against the specs.
 - [x] 5.5 [after: 5.1] The dialog in real Claude Code against a fake API server. Verify: accept and decline do what the spec says, and everything of the trial is removed.
+
+## 6. After reading the code
+
+- [x] 6.1 [after: 5.1] The dialog whenever the queue can do more by itself than before, following "Claude cannot let the queue go on by itself: the user confirms it in a dialog"; it covers "The user confirms going on without an answer in a dialog". Verify: `QueueConsentTests` has resume after a switch by hand and after three switches, add, move, set, a queue that no longer goes round once, and the changes that do not ask.
+- [x] 6.2 [after: 5.1] `AccountID` and `AccountNames`, following "An account is its email address and its organization"; they cover "Accounts are told apart by their identity", "A switch goes by the number and is checked by the identity", "The user names an account by number, alias or email address", "A name that is shown fits one account", "A queue file without identities takes them over" and "cswap_switch_preview reports cswap's own choice". Verify: `SameEmailTests` has a personal and a team account with one email address, and a search finds no other place that compares email addresses.
+- [x] 6.3 [after: 1.3] Switches that count beyond `queue stop`; it covers "Frequent switching is prevented". Verify: `QueueSwitchTests` stops a queue and sets another one.
+- [x] 6.4 [after: 1.2] An account at its 5-hour limit until its reset, and a 5-hour window that has not begun; it covers "The queue asks for a reason and once". Verify: `QueueLookTests` passes.
+- [x] 6.5 [after: 5.4] The text of `plan-rules`, the skill, README, CLAUDE.md and CHANGELOG. Verify: `RecordedRulesTests`, and content review against the specs.

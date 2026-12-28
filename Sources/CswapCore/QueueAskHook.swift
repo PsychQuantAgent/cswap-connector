@@ -124,7 +124,8 @@ public struct QueueHints: Sendable {
 
         let what: String
         if let question = queue.question, isShown(question.at) {
-            what = "\(question.text) Switch to \(question.to) now?\" If this prompt says yes, run \(command("queue switch \(question.to)")). If it names another account of the queue, use that one."
+            let to = queue.name(question.to)
+            what = "\(question.text) Switch to \(to) now?\" If this prompt says yes, run \(command("queue switch \(shellWord(to))")). If it names another account of the queue, use that one."
         } else if let stopped = queue.stopped, queue.state == .paused, isShown(stopped.at) {
             what = "\(QueueText.paused(stopped.text))\" If this prompt says so, run \(command("queue resume")), or change the queue as the cswap-switch skill says."
         } else if let order = queue.newOrder, isShown(order.at) {
@@ -144,8 +145,8 @@ public struct QueueHints: Sendable {
         case .queue(let queue):
             guard queue.state != .ended else { return nil }
             if queue.isSingleSwitch { return "cswap queue: a switch \(queue.singleText) is waiting, set up with `switch-at`." }
-            var text = "cswap queue: \(queue.emails.map { $0 == queue.inUse ? "\($0) (in use)" : $0 }.joined(separator: ", "))."
-            if let next = queue.next(now) { text += " Next is \(next.email)." }
+            var text = "cswap queue: \(queue.accounts.map { queue.name($0.id) + (queue.isInUse($0) ? " (in use)" : "") }.joined(separator: ", "))."
+            if let next = queue.next(now) { text += " Next is \(queue.name(next.id))." }
             if queue.state == .paused { text += " It is paused, because \(queue.stopped?.text ?? "it was stopped")." }
             if queue.rules.goOnWithoutAnswer, queue.state == .running { text += " It switches without asking." }
             if let order = queue.newOrder { text += " Open question about the order: \(order.text)" }
@@ -155,16 +156,16 @@ public struct QueueHints: Sendable {
     }
 
     /// StopFailure: the next account of the queue, or nil when cswap's own choice is to be proposed.
-    func afterLimit(_ reader: Reader, _ now: Date) -> (number: Int, email: String, text: String)? {
+    func afterLimit(_ reader: Reader, _ now: Date) -> (number: Int, name: String, text: String)? {
         guard let stored = store.queue, stored.state == .running else { return nil }
         let accounts = (try? reader.accounts().get()) ?? []
         let queue = accounts.isEmpty ? stored : stored.noting(accounts, now).queue
-        guard queue.state == .running, let email = queue.isSingleSwitch ? queue.accounts.last?.email : queue.next(now)?.email else { return nil }
-        let number = accounts.first { $0.email == email }?.number ?? 0
+        guard queue.state == .running, let id = queue.isSingleSwitch ? queue.accounts.last?.id : queue.next(now)?.id else { return nil }
+        let number = accounts.one(id)?.number ?? 0, name = queue.name(id)
         let text = queue.rules.goOnWithoutAnswer
-            ? "cswap queue: a limit stopped this session. The queue switches to \(email) by itself within a few minutes, as the user has set it. Do not switch now."
-            : "cswap queue: a limit stopped this session. Next in the queue is \(email). Ask the user. If they agree, run \(command("queue switch \(email)")). \(ProposalText.consentSentence)"
-        return (number, email, text)
+            ? "cswap queue: a limit stopped this session. The queue switches to \(name) by itself within a few minutes, as the user has set it. Do not switch now."
+            : "cswap queue: a limit stopped this session. Next in the queue is \(name). Ask the user. If they agree, run \(command("queue switch \(shellWord(name))")). \(ProposalText.consentSentence)"
+        return (number, name, text)
     }
 }
 

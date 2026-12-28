@@ -33,7 +33,7 @@ public enum QueueTools {
         Change the user's queue of accounts. Only for a change that the user asked for in this conversation; call it with dryRun first when the user has not seen \
         the result yet. Actions: set (accounts in order, the account in use must be one of them; also to accept a new order; once: true for a queue that ends at its last account), \
         add (account, optional position; without one its reset gives the place), remove (account), move (account, position), rules (askAt, leaveAt, goOnWithoutAnswer), \
-        pause, resume, stop. When a change lets the queue switch without asking, a dialog asks the user first; when they say no, do not try it another way. The answer has the queue before and after: show both to the user. No action switches an account.
+        pause, resume, stop. When a change lets a queue switch without asking, or brings another account or order into one that does, a dialog asks the user first; when they say no, do not try it another way. The answer has the queue before and after: show both to the user. No action switches an account.
         """
 
     private static let actions = ["set", "add", "remove", "move", "rules", "pause", "resume", "stop"]
@@ -45,9 +45,9 @@ public enum QueueTools {
             "type": "object", "required": ["action"], "additionalProperties": false,
             "properties": [
                 "action": ["type": "string", "enum": actions, "description": "What to do."] as [String: Any],
-                "accounts": ["type": "array", "items": ["type": "string"], "description": "For set: the email addresses in the order of use."] as [String: Any],
+                "accounts": ["type": "array", "items": ["type": "string"], "description": "For set: the accounts in the order of use, each by its number in cswap, its alias or its email address. An email address that two accounts have is refused; use the number then."] as [String: Any],
                 "once": property("boolean", "For set: drop each account when it is left, and end at the last one."),
-                "account": property("string", "For add, remove and move: the email address."),
+                "account": property("string", "For add, remove and move: the number in cswap, the alias or the email address."),
                 "position": property("integer", "For add and move: the place in the list, from 1."),
                 "askAt": property("number", "For rules: the percentage of the week, 40 to 99, at which the user is asked first."),
                 "leaveAt": property("number", "For rules: where a queue that goes on without an answer switches, 40 to 99.9, or 100 for the limit itself."),
@@ -122,9 +122,9 @@ public enum QueueTools {
         func isBoolean(_ raw: Any) -> Bool { (raw as? NSNumber).map { CFGetTypeID($0) == CFBooleanGetTypeID() } ?? false }
         func boolean(_ name: String) -> Bool? { value(name, "true or false") { isBoolean($0) ? $0 as? Bool : nil } }
         func number(_ name: String) -> Double? { value(name, "a number") { isBoolean($0) ? nil : $0 as? Double } }
-        let account = value("account", "an email address") { $0 as? String }
+        let account = value("account", "a text: a number of cswap, an alias or an email address") { $0 as? String }
         let position = value("position", "a whole number from 1") { isBoolean($0) ? nil : $0 as? Int }
-        let accounts = value("accounts", "a list of email addresses") { $0 as? [String] }
+        let accounts = value("accounts", "a list of texts, each a number of cswap, an alias or an email address") { $0 as? [String] }
         let once = boolean("once") ?? false, dryRun = boolean("dryRun") ?? false
         let rules = QueueChange.rules(askAt: number("askAt"), leaveAt: number("leaveAt"), goOn: boolean("goOnWithoutAnswer"))
         if let wrong { return no(wrong) }
@@ -137,7 +137,7 @@ public enum QueueTools {
         case "stop": return .success((.stop, false))
         default: break
         }
-        guard let account else { return no("\(action) needs account, the email address") }
+        guard let account else { return no("\(action) needs account: its number in cswap, its alias or its email address") }
         switch action {
         case "add": return .success((.add(account, place: position), dryRun))
         case "remove": return .success((.remove(account), dryRun))

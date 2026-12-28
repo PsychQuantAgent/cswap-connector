@@ -5,7 +5,7 @@ A queue of accounts that goes round: which account comes next, when the user is 
 ### Words used here
 
 - **used**: the percentage of a window that `cswap list` reports as current. A percentage that cswap marks as old, or that is from before a reset, is unknown.
-- **offered account**: an account that the queue may name by itself. Its usage is known, at least 10% of its 7-day quota is left for at least 1 more hour, and its 5-hour window is below 99% or resets within 1 hour.
+- **offered account**: an account that the queue may name by itself. Its usage is known, at least 10% of its 7-day quota is left for at least 1 more hour, and its 5-hour window, if it has one, is below 99%. An account at its 5-hour limit is offered again when that window has reset.
 - **next account**: the first account in the list that is not in use and is an offered account.
 - **break**: the end of an answer in a session that has no background task and no scheduled task.
 - **look**: one read of cswap that brings the stored queue up to date.
@@ -26,6 +26,23 @@ The queue SHALL be a list of accounts that the user agreed to. When the 7-day wi
 - **GIVEN** the list a (in use), b at 99%, c at 20%
 - **WHEN** the queue looks
 - **THEN** the next account is c, and the list is a, b, c
+
+#### Scenario: An account at its 5-hour limit
+
+- **WHEN** the 5-hour window of an unused account is at 99% or more
+- **THEN** the account is passed over, and offered again when that window has reset
+
+##### Example: Passed over until the reset
+
+- **GIVEN** the list a (in use), b with 100% of its 5 hours, which reset in 30 minutes, and c
+- **WHEN** the queue looks now and again after 31 minutes
+- **THEN** the next account is c at first, and then b
+
+##### Example: A window that has not begun
+
+- **GIVEN** cswap reports 0% and no reset time for the 5-hour window of b
+- **WHEN** the queue looks
+- **THEN** b is offered
 
 #### Scenario: A weekly reset
 
@@ -241,7 +258,7 @@ An account SHALL be switched only by `queue switch`, which Claude runs after the
 
 ### Requirement: Frequent switching is prevented
 
-The program SHALL refuse a switch within 3 minutes of the last one. After the third switch within 1 hour, the queue SHALL pause and ask.
+The program SHALL refuse a switch within 3 minutes of the last one. After the third switch within 1 hour, the queue SHALL pause and ask. Both SHALL also count the switches that an earlier queue or a registered `switch-at` made, also after `queue stop`, because they are what gets accounts flagged.
 
 #### Scenario: Shortly after a switch
 
@@ -264,6 +281,17 @@ The program SHALL refuse a switch within 3 minutes of the last one. After the th
 - **GIVEN** switches at 08:00 and 08:20
 - **WHEN** a third one is made at 08:40
 - **THEN** it is carried out and the queue is paused
+
+#### Scenario: Another queue
+
+- **WHEN** a queue is stopped or has ended, and another one is set or registered
+- **THEN** the switches of the last hour still count
+
+##### Example: Stopped and set again
+
+- **GIVEN** switches at 08:00 and 08:20, and a queue that was stopped and set again at 08:21
+- **WHEN** `queue switch` runs at 08:22 and at 08:24
+- **THEN** the first is refused, and after the second the queue is paused
 
 ### Requirement: A queue can go on without an answer
 

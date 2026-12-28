@@ -3,16 +3,35 @@ import Foundation
 
 let a = from, b = to, c = third
 /// The weekly resets of a, b and c: Friday, Saturday and Sunday at 08:00.
-let resetOf = [a: start + 4 * 86400, b: start + 5 * 86400, c: start + 6 * 86400]
+let resetOf = [a: start + 4 * 86400, b: start + 5 * 86400, c: start + 6 * 86400, aTeam: start + 6.5 * 86400]
+
+/// Two accounts with the email address of a, written as `AccountID` stores them.
+let aHome = "\(a) org-home", aTeam = "\(a) org-team"
+
+extension AccountID {
+    init(_ stored: String) { self.init(stored: stored) }
+}
+
+extension Queue.Entry {
+    /// The identity, as it is stored.
+    var email: String { id.stored }
+}
+
+extension Queue {
+    init(_ ids: [String], inUse: String, now: Date) { self.init(ids.map { AccountID($0) }, inUse: AccountID(inUse), now: now) }
+    /// The identities, as they are stored.
+    var emails: [String] { accounts.map(\.id.stored) }
+}
 
 /// The account list of cswap. `used` are percentages of the 7-day windows: nil is unknown, missing is 5%.
 func queueList(active: String?, _ used: [String: Double?], resets: [String: Date?] = [:], five: [String: (used: Double, reset: Date)] = [:],
-               missing: Set<String> = []) -> String {
-    listJSON(active: active, [a, b, c].filter { !missing.contains($0) }.map { email in
+               missing: Set<String> = [], keys: [String] = [a, b, c], plans: [String: String] = [:], aliases: [String: String] = [:]) -> String {
+    listJSON(active: active, keys.filter { !missing.contains($0) }.map { email in
         let percent = used[email] ?? 5
-        let reset = resets[email] ?? resetOf[email]!
+        let reset = resets[email] ?? resetOf[email] ?? resetOf[String(email.prefix { $0 != " " })]!
         return Row(email: email, five: five[email]?.used, seven: percent ?? 50, status: percent == nil ? "unavailable" : "ok",
-                   fiveResets: five[email].map { SwitchAt.timestamp($0.reset) } ?? "", sevenResets: reset.map(SwitchAt.timestamp))
+                   fiveResets: five[email].map { SwitchAt.timestamp($0.reset) } ?? "", sevenResets: reset.map(SwitchAt.timestamp),
+                   plan: plans[email], alias: aliases[email])
     })
 }
 
@@ -33,11 +52,18 @@ final class QueueHarness: CommandRunner, @unchecked Sendable {
     var resets: [String: Date?] = [:]
     var five: [String: (used: Double, reset: Date)] = [:]
     var missing: Set<String> = []
+    /// The accounts in the order of their numbers, from 1, as `AccountID` stores them.
+    var keys = [a, b, c]
+    var plans: [String: String] = [:], aliases: [String: String] = [:]
+    /// A cswap that activates another account than the one it was told to.
+    var activates: [String: String] = [:]
     var readable = true
     var behaviour: [Behaviour] = []
     /// Runs in `cswap switch`, before it answers.
     var onSwitch: () -> Void = {}
     private(set) var switches: [String] = []
+    /// What cswap was called with.
+    private(set) var numbers: [Int] = []
     private(set) var reads = 0
     private(set) var notices: [SwitchNotice] = []
     /// What `claude agents --json` prints. nil: it fails.
@@ -52,16 +78,18 @@ final class QueueHarness: CommandRunner, @unchecked Sendable {
         if arguments.first == "list" {
             reads += 1
             guard readable else { throw CommandFailure.timedOut }
-            return CommandResult(exitCode: 0, stdout: Data(queueList(active: active, used, resets: resets, five: five, missing: missing).utf8))
+            return CommandResult(exitCode: 0, stdout: Data(json.utf8))
         }
         precondition(arguments.first == "switch", "the queue may only list and switch")
-        switches.append(arguments[1])
+        let number = Int(arguments[1])!, target = keys.filter { !missing.contains($0) }[number - 1]
+        numbers.append(number)
+        switches.append(target)
         onSwitch()
         switch behaviour.isEmpty ? .works : behaviour.removeFirst() {
-        case .works: active = arguments[1]
+        case .works: active = activates[target] ?? target
         case .fails: return CommandResult(exitCode: 1, stdout: Data(#"{"schemaVersion":1,"error":{"message":"Keychain locked"}}"#.utf8))
         case .timesOut: throw CommandFailure.timedOut
-        case .worksButTimesOut: active = arguments[1]; throw CommandFailure.timedOut
+        case .worksButTimesOut: active = target; throw CommandFailure.timedOut
         }
         return CommandResult(exitCode: 0, stdout: Data(#"{"schemaVersion":1,"switched":true}"#.utf8))
     }
@@ -95,8 +123,8 @@ final class QueueHarness: CommandRunner, @unchecked Sendable {
     // MARK: - Shorthands
 
     /// A stored queue, without a read of cswap that a test would have to count.
-    func set(_ emails: [String] = [a, b, c], _ change: (inout Queue) -> Void = { _ in }) {
-        var queue = Queue(emails, inUse: a, now: clock).noting(list, clock).queue
+    func set(_ emails: [String]? = nil, _ change: (inout Queue) -> Void = { _ in }) {
+        var queue = Queue(emails ?? keys, inUse: active ?? a, now: clock).noting(list, clock).queue
         change(&queue)
         store.withLock(waiting: 1, creating: true) {
             store.save(queue)
@@ -104,9 +132,19 @@ final class QueueHarness: CommandRunner, @unchecked Sendable {
         }
     }
 
-    var list: [Account] { accounts(queueList(active: active, used, resets: resets, five: five, missing: missing)) }
+    private var json: String { queueList(active: active, used, resets: resets, five: five, missing: missing, keys: keys, plans: plans, aliases: aliases) }
+    var list: [Account] { accounts(json) }
     var queue: Queue? { store.queue }
     func pass(minutes: Double) { clock += minutes * 60 }
+
+    /// A personal and a team account with the email address of a, and b.
+    func shareOneEmail(teamPlan: String? = "Team") {
+        keys = [aHome, b, aTeam]
+        active = aHome
+        plans = [aHome: "Max 20x", b: "Max 20x"]
+        plans[aTeam] = teamPlan
+        used = [aHome: 50, b: 40, aTeam: 20]
+    }
     var history: [SwitchRecord] { store.lastSwitches(100) }
 
     /// One end of an answer. Returns the line that the user sees, or nil.

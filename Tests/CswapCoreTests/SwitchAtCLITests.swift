@@ -55,7 +55,7 @@ final class SwitchAtCLITests {
         #expect(result.code == 0)
         let last = try #require(result.out.split(separator: "\n").last)
         #expect(last.wholeMatch(of: /\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\S+ switched: b@example.com is now active .*/) != nil)
-        #expect(calls == ["list --json", "switch b@example.com --json", "list --json"])
+        #expect(calls == ["list --json", "switch 2 --json", "list --json"])
     }
 
     @Test func `Dry run does not switch`() throws {
@@ -82,12 +82,12 @@ final class SwitchAtCLITests {
         try (error + "\n").write(to: log, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.modificationDate: Date() + 60], ofItemAtPath: log.path)
         #expect(try run(arguments + ["2098-01-01T00:00:00+00:00"]).code == 0)
-        #expect(calls.filter { $0.hasPrefix("switch") } == ["switch b@example.com --json"])
+        #expect(calls.filter { $0.hasPrefix("switch") } == ["switch 2 --json"])
     }
 
     @Test func `Rules are recorded without cswap, and mistakes have an exit code`() throws {
         #expect(try run(["plan-rules", "--add", "leave b at 90", "--account", to, "--at", "90"], environment: trialEnvironment).code == 0)
-        #expect(try run(["plan-rules", "--list"], environment: trialEnvironment).out.hasPrefix("1. leave b at 90 [carried out with: --account b@example.com --at 90, "))
+        #expect(try run(["plan-rules", "--list"], environment: trialEnvironment).out.hasPrefix("1. leave b at 90 [stands for: --account b@example.com --at 90, "))
         let wrong = try run(["plan-rules", "--remove", "7"], environment: trialEnvironment)
         #expect(wrong.code == 2)
         #expect(wrong.err == "cswap-connector: there is no rule 7\n")
@@ -114,7 +114,7 @@ final class SwitchAtCLITests {
         // The session start has started one too. While that one reads, ours leaves the work to it.
         for _ in 0..<200 where UsageStore(root: data).log()?.until == nil { usleep(50_000) }
         #expect(UsageStore(root: data).log()?.until != nil)
-        #expect(UsageStore(root: data).readings().entries.map(\.email) == [from])
+        #expect(UsageStore(root: data).readings().entries.map(\.id.stored) == [from])
         #expect(try !FileManager.default.contentsOfDirectory(atPath: data.path).joined().contains("secret"))
     }
 

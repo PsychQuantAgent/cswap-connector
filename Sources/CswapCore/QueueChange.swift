@@ -22,9 +22,18 @@ public enum QueueChange: Equatable, Sendable {
 
     /// The command that does the same.
     var command: String {
-        guard case .rules(let askAt, let leaveAt, let goOn) = self else { return "queue" }
-        func number(_ name: String, _ value: Double?) -> [String] { value.map { [name, $0 == $0.rounded() ? String(Int($0)) : String($0)] } ?? [] }
-        return (["queue rules"] + number("--ask-at", askAt) + (goOn.map { [$0 ? "--go-on" : "--wait"] } ?? []) + number("--leave-at", leaveAt)).joined(separator: " ")
+        func number(_ name: String, _ value: Double?) -> String { value.map { " \(name) \($0 == $0.rounded() ? String(Int($0)) : String($0))" } ?? "" }
+        let words = switch self {
+        case .set(let accounts, let once): "set \(accounts.map(shellWord).joined(separator: " "))\(once ? " --once" : "")"
+        case .add(let account, let place): "add \(shellWord(account))\(place.map { " --at \($0)" } ?? "")"
+        case .remove(let account): "remove \(shellWord(account))"
+        case .move(let account, let place): "move \(shellWord(account)) \(place)"
+        case .rules(let askAt, let leaveAt, let goOn): "rules\(number("--ask-at", askAt))\(goOn.map { $0 ? " --go-on" : " --wait" } ?? "")\(number("--leave-at", leaveAt))"
+        case .pause: "pause"
+        case .resume: "resume"
+        case .stop: "stop"
+        }
+        return "queue \(words)"
     }
 
     /// Something only `rules` can say about its own numbers.
@@ -41,34 +50,57 @@ struct QueueRefusal: Error, Equatable { let text: String }
 
 extension Queue {
     /// The queue after the change, or nil after `stop`. `accounts` is empty when cswap could not be read.
-    static func changing(_ queue: Queue?, _ change: QueueChange, _ accounts: [Account], _ now: Date) -> Result<(queue: Queue?, notes: [String]), QueueRefusal> {
+    /// `recent` are the switches of the last hour, also those of an earlier queue.
+    static func changing(_ queue: Queue?, _ change: QueueChange, _ accounts: [Account], recent: [Date] = [], _ now: Date) -> Result<(queue: Queue?, notes: [String]), QueueRefusal> {
         func no(_ text: String) -> Result<(queue: Queue?, notes: [String]), QueueRefusal> { .failure(QueueRefusal(text: text)) }
         if let wrong = change.wrongNumber { return no(wrong) }
-        if case .set(let emails, let once) = change { return setting(queue, emails, once: once, accounts, now) }
+        if case .set(let named, let once) = change { return setting(queue, named, once: once, accounts, recent, now) }
         guard var next = queue, next.state != .ended || change == .stop else { return no("there is no queue; set one first with `queue set`") }
         if change == .stop { return .success((nil, [])) }
         guard !next.isSingleSwitch else { return no(waitingSwitch) }
 
+        /// In the queue, by what was read last, so that it also works without cswap.
+        func place(of text: String) -> Result<Int, QueueRefusal> {
+            switch next.names.find(text) {
+            case .failure(.unclear(let why)): .failure(QueueRefusal(text: "\(text) \(why)"))
+            // An account that cswap has not listed since the queue was stored.
+            case .failure(.unknown): next.index(of: AccountID(email: text)).map { .success($0) } ?? .failure(QueueRefusal(text: "\(text) is not in the queue"))
+            case .success(let id): next.index(of: id).map { .success($0) } ?? .failure(QueueRefusal(text: "\(next.name(id)) is not in the queue"))
+            }
+        }
         var notes: [String] = []
         switch change {
         case .set, .stop: break
-        case .add(let email, let place):
-            guard next.index(of: email) == nil else { return no("\(email) is in the queue already") }
-            if let error = SwitchAtOptions.check("the account", email, in: accounts) { return no(error.message) }
-            let entry = Entry(email: email, accounts, now)
+        case .add(let text, let place):
+            let id: AccountID
+            switch AccountNames(accounts).find(text, as: "the account") {
+            case .failure(let error): return no(error.message)
+            case .success(let found): id = found
+            }
+            guard next.index(of: id) == nil else { return no("\(next.name(id)) is in the queue already") }
+            let entry = Entry(id, accounts, now)
             guard (1...next.accounts.count + 1).contains(place ?? 1) else { return no("the place must be from 1 to \(next.accounts.count + 1)") }
             next.accounts.insert(entry, at: place.map { $0 - 1 } ?? Self.place(of: entry, in: next.accounts))
-            notes += next.togetherNotes(with: email)
-        case .remove(let email):
-            guard let index = next.index(of: email) else { return no("\(email) is not in the queue") }
-            guard email != next.inUse else { return no("\(email) is in use; switch to another account first") }
+            notes += next.togetherNotes(with: id)
+        case .remove(let text):
+            let index: Int
+            switch place(of: text) {
+            case .failure(let refusal): return .failure(refusal)
+            case .success(let found): index = found
+            }
+            let id = next.accounts[index].id
+            guard !next.isInUse(next.accounts[index]) else { return no("\(next.name(id)) is in use; switch to another account first") }
             guard next.accounts.count > 2 else { return no("a queue needs two accounts; `queue stop` ends it") }
             next.accounts.remove(at: index)
-            if next.question?.to == email { next.question = nil }
-        case .move(let email, let place):
-            guard let index = next.index(of: email) else { return no("\(email) is not in the queue") }
-            guard next.accounts.indices.contains(place - 1) else { return no("the place must be from 1 to \(next.accounts.count)") }
-            next.accounts.insert(next.accounts.remove(at: index), at: place - 1)
+            if next.question?.to == id { next.question = nil }
+        case .move(let text, let new):
+            let index: Int
+            switch place(of: text) {
+            case .failure(let refusal): return .failure(refusal)
+            case .success(let found): index = found
+            }
+            guard next.accounts.indices.contains(new - 1) else { return no("the place must be from 1 to \(next.accounts.count)") }
+            next.accounts.insert(next.accounts.remove(at: index), at: new - 1)
         case .rules(let askAt, let leaveAt, let goOn):
             next.setRules(askAt: askAt, leaveAt: leaveAt, goOn: goOn)
             if goOn == true { notes.append(QueueText.goesOn) }
@@ -79,8 +111,10 @@ extension Queue {
             next.question = nil
         case .resume:
             guard next.state == .paused else { return .success((next, ["It is running already."])) }
-            guard accounts.contains(where: { $0.active == true }) else { return no("cswap reports no active account, so the queue cannot go on") }
-            guard next.current != nil else { return no("\(next.inUse) is in use and is not in the queue; add it with `queue add \(next.inUse)`, or switch with cswap to an account of the queue") }
+            if let why = next.mustBeSetAgain(accounts) { return no(why) }
+            guard accounts.active != nil else { return no("cswap reports no active account, so the queue cannot go on") }
+            let name = next.name(next.inUse)
+            guard next.current != nil else { return no("\(name) is in use and is not in the queue; add it with `queue add \(shellWord(name))`, or switch with cswap to an account of the queue") }
             next.state = .running
             next.stopped = nil
             // The user knows about the many switches; only the wait of 3 minutes goes on.
@@ -91,25 +125,35 @@ extension Queue {
 
     static let waitingSwitch = "a switch from `switch-at` is waiting; end it with `switch-at --cancel` first"
 
-    private static func setting(_ old: Queue?, _ emails: [String], once: Bool, _ accounts: [Account], _ now: Date) -> Result<(queue: Queue?, notes: [String]), QueueRefusal> {
+    private static func setting(_ old: Queue?, _ named: [String], once: Bool, _ accounts: [Account], _ recent: [Date], _ now: Date) -> Result<(queue: Queue?, notes: [String]), QueueRefusal> {
         func no(_ text: String) -> Result<(queue: Queue?, notes: [String]), QueueRefusal> { .failure(QueueRefusal(text: text)) }
         let running = old.flatMap { $0.state == .ended ? nil : $0 }
         if running?.isSingleSwitch == true { return no(waitingSwitch) }
         if once, running != nil { return no("there is a queue already, and only one is possible; end it with `queue stop` first") }
-        guard emails.count > 1 else { return no("a queue needs two or more accounts") }
-        guard Set(emails).count == emails.count else { return no("an account is named twice") }
-        for email in emails { if let error = SwitchAtOptions.check("the account", email, in: accounts) { return no(error.message) } }
-        guard let active = accounts.first(where: { $0.active == true })?.email else { return no("cswap reports no active account, so the queue cannot start") }
-        guard emails.contains(active) else { return no("\(active) is in use and must be in the queue") }
+        guard named.count > 1 else { return no("a queue needs two or more accounts") }
+        let names = AccountNames(accounts)
+        var ids: [AccountID] = []
+        for text in named {
+            switch names.find(text, as: "the account") {
+            case .failure(let error): return no(error.message)
+            case .success(let id): ids.append(id)
+            }
+        }
+        guard Set(ids).count == ids.count else { return no("an account is named twice") }
+        guard let active = accounts.active?.id else { return no("cswap reports no active account, so the queue cannot start") }
+        guard ids.contains(active) else { return no("\(names.name(active)) is in use and must be in the queue") }
 
-        var next = running ?? Queue(emails, inUse: active, now: now)
-        next.accounts = emails.map { email in running?.accounts.first { $0.email == email } ?? Entry(email: email, accounts, now) }
+        var next = running ?? Queue(ids, inUse: active, now: now)
+        // An entry without its organization fits two accounts when it was not taken over, so it starts anew.
+        next.accounts = ids.map { id in running?.accounts.first { $0.id == id || id.organization == nil && $0.id.isSame(as: id) } ?? Entry(id, accounts, now) }
+        if next.inUse.organization == nil { next.inUse = active }
+        next.listed = names.all
         next.readAt = now
         next.newOrder = nil
         if running == nil {
             next.once = once
             // The switches before count too: they are what gets accounts flagged.
-            next.switches = old?.switches ?? []
+            next.switches = Set((old?.switches ?? []) + recent).sorted()
         }
         if let to = next.question?.to, next.index(of: to) == nil { next.question = nil }
         var notes = next.togetherNotes()
@@ -127,16 +171,16 @@ extension Queue {
         if let goOn { rules.goOnWithoutAnswer = goOn }
     }
 
-    private func togetherNotes(with email: String? = nil) -> [String] {
-        together.filter { pair in email.map { pair.0 == $0 || pair.1 == $0 } ?? true }
-            .map { "\($0.0) and \($0.1) reset at about the same time: ask the user which one comes first." }
+    private func togetherNotes(with id: AccountID? = nil) -> [String] {
+        together.filter { pair in id.map { pair.0 == $0 || pair.1 == $0 } ?? true }
+            .map { "\(name($0.0)) and \(name($0.1)) reset at about the same time: ask the user which one comes first." }
     }
 }
 
 extension Queue.Entry {
-    init(email: String, _ accounts: [Account], _ now: Date) {
-        self.init(email: email)
-        let account = accounts.first { $0.email == email }
+    init(_ id: AccountID, _ accounts: [Account], _ now: Date) {
+        self.init(id)
+        let account = accounts.one(id)
         read(account, now)
         resetsAt = account?.weeklyReset(now)
     }

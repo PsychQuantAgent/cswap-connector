@@ -120,7 +120,8 @@ struct AnnouncedSwitchTests {
         let harness = SwitchAtHarness(ScriptedCswap([.result(0, usage(50)), .result(0, usage(99)), .result(0, usage(99, active: b))]))
         _ = harness.run()
         #expect(harness.notices == [SwitchNotice(
-            from: a, to: b, why: "a@example.com had used 99%", toUsed: "5%", at: start + 60, limits: LimitErrors(weekly: [AccountsBlock.parseDate(weeklyReset)!]))])
+            from: a, to: b, why: "a@example.com had used 99%", toUsed: "5%", at: start + 60, limits: LimitErrors(weekly: [AccountsBlock.parseDate(weeklyReset)!]),
+            fromAccount: AccountID(a), toAccount: AccountID(b))])
     }
 
     @Test func `A switch at the limit names the limit, a switch that did not happen gives nothing`() {

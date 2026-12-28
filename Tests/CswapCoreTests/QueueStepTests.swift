@@ -15,7 +15,7 @@ struct QueueStepTests {
         h.used = [a: 99, b: 99, c: 10]
         goingOn()
         #expect(!h.subject.step())
-        #expect(h.switches == [c] && h.queue?.inUse == c)
+        #expect(h.switches == [c] && h.queue?.inUse.stored == c)
         #expect(h.history.map(\.by) == [.queue] && h.notices.count == 1)
         #expect(h.notices.first?.why == "\(a) had used 99%")
     }

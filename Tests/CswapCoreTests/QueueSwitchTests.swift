@@ -14,8 +14,8 @@ struct QueueSwitchTests {
         #expect(outcome.exit == .switched)
         #expect(outcome.line == "switched: \(b) is in use now; all running sessions go on with it")
         #expect(h.switches == [b])
-        #expect(h.queue?.inUse == b && h.queue?.emails == [a, b, c] && h.queue?.attempt == nil)
-        #expect(h.history.map(\.from) == [a] && h.history.map(\.to) == [b] && h.history.map(\.by) == [.answer])
+        #expect(h.queue?.inUse.stored == b && h.queue?.emails == [a, b, c] && h.queue?.attempt == nil)
+        #expect(h.history.map(\.from.stored) == [a] && h.history.map(\.to.stored) == [b] && h.history.map(\.by) == [.answer])
         #expect(h.notices.map(\.to) == [b] && h.notices.map(\.from) == [a] && h.notices.map(\.toUsed) == ["40%"])
     }
 
@@ -28,7 +28,7 @@ struct QueueSwitchTests {
         #expect(full.exit == .targetUnavailable && full.line == "not switched: \(c) has used 99%")
         let unknown = h.subject.answer(b)
         #expect(unknown.exit == .targetUnavailable && unknown.line.contains("unknown"))
-        #expect(h.switches.isEmpty && h.queue?.inUse == a)
+        #expect(h.switches.isEmpty && h.queue?.inUse.stored == a)
     }
 
     @Test func `The user may take an account that the queue does not offer`() {
@@ -83,17 +83,50 @@ struct QueueSwitchTests {
         #expect(h.queue?.state == .running)
     }
 
+    // spectra-scenario: account-queue / Another queue / Stopped and set again
+    @Test func `A new queue still counts the switches before it`() {
+        h.set()
+        #expect(h.subject.answer(b).exit == .switched)
+        h.pass(minutes: 20)
+        #expect(h.subject.answer(c).exit == .switched)
+        h.pass(minutes: 1)
+        #expect(h.subject.change(.stop).exit == .switched && h.store.read() == .none)
+        #expect(h.subject.change(.set([a, b, c], once: false)).exit == .switched)
+        #expect(h.queue?.switches.count == 2)
+        h.pass(minutes: 1)
+        #expect(h.subject.answer(a).line.contains("less than 3 minutes ago"))
+        h.pass(minutes: 2)
+        #expect(h.subject.answer(a).line.contains("The queue is paused now"))
+    }
+
+    @Test func `A switch in advance counts the switches before it, and they are forgotten after an hour`() {
+        func register(_ from: String, _ to: String) -> SwitchAtOutcome {
+            h.subject.register(SwitchAtOptions(from: from, to: to, at: 95, until: h.clock + 86400, interval: 60, dryRun: false), h.list)
+        }
+        h.set()
+        #expect(h.subject.answer(b).exit == .switched)
+        #expect(h.subject.change(.stop).exit == .switched)
+        h.used[b] = 96
+        h.pass(minutes: 1)
+        #expect(register(b, c).line.hasPrefix("registered: "), "too early to switch at once")
+        #expect(h.numbers.count == 1)
+        #expect(h.subject.cancel().exit == .switched)
+        h.pass(minutes: 70)
+        #expect(register(b, c).line.hasPrefix("ended at once: "))
+        #expect(h.queue?.switches == [h.clock])
+    }
+
     // spectra-scenario: account-queue / Stopped in the middle / The switch had worked
     // spectra-scenario: switch-notice / A crash during a switch of the queue / The notice comes with the next look
     @Test func `A switch that a crash cut off is found by the next look`() {
         h.set([a, b, c]) { queue in
-            queue.attempt = .init(from: a, to: b, at: start, why: "x", by: .answer, toUsed: "40%", limits: LimitErrors())
+            queue.attempt = .init(from: AccountID(a), to: AccountID(b), at: start, why: "x", by: .answer, toUsed: "40%", limits: LimitErrors())
         }
         h.active = b
         h.pass(minutes: 1)
         h.subject.note(h.list)
-        #expect(h.queue?.state == .running && h.queue?.inUse == b)
-        #expect(h.history.map(\.to) == [b] && h.history.map(\.at) == [start])
+        #expect(h.queue?.state == .running && h.queue?.inUse.stored == b)
+        #expect(h.history.map(\.to.stored) == [b] && h.history.map(\.at) == [start])
         #expect(h.notices.map(\.at) == [start] && h.switches.isEmpty)
         h.subject.note(h.list)
         #expect(h.history.count == 1)
@@ -104,7 +137,7 @@ struct QueueSwitchTests {
         nonisolated(unsafe) var during: Queue?
         h.onSwitch = { during = h.queue }
         _ = h.subject.answer(b)
-        #expect(during?.attempt?.to == b && during?.inUse == a)
+        #expect(during?.attempt?.to.stored == b && during?.inUse.stored == a)
     }
 
     @Test func `A switch that may still be running blocks another one for two minutes`() {
@@ -122,7 +155,7 @@ struct QueueSwitchTests {
         h.behaviour = [.worksButTimesOut]
         h.set()
         #expect(h.subject.answer(b).exit == .switched)
-        #expect(h.history.count == 1 && h.queue?.inUse == b)
+        #expect(h.history.count == 1 && h.queue?.inUse.stored == b)
     }
 
     @Test func `A switch that fails leaves the queue as it is`() {
@@ -130,7 +163,7 @@ struct QueueSwitchTests {
         h.set()
         let outcome = h.subject.answer(b)
         #expect(outcome.exit == .switchFailed && outcome.line.contains("Keychain locked"))
-        #expect(h.queue?.inUse == a && h.queue?.state == .running && h.history.isEmpty && h.notices.isEmpty)
+        #expect(h.queue?.inUse.stored == a && h.queue?.state == .running && h.history.isEmpty && h.notices.isEmpty)
         #expect(h.subject.answer(b).exit == .switched)
     }
 

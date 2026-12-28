@@ -34,7 +34,7 @@ public enum UsageReading: Equatable, Sendable {
 public enum SwitchDecision: Equatable, Sendable {
     public enum Stop: Equatable, Sendable {
         case untilPassed
-        case activeChanged(String)
+        case activeChanged(AccountID)
         case targetUnavailable(UsageReading)
     }
 
@@ -46,18 +46,18 @@ public enum SwitchDecision: Equatable, Sendable {
     case switchNow
     case stop(Stop)
 
-    static func decide(accounts: [Account], from: String, to: String, at rule: LeaveRule, errors: LimitErrors?, until: Date, now: Date) -> SwitchDecision {
+    static func decide(accounts: [Account], from: AccountID, to: AccountID, at rule: LeaveRule, errors: LimitErrors?, until: Date, now: Date) -> SwitchDecision {
         if now >= until { return .stop(.untilPassed) }
         // No active account means cswap could not tell, not that someone switched.
-        guard let active = accounts.first(where: { $0.active == true }) else { return .wait }
-        guard active.email == from else { return .stop(.activeChanged(active.email)) }
+        guard let active = accounts.active else { return .wait }
+        guard active.id.isSame(as: from) else { return .stop(.activeChanged(active.id)) }
         switch rule.state(active, errors: errors, now) {
         case .notMet: return .wait
         case .limitNotReached: return .waitForLimit
         case .met: break
         }
 
-        let account = accounts.first { $0.email == to }
+        let account = accounts.one(to)
         let target = UsageReading(account, now: now)
         switch target {
         case .known(let pct): return pct < min(rule.percent, LeaveRule.full) ? .switchNow : .stop(.targetUnavailable(target))
