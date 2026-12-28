@@ -26,7 +26,7 @@ public enum LeaveCondition: Codable, Equatable, Sendable {
     case standard
     /// At 100% at any time, and at the latest at the account's 7-day reset.
     case useUp
-    /// At exactly this usage, also in the last hour.
+    /// At exactly this usage, also in the last hour and over a reset.
     case usage(Double)
     /// At this time, or earlier at the usage of the standard condition: staying on a full account would block the user.
     case time(Date)
@@ -35,9 +35,10 @@ public enum LeaveCondition: Codable, Equatable, Sendable {
     static let lastHourLimit = 100.0
     static let lastHour: TimeInterval = 3600
 
-    /// The usage from which an unused account counts as full, also in its last hour.
+    /// The usage from which an account that is to be taken counts as full, also in its last hour. Never above 99%:
+    /// it would have to be left again almost at once.
     var fullFrom: Double {
-        if case .usage(let percent) = self { return percent }
+        if case .usage(let percent) = self { return min(percent, Self.standardLimit) }
         return Self.standardLimit
     }
 
@@ -76,7 +77,7 @@ public enum LeaveCondition: Codable, Equatable, Sendable {
         case .standard: return standard + atReset
         case .useUp:
             return limit + (reset == nil ? ", at the latest at its 7-day reset" : atReset)
-        case .usage(let percent): return AccountsBlock.formatPercent(percent)
+        case .usage(let percent): return percent < Self.lastHourLimit ? AccountsBlock.formatPercent(percent) : limit
         case .time(let date): return "\(SwitchAt.timestamp(date)), or earlier at \(standard)"
         }
     }

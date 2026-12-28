@@ -23,7 +23,19 @@ The weekly limit is compared with the 7-day window and the session limit with th
 
 ### Errors of the first two minutes after a switch do not count
 
-Sessions keep the login of the account before for about 30 seconds. If the next account resets at the same time, a late error would be kept and would count as soon as that account shows 99%. If the new account is really stopped in these two minutes, its next failed request counts. For the first account of a plan there was no switch, so errors count from the start of the plan.
+Sessions keep the login of the account before for about 30 seconds. If the next account resets at the same time, a late error would be kept and would count as soon as that account shows 99%. If the new account is really stopped in these two minutes, its next failed request counts. 
+
+### Without a switch, errors count from the setup on
+
+It is not known when the first account of a plan, or the source of a single switch, came into use. So errors count from the time the plan or the switch was set up. An older error could belong to an account that was in use before and resets at the same time. The cost: if the limit stopped a request before the setup, one more has to fail. A plan stores its start. A single switch stores nothing, so the date of its LaunchAgent file is used, which stays the same when launchd starts it again; without `--background` it is the start of the command.
+
+### `--at 100` is a usage like any other, met by the same rule
+
+A single switch and a plan ask the same function whether the account in use can be left. In a plan, `--at 100` replaces the rule set for that account like every `--at`, so it also holds over the reset. Values between 99.9 and 100 are refused, because 100 has another meaning than a percentage.
+
+### An account at 99% or more is never taken
+
+`--at` also says from when on a target is full. With 100 this would allow an account that shows 99%, which would have to be left almost at once. So a target is full from its `--at` on, and at the latest from 99%. This also holds for `--at` between 99 and 99.9.
 
 ### The error reaches the decision through the progress
 
@@ -45,6 +57,7 @@ Unreadable logs, an unknown text and an unknown time zone all mean that the acco
 
 ## Risks / Trade-offs
 
+- [The user switches by hand and sets up a plan within half a minute] → A late error of the account before counts only if both reset in the same minute and the one in use shows at least 99%.
 - [At least one request fails before each switch at 100%] → This is what the user's definition of 100% costs. The dry run, the help text and the skill say so. `--at 99` avoids most of it.
 - [Claude Code changes the text] → The account then stays until its reset, and the status says that no stopped request was found.
 - [A terminal started with `cswap run` logs an error of another account] → It counts only if that account resets in the same minute and the one in use shows at least 99% as well.

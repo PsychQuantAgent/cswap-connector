@@ -92,6 +92,9 @@ final class SwitchAtHarness {
     private(set) var sleeps: [TimeInterval] = []
     private(set) var lines: [String] = []
     private(set) var switchTimes: [Date] = []
+    /// Claude Code's session logs. Empty until `stop`.
+    let logs = FakeLogs()
+    private(set) lazy var limits = LimitErrorSearch(folder: logs.folder)
 
     init(_ cswap: ScriptedCswap) {
         self.cswap = cswap
@@ -101,6 +104,11 @@ final class SwitchAtHarness {
     var beforeRead: () -> Void {
         get { cswap.onRead }
         set { cswap.onRead = newValue }
+    }
+
+    /// Claude Code logs that the weekly limit of `from` stopped a request.
+    func stop(at date: Date? = nil) {
+        logs.write([FakeLogs.limitError(FakeLogs.limitText(resets: start + 6 * 3600), at: date ?? clock)], at: clock)
     }
 
     func advance(_ seconds: TimeInterval) { clock += seconds }
@@ -117,6 +125,6 @@ final class SwitchAtHarness {
 
     func run(at: Double = 99, until: Date? = nil, interval: TimeInterval = 60, dryRun: Bool = false,
              from: String = from, to: String = to) -> SwitchAtOutcome {
-        subject.run(SwitchAtOptions(from: from, to: to, at: at, until: until, interval: interval, dryRun: dryRun))
+        subject.run(SwitchAtOptions(from: from, to: to, at: at, until: until, interval: interval, dryRun: dryRun), limits: limits)
     }
 }

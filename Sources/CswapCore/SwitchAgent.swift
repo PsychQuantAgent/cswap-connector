@@ -71,6 +71,11 @@ public struct SwitchAgent {
     public static let nothingToReplace = SwitchAtOutcome(
         exit: .agentFailed, line: "no plan is running that could be replaced; register the new one without --replace")
 
+    /// When the LaunchAgent file was written. It stays the same when launchd starts the run again.
+    public var registeredAt: Date? {
+        (try? FileManager.default.attributesOfItem(atPath: plistURL.path))?[.modificationDate] as? Date
+    }
+
     /// How far the registered plan is, or nil when none is registered or it has ended.
     public func runningPlan() -> PlanProgress? {
         guard case .plan(let plan)? = registration()?.job, plan.until > now(),

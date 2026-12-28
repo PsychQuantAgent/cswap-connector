@@ -2,7 +2,7 @@
 
 ### Requirement: The skill explains 100% as the limit
 
-The `cswap-switch` skill SHALL tell Claude that 100% in a plan means that the limit was reached, not the percentage that is shown. When an account can be left at 100, Claude SHALL say before the user agrees that at least one request fails before the switch and that the user has to continue that session.
+The `cswap-switch` skill SHALL tell Claude that 100% in a plan means that the limit was reached, not the percentage that is shown. Claude SHALL turn "until it is used up" and "at 100%" into `--at 100` for a single switch. When an account can be left at 100, Claude SHALL say before the user agrees, also to a single switch, that at least one request fails before the switch and that the user has to continue that session.
 
 #### Scenario: The user chooses to use everything up
 

@@ -75,6 +75,7 @@ func runSwitchAt(_ arguments: [String]) -> Int32 {
         return report(body(binary, cswap))
     }
 
+    let limits = LimitErrorSearch(environment: environment)
     switch SwitchAtCommand.parse(arguments, now: Date()) {
     case .failure(let error):
         return end(SwitchAtOutcome(exit: .badArguments, line: error.message))
@@ -82,7 +83,7 @@ func runSwitchAt(_ arguments: [String]) -> Int32 {
         emit(SwitchAt.usage)
         return 0
     case .success(.watch(let options)):
-        return end(switchAt.run(options))
+        return end(switchAt.run(options, limits: limits))
     case .success(.register(let options)):
         switch switchAt.check(options) {
         case .failure(let outcome):
@@ -105,13 +106,13 @@ func runSwitchAt(_ arguments: [String]) -> Int32 {
             return register { agent.register(plan, replace: replace, binary: $0, cswap: $1, environment: environment) }
         }
     case .success(.resume(let options)):
-        let outcome = switchAt.resume(options, until: options.until ?? .distantPast)
+        let outcome = switchAt.resume(options, until: options.until ?? .distantPast, since: agent.registeredAt ?? Date(), limits: limits)
         stamped(outcome.line)
         agent.finish(reporting: options.report(outcome.line, at: Date()))
         // launchd starts it again after any other exit code.
         return 0
     case .success(.resumePlan(let plan)):
-        let ended = agent.run(plan, with: switchAt, limits: LimitErrorSearch(environment: environment))
+        let ended = agent.run(plan, with: switchAt, limits: limits)
         stamped(ended.line)
         agent.finish(reporting: ended.report)
         return 0

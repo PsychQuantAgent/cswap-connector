@@ -471,6 +471,14 @@ struct SwitchAgentTests {
         #expect(Set(agent.reports.take()) == ["the first", "the second"])
     }
 
+    /// It stays the same when launchd starts the run again.
+    @Test func `The LaunchAgent file tells when a switch was registered`() throws {
+        #expect(agent.registeredAt == nil)
+        _ = register()
+        try FileManager.default.setAttributes([.modificationDate: start], ofItemAtPath: agent.plistURL.path)
+        #expect(agent.registeredAt == start)
+    }
+
     @Test func `The default label is not the test label`() {
         #expect(SwitchAgent.defaultLabel == "com.psychquantagent.cswap-connector.switch-at")
     }

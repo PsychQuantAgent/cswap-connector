@@ -14,7 +14,7 @@ struct PlanProposal {
 
     /// Whether 100% is the limit of an account at any time.
     private var usesLimit: Bool {
-        plan.steps.contains { if case .usage = $0.leave { return false } else { return true } }
+        plan.steps.contains { $0.leave.mostUsed >= LeaveCondition.lastHourLimit }
     }
 
     /// The order as given, and a better one if there is one.

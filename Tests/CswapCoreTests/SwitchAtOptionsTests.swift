@@ -29,14 +29,14 @@ struct SwitchAtOptionsTests {
         #expect(options.dryRun)
     }
 
-    @Test(arguments: ["40", "85.5", "99.9"])
+    @Test(arguments: ["40", "85.5", "99.9", "100", "100.0"])
     func `Thresholds in range`(at: String) throws {
         #expect(try watch(["--from", from, "--to", to, "--at", at]).at == Double(at))
     }
 
-    @Test(arguments: ["39.9", "100", "-5", "nan", "inf", "99%", ""])
+    @Test(arguments: ["39.9", "99.95", "100.1", "-5", "nan", "inf", "99%", ""])
     func `Thresholds out of range`(at: String) {
-        #expect(message(["--from", from, "--to", to, "--at", at]) == "--at must be a number from 40 to 99.9")
+        #expect(message(["--from", from, "--to", to, "--at", at]) == "--at must be a number from 40 to 99.9, or 100")
     }
 
     @Test(arguments: ["0", "3601", "nan", "x"])

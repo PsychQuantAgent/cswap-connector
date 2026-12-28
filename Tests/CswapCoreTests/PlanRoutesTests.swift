@@ -63,6 +63,30 @@ struct PlanRoutesTests {
         #expect(h.resume(plan(.expiringFirst, first: leave)).switches.map(\.startedAt) == [hours(6)])
     }
 
+    @Test func `R2 With 100 percent given an account stays at its reset, until its limit stops a request`() {
+        h.resets[a] = hours(3)
+        h.used[0] = 100
+        h.beforeRead = { [h] in
+            resetA(at: 3)
+            if h.at(6) { h.used[0] = 100 }
+            if h.at(7) { h.stop(a) }
+            endByHand(8)
+        }
+        #expect(h.resume(plan(.expiringFirst, first: .usage(100))).switches.map(\.startedAt) == [hours(7)])
+    }
+
+    @Test(arguments: [99.5, 100])
+    func `R5 An account at 99 percent is full, also with a higher percentage given`(given: Double) {
+        let plan = SwitchPlan(steps: [.init(email: a, leave: .usage(100)), .init(email: b, leave: .usage(given)), .init(email: c, leave: .standard)],
+                              until: planEnd, interval: 60)
+        h.used = [100, 99, 5]
+        h.stop(a)
+        h.beforeRead = { [h] in if h.at(1) { h.used[2] = 100 } }
+        let switches = h.resume(plan).switches
+        #expect(switches.first?.to == c)
+        #expect(switches.first?.skipped == [SkippedAccount(email: b, reason: "full at 99%")])
+    }
+
     @Test(arguments: sets, [PlanHarness.SwitchBehaviour.works, .worksButTimesOut])
     func `R8 An account that resets while the switch to it runs is not left again at once`(rules: PlanRules, behaviour: PlanHarness.SwitchBehaviour) {
         let reset = start + 2 * 3600 + 5

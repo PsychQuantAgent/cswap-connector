@@ -8,6 +8,8 @@
 - [x] 2.1 [after: 1.1] `PlanDecision.state` and the new fields of `PlanProgress`, following "The error reaches the decision through the progress" and "Errors of the first two minutes after a switch do not count". Verify: `PlanLimitTests` passes for both rule sets, and `UsageEstimateTests` still finds no estimate in the deciding files.
 - [x] 2.2 [after: 1.2, 2.1] The watcher, `--status` and `--replace`; they cover "The status tells a shown 100% from a reached one". Verify: `PlanLimitTests`, `PlanReplaceTests` and `SwitchAtCLITests` pass.
 
+- [x] 2.3 [after: 2.2] `--at 100` for one switch and in a plan, following "`--at 100` is a usage like any other, met by the same rule", "Without a switch, errors count from the setup on" and "An account at 99% or more is never taken"; they cover "At 100 the limit itself is the threshold". Verify: `SwitchAtTests`, `SwitchDecisionTests`, `SwitchAtOptionsTests`, `SwitchPlanOptionsTests` and `PlanRoutesTests` pass.
+
 ## 3. Texts
 
 - [x] 3.1 [after: 2.2] The dry run, following "A proposal does not read the logs". Verify: `PlanProposalTests` and `PlanLimitTests` pass.

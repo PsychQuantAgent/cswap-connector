@@ -174,8 +174,7 @@ extension SwitchAt {
             case .wait(.noActiveAccount): return line + "; cswap reports no active account"
             case .wait(.interruptedSwitch(let email)): return line + "; the switch to \(email) was interrupted and may still finish"
             case .wait(.limitNotReached):
-                return "\(line); \(progress.current) shows \(used(progress.current, accounts)), but "
-                    + (canReadLogs ? "no request stopped by its limit was found yet" : "Claude Code's session logs cannot be read, so it stays")
+                return "\(line); \(limitNotReached(progress.current, accounts, canReadLogs: canReadLogs))"
             case .wait(.noneAvailable): return "\(line); \(progress.current) can be left, but no unused account can be taken"
             default: return line
             }

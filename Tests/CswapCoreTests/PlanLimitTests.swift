@@ -201,11 +201,12 @@ struct PlanLimitTests {
             PlanProposal(plan: SwitchPlan(steps: [a, b].map { .init(email: $0, leave: leave) }, until: planEnd, interval: 60),
                          accounts: accounts(planUsage(active: a, [50, 5, 5])), now: start).text
         }
-        for leave in [LeaveCondition.standard, .useUp, .time(start + 3600)] {
+        for leave in [LeaveCondition.standard, .useUp, .usage(100), .time(start + 3600)] {
             #expect(text(leave).contains("\n  100% means that a request was stopped by the limit, not the percentage that is shown\n"))
             #expect(text(leave).contains("; an account that only shows 100% is not left yet\n"))
             #expect(text(leave).contains("\n  at 100% at least one request fails before the switch, and the user has to continue that session\n"))
         }
+        #expect(text(.usage(100)).contains(", leaves at 100% (limit really reached)\n"))
         #expect(!text(.usage(95)).contains("100%"))
     }
 }

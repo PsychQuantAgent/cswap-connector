@@ -76,12 +76,14 @@ Claude Code fills in the two paths when it loads this skill; they are not set in
 | Option | Meaning |
 |---|---|
 | `--from` | The active account, from `cswap_usage`. If another account becomes active, `switch-at` stops. |
-| `--to`, `--at` | What the user named. `--at` is 40 to 99.9 and is compared with the higher of the 5-hour and 7-day windows. Per-model windows such as Fable are not counted. |
+| `--to`, `--at` | What the user named. `--at` is 40 to 99.9, compared with the higher of the 5-hour and 7-day windows, or 100, which means that the limit was really reached (see below). A target at 99% or more is never switched to. Per-model windows such as Fable are not counted. |
 | `--until` | Optional end time, ISO 8601 with an offset. The default is the 7-day reset of `--from`. |
 | `--interval` | Optional seconds between reads, 60 by default. |
 | `--background` | Hands the watching to macOS (a LaunchAgent) and returns. |
 | `--status` | Shows the one that is registered, or how the last one ended. Takes no other options. |
 | `--cancel` | Stops and removes it. Takes no other options. |
+
+**"Until it is used up" or "at 100%" becomes `--at 100`.** It does not mean the percentage that is shown: an account that shows 100% can still have quota. `switch-at` then waits until the 5-hour or weekly limit has stopped a request of this account on this Mac. Before you set it up, tell the user what this costs: at least one request fails before the switch, and the user has to continue that session. If the user does not want that, offer `--at 99`. Only requests that fail after the setup count; if the limit has already stopped one, propose `cswap switch` now instead of setting this up.
 
 If the command exits 0 and prints a line starting with `ended at once:`, the source was already at the threshold and `switch-at` finished while it was being set up. Report the rest of that line as the result, and do not register it again.
 
@@ -138,6 +140,7 @@ Turn vague words into a number or a time and show it: "almost full" becomes 95%,
 A condition for one account goes after its `--account` and replaces the rule set for that account, also at its reset:
 
 - `--at 95`: at exactly 95%. It stays in use over its reset until then.
+- `--at 100`: when its limit is really reached. Unlike under `use-everything-up`, it stays in use over its reset until then.
 - `--at 2026-01-31T14:00:00+08:00`: at that time, or earlier at 99%, or at 100% (limit really reached) in the last hour before its reset.
 
 Use one only when the user asked for it or a recorded rule says so, and say which.
@@ -184,7 +187,7 @@ Run the agreed command with `--background` instead of `--dry-run`. `--until` is 
 
 What the plan then does by itself, so do not ask the user again:
 
-- It leaves the active account when its condition is met and takes the first account in the list that was not used yet and is below its own limit (99% without a given usage). A full account is passed over, and taken at a later switch if it has reset by then. An account that was left is not used again.
+- It leaves the active account when its condition is met and takes the first account in the list that was not used yet and is below its own limit (its given usage, at most 99%). A full account is passed over, and taken at a later switch if it has reset by then. An account that was left is not used again.
 - At 100% it waits until the limit has stopped a request. An account that only shows 100% stays in use, at the latest until its reset; `--status` then says that no stopped request was found yet. If the logs cannot be read, it stays as well.
 - An account whose usage cannot be read is not taken. While no account can be taken, it stays on the one in use, also at its reset.
 - A failed switch is tried again after 1, 2, 5 and then every 10 minutes.

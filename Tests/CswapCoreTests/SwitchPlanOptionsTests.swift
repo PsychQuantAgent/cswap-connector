@@ -27,7 +27,7 @@ struct SwitchPlanOptionsTests {
     }
 
     @Test func `What launchd runs parses back to the same plan`() throws {
-        let plan = makePlan([.standard, .time(start + 3600), .usage(99)])
+        let plan = makePlan([.usage(100), .time(start + 3600), .usage(99)])
         #expect(try SwitchAtCommand.parse(plan.registeredArguments, now: start).get() == .resumePlan(plan))
         // Also after its times have passed.
         #expect(try SwitchAtCommand.parse(plan.registeredArguments, now: planEnd + 1).get() == .resumePlan(plan))
@@ -61,9 +61,9 @@ struct SwitchPlanOptionsTests {
         ("--account \(a) --account \(b) \(until)", "a plan needs --background or --dry-run"),
         ("--account \(a) --account \(b) --background", "a plan needs --until with --background; --dry-run shows the default"),
         ("--account \(a) --account \(b) --at 2026-12-29T09:30:00 \(until) --background",
-         "--at must be a number from 40 to 99.9, or in a plan an ISO 8601 time with an offset, such as 2026-01-31T14:00:00+08:00"),
-        ("--account \(a) --account \(b) --at 100 \(until) --background",
-         "--at must be a number from 40 to 99.9, or in a plan an ISO 8601 time with an offset, such as 2026-01-31T14:00:00+08:00"),
+         "--at must be a number from 40 to 99.9, or 100, or in a plan an ISO 8601 time with an offset, such as 2026-01-31T14:00:00+08:00"),
+        ("--account \(a) --account \(b) --at 99.95 \(until) --background",
+         "--at must be a number from 40 to 99.9, or 100, or in a plan an ISO 8601 time with an offset, such as 2026-01-31T14:00:00+08:00"),
         ("--account \(a) --at 2026-12-28T07:00:00+08:00 --account \(b) \(until) --background", "the leave time of a@example.com is in the past"),
         ("--account \(a) --at 2026-12-30T08:00:00+08:00 --account \(b) \(until) --background", "the leave time of a@example.com is not before --until"),
         ("--account \(a) --account \(b) --until 2026-12-28T07:00:00+08:00 --background", "--until is in the past"),
@@ -75,6 +75,6 @@ struct SwitchPlanOptionsTests {
     }
 
     @Test func `One switch still takes only a percentage`() {
-        #expect(message("--from \(a) --to \(b) --at 2026-12-29T09:30:00+08:00") == "--at must be a number from 40 to 99.9")
+        #expect(message("--from \(a) --to \(b) --at 2026-12-29T09:30:00+08:00") == "--at must be a number from 40 to 99.9, or 100")
     }
 }

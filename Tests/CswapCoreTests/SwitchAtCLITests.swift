@@ -144,6 +144,22 @@ final class SwitchAtCLITests {
         #expect(calls.filter { $0.hasPrefix("switch") } == ["switch b@example.com --json"])
     }
 
+    @Test func `One switch at 100 percent waits for the logged error`() throws {
+        try installFakeCswap(list: Self.list(100), after: Self.list(100, active: to))
+        let arguments = ["switch-at", "--from", from, "--to", to, "--at", "100", "--interval", "1", "--until"]
+        #expect(try run(arguments + [SwitchAt.timestamp(Date() + 3)]).code == 5)
+        #expect(!calls.contains { $0.hasPrefix("switch") })
+
+        // Dated a little later than the start of the next run.
+        let project = dir.appendingPathComponent(".claude/projects/p"), log = project.appendingPathComponent("s.jsonl")
+        try FileManager.default.createDirectory(at: project, withIntermediateDirectories: true)
+        let error = FakeLogs.limitError("You've hit your weekly limit · resets Jan 1, 2099 at 8am (Asia/Taipei)", at: Date() + 60)
+        try (error + "\n").write(to: log, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.modificationDate: Date() + 60], ofItemAtPath: log.path)
+        #expect(try run(arguments + ["2098-01-01T00:00:00+00:00"]).code == 0)
+        #expect(calls.filter { $0.hasPrefix("switch") } == ["switch b@example.com --json"])
+    }
+
     @Test func `A question about a plan reaches the next prompt once, without cswap`() throws {
         try installFakeCswap(list: Self.list(50), after: Self.list(50))
         PlanQuestion(root: dir, label: "com.example.unused").write("the question")
@@ -209,7 +225,7 @@ final class SwitchAtCLITests {
         let result = try run(["switch-at", "--from", from, "--to", to, "--at", "10"])
         #expect(result.code == 2)
         #expect(result.out.isEmpty)
-        #expect(result.err == "cswap-connector: --at must be a number from 40 to 99.9\n")
+        #expect(result.err == "cswap-connector: --at must be a number from 40 to 99.9, or 100\n")
     }
 
     @Test func `Missing cswap exits 7`() throws {

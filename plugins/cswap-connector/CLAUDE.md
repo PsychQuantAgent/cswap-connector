@@ -16,7 +16,7 @@ Shows [claude-swap](https://github.com/realiti4/claude-swap) (`cswap`) account u
 | `switch-at`: one switch to a named account at a given usage (`SwitchAt`, `SwitchDecision`, `AccountSwitcher`) | subcommand | done |
 | `switch-at --background`: keeps it running outside the session as a one-shot LaunchAgent (`SwitchAgent`) | subcommand, launchd | done |
 | `switch-at --account … --account …`: a plan of several switches in order (`SwitchPlan`, `PlanDecision`, `PlanProgress`, `SwitchPlanRun`) | subcommand, launchd | done |
-| Limit errors in the session logs, which decide whether an account at 100% is left (`LimitErrors`, `LimitErrorSearch`); read only by the watcher of a plan | subcommand | done |
+| Limit errors in the session logs, which decide whether an account at 100% is left (`LimitErrors`, `LimitErrorSearch`); read only by a running switch or plan | subcommand | done |
 | Rules, open questions and losses of a proposed plan (`PlanProposal`, `PlanOutlook`); shown by `--dry-run` | subcommand | done |
 | A question about a running plan, handed over once at a session start or prompt (`PlanQuestion`) | hook | done |
 | `plan-rules`: the user's own rules for plans, as local notes (`RecordedRules`) | subcommand | done |
@@ -31,7 +31,9 @@ All entry points are subcommands of one Swift binary (`Sources/`), reached throu
 - Never reimplement cswap's switching or ranking; call its JSON interface.
 - Never switch accounts without the user's agreement. For `switch-at`, that means the user named the target account and the threshold in the conversation. For a plan, it means the user confirmed the whole plan, with its end time. The program never changes the accounts or their order; `PlanQuestion` only asks.
 - `PlanDecision.decide` is a pure function of the plan, its stored progress, one reading and the time. Keep it that way, and let nothing but cswap's usage and reset times and the logged limit errors reach it: no projection decides a switch.
-- 100% means that the limit was reached, not the percentage that is shown. An account is left at 100% only with at least 99% reported and a limit error whose reset is that of the same window. Both are needed: two accounts can reset at the same time, and sessions keep the old login for about 30 seconds after a switch, so errors of the first two minutes after a plan's switch are not counted either.
+- 100% means that the limit was reached, not the percentage that is shown. An account is left at 100% only with at least 99% reported and a limit error whose reset is that of the same window. Both are needed: two accounts can reset at the same time, and sessions keep the old login for about 30 seconds after a switch, so errors of the first two minutes after a plan's switch are not counted either. `SwitchDecision` uses the same `PlanDecision.state`, so there is one rule for both.
+- An account at 99% or more is never switched to, whatever `--at` says (`LeaveCondition.fullFrom`).
+- A single switch stores nothing: the date of its LaunchAgent file tells from when on limit errors count.
 - A recorded rule is never agreement to a plan. `RecordedRulesTests` checks that nothing but the command line reads them.
 - `PlanOutlook` compares orders for the user, from reported usage and reset times only. It never reaches `PlanDecision`.
 - An account is left at the reset stored in `PlanProgress.resets`, because after a reset cswap reports the next one.

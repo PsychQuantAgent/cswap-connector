@@ -2,7 +2,7 @@
 
 ### Requirement: Each account has a leave condition
 
-An account with a given percentage SHALL be left at exactly that usage. An account with a given time SHALL be left at that time, or earlier at 99, and from one hour before its 7-day reset at 100 instead. An account without `--at` SHALL follow the rule set of the plan. 100 SHALL be met only as "100% means that the limit was reached" says. The reset time for the last hour SHALL come from the reading that decides; when it is unknown, the limit is 99. No `--at` and `--at 99` SHALL be stored and shown differently. A rule SHALL hold only while its account is in use.
+`--at` SHALL accept a percentage from 40 to 99.9, or 100. An account with a given percentage SHALL be left at exactly that usage, also over its 7-day reset. An account with a given time SHALL be left at that time, or earlier at 99, and from one hour before its 7-day reset at 100 instead. An account without `--at` SHALL follow the rule set of the plan. 100 SHALL be met only as "100% means that the limit was reached" says. The reset time for the last hour SHALL come from the reading that decides; when it is unknown, the limit is 99. No `--at` and `--at 99` SHALL be stored and shown differently. A rule SHALL hold only while its account is in use.
 
 #### Scenario: Last hour before the weekly reset
 
@@ -16,9 +16,14 @@ An account with a given percentage SHALL be left at exactly that usage. An accou
 - **WHEN** an account has `--at 95`, and its 7-day window resets while it is in use at 50
 - **THEN** it stays in use until it reaches 95
 
+#### Scenario: Given 100
+
+- **WHEN** an account has `--at 100`, shows 100, and its 7-day window resets before its limit stops a request
+- **THEN** it stays in use until its limit stops a request
+
 ### Requirement: Named rule sets
 
-A plan SHALL accept `--rules use-what-expires-first`, the default, and `--rules use-everything-up`. Under the first, an account without `--at` SHALL be left at 99, and from one hour before its 7-day reset at 100 instead. Under the second, it SHALL be left at 100. 100 SHALL be met only as "100% means that the limit was reached" says. Under both, it SHALL be left at its 7-day reset at the latest, and an account without a given percentage SHALL count as full from 99 when it would be taken.
+A plan SHALL accept `--rules use-what-expires-first`, the default, and `--rules use-everything-up`. Under the first, an account without `--at` SHALL be left at 99, and from one hour before its 7-day reset at 100 instead. Under the second, it SHALL be left at 100. 100 SHALL be met only as "100% means that the limit was reached" says. Under both, it SHALL be left at its 7-day reset at the latest, and an account SHALL count as full from its given percentage on, at the latest from 99, when it would be taken.
 
 #### Scenario: Use everything up
 
@@ -35,7 +40,7 @@ Where the limit of the account in use is 100, the plan SHALL leave the account o
 
 An error SHALL be a record in a session log under `CLAUDE_CONFIG_DIR`, or `~/.claude`, whose own fields are `isApiErrorMessage: true`, `error: "rate_limit"` and `apiErrorStatus: 429`, and whose text begins with `You've hit your weekly limit · resets` or `You've hit your session limit · resets` and a time with its time zone. A time without a year or a date SHALL be the next one after the error. No other limit and no other record SHALL count.
 
-An error SHALL count until the reset it names. An error from before the account came into use SHALL NOT count, and neither SHALL one from the first two minutes after a switch of the plan. When the logs cannot be read, the account SHALL stay in use. The reset and the end time SHALL apply in every case.
+An error SHALL count until the reset it names. An error from before the account came into use SHALL NOT count, and neither SHALL one from the first two minutes after a switch of the plan. For the first account of a plan, errors SHALL count from the start of the plan, and stay known when the plan is replaced on the same account. When the logs cannot be read, the account SHALL stay in use. The reset and the end time SHALL apply in every case.
 
 #### Scenario: Shown but not reached
 
@@ -60,7 +65,7 @@ An error SHALL count until the reset it names. An error from before the account 
 
 ### Requirement: The logs are read only when needed
 
-Only the watcher of a plan SHALL read the logs for limit errors, and only while the limit is 100, the account shows 99 or more, and no error of this account is known yet. After its first look it SHALL read only what was added. It SHALL keep nothing from the logs but the resets that the errors name, and in memory how far each file was read.
+Only a running switch or plan SHALL read the logs for limit errors, and only while the limit is 100, the account shows 99 or more, and no error of this account is known yet. After its first look it SHALL read only what was added. It SHALL keep nothing from the logs but the resets that the errors name, and in memory how far each file was read.
 
 #### Scenario: Below the limit
 
