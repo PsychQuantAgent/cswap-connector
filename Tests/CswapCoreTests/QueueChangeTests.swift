@@ -51,16 +51,28 @@ struct QueueChangeTests {
         #expect(h.queue == before && !h.agent.isRegistered)
     }
 
-    // spectra-scenario: account-queue / cswap does not answer / The stored queue without usage
-    @Test func `Without cswap the stored queue is shown, and the usage is unknown`() {
+    // spectra-scenario: account-queue / cswap does not answer / The stored usage with its time
+    @Test func `Without cswap the stored usage is shown with its time`() {
         run("set a b")
-        h.pass(minutes: 5)
+        let read = QueueText.format(start, "HH:mm")
+        h.pass(minutes: 6)
         h.readable = false
         let outcome = run("show")
         #expect(outcome.exit == .switched)
-        #expect(outcome.line.contains(a) && outcome.line.contains(b) && outcome.line.contains("Rules: asks at 80%"))
-        #expect(outcome.line.contains("The usage is unknown now: cswap did not answer"))
-        #expect(!outcome.line.contains("% left"))
+        #expect(outcome.line.contains("\(a)  in use  50% left") && outcome.line.contains("\(b)  60% left") && outcome.line.contains("Rules: asks at 80%"))
+        #expect(outcome.line.contains("Usage as of \(read); it cannot be read now: cswap did not answer"))
+        #expect(outcome.line.contains("<- next"))
+    }
+
+    @Test func `Stored usage from before a reset is not shown as if it were current`() {
+        h.resets[b] = start + 2 * 3600
+        run("set b a")
+        h.readable = false
+        h.pass(minutes: 3 * 60)
+        let line = run("show").line
+        #expect(line.contains("\(b)  has reset since then") && !line.contains("\(b)  60% left") && !line.contains("<- next"))
+        h.pass(minutes: 30 * 60)
+        #expect(run("show").line.contains("Usage as of \(QueueText.time(start, now: h.clock));"))
     }
 
     // spectra-scenario: account-queue / No queue / How to begin
@@ -89,8 +101,10 @@ struct QueueChangeTests {
         #expect(!text.contains("  passed over"))
     }
 
-    @Test func `Usage that was just read is not read again`() {
+    // spectra-scenario: account-queue / Read a moment ago / Four minutes and six
+    @Test func `Usage of the last five minutes is not read again`() {
         run("set a b")
+        h.pass(minutes: 4)
         run("show")
         #expect(h.reads == 1)
         h.pass(minutes: 2)

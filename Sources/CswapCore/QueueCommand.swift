@@ -113,7 +113,7 @@ extension QueueSwitch {
     // MARK: - Showing
 
     /// How old the stored usage can be before it is read again.
-    static let fresh: TimeInterval = 60
+    static let fresh: TimeInterval = 300
 
     /// The text for the user, and the same facts as JSON.
     public func show() -> (text: String, json: String) {
@@ -147,16 +147,18 @@ extension QueueSwitch {
 
     // MARK: - Changing
 
-    public func change(_ change: QueueChange, dryRun: Bool = false) -> SwitchAtOutcome {
+    /// `consent` gets the text that the user has to agree to, when the change needs that, and returns why it was not agreed to.
+    /// The command asks nothing: who runs it has decided.
+    public func change(_ change: QueueChange, dryRun: Bool = false, consent: (String) -> String? = { _ in nil }) -> SwitchAtOutcome {
         if let wrong = change.wrongNumber { return SwitchAtOutcome(exit: .badArguments, line: wrong) }
         if case .set = change, old.exists { return SwitchAtOutcome(exit: .agentFailed, line: OldRegistration.refusal) }
         // Nothing is created for a dry run or for a change to a queue that is not there.
-        if dryRun { return changeLocked(change, dryRun: true) }
+        if dryRun { return changeLocked(change, dryRun: true, consent) }
         if case .set = change {} else if case .none = store.read() { return SwitchAtOutcome(exit: .badArguments, line: "there is no queue; set one first with `queue set`") }
-        return store.withLock(waiting: Self.wait, creating: true) { changeLocked(change, dryRun: false) } ?? Self.busy
+        return store.withLock(waiting: Self.wait, creating: true) { changeLocked(change, dryRun: false, consent) } ?? Self.busy
     }
 
-    private func changeLocked(_ change: QueueChange, dryRun: Bool) -> SwitchAtOutcome {
+    private func changeLocked(_ change: QueueChange, dryRun: Bool, _ consent: (String) -> String?) -> SwitchAtOutcome {
         let time = now()
         var before: Queue?
         switch store.read() {
@@ -186,6 +188,9 @@ extension QueueSwitch {
             if !dryRun, let current { commit(current, before: before) }
             return SwitchAtOutcome(exit: .badArguments, line: refusal.text)
         case .success(let (next, notes)):
+            if !dryRun, let text = QueueText.agreement(from: current, to: next), let refusal = consent(text) {
+                return SwitchAtOutcome(exit: .badArguments, line: refusal)
+            }
             let problem = dryRun ? nil : store(next, before: before)
             if let problem, !problem.stored { return SwitchAtOutcome(exit: .agentFailed, line: "nothing was changed: \(problem.text)") }
             func shown(_ queue: Queue?) -> String { queue.map { QueueText.show($0, time, trouble: trouble) } ?? "No queue." }

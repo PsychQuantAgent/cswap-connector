@@ -7,7 +7,10 @@ struct QueueToolsTests {
     let h = QueueHarness()
 
     func change(_ input: [String: Any]) -> (text: String, isError: Bool) {
-        let output = QueueTools.change(h.subject, input: Data(jsonString(input).utf8))
+        guard case .done(let output) = QueueTools.change(h.subject, input: Data(jsonString(input).utf8)) else {
+            Issue.record("asked the user: \(input)")
+            return ("", true)
+        }
         return (output.texts.joined(), output.isError)
     }
 
@@ -22,13 +25,16 @@ struct QueueToolsTests {
         #expect(json["next"] as? String == b && (json["rules"] as? [String: Any])?["askAt"] as? Double == 80)
     }
 
-    @Test func `Neither a missing queue nor a silent cswap is an error`() {
+    @Test func `Neither a missing queue nor a silent cswap is an error`() throws {
         #expect(!QueueTools.show(h.subject).isError)
         h.set([a, b])
-        h.pass(minutes: 5)
+        h.pass(minutes: 6)
         h.readable = false
         let output = QueueTools.show(h.subject)
-        #expect(!output.isError && output.texts[0].contains("usage is unknown"))
+        #expect(!output.isError && output.texts[0].contains("cannot be read now"))
+        let json = try JSONSerialization.jsonObject(with: Data(output.texts[1].utf8)) as? [String: Any]
+        #expect(json?["usageReadAt"] as? String == SwitchAt.timestamp(start) && (json?["usageNotNewerBecause"] as? String)?.contains("cswap did not answer") == true)
+        #expect((json?["accounts"] as? [[String: Any]])?.first?["used7d"] as? Double == 50)
     }
 
     // spectra-scenario: usage-mcp-tools / An account is moved / Moved to the second place
@@ -63,7 +69,8 @@ struct QueueToolsTests {
             let (text, isError) = change(input)
             #expect(isError && text.contains(error) && !text.contains("\n"), "\(input): \(text)")
         }
-        #expect(QueueTools.change(h.subject, input: Data("[]".utf8)).isError)
+        guard case .done(let output) = QueueTools.change(h.subject, input: Data("[]".utf8)) else { return #expect(Bool(false)) }
+        #expect(output.isError)
         #expect(h.queue == before)
     }
 
@@ -101,6 +108,7 @@ struct QueueToolsTests {
         let goOn = (schema["properties"] as? [String: [String: Any]])?["goOnWithoutAnswer"]
         #expect((goOn?["description"] as? String)?.contains("only when the user said this clearly in this conversation") == true)
         #expect(!FileManager.default.fileExists(atPath: server.callLog.path), "the start must not wait for cswap")
+        #expect((tools.first { $0["name"] as? String == "cswap_queue_change" }?["annotations"] as? [String: Any])?["idempotentHint"] as? Bool == false)
     }
 
     @Test func `The server sets and shows a queue and never switches`() throws {

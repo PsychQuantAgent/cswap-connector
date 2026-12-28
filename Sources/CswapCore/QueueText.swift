@@ -65,15 +65,15 @@ enum QueueText {
 
     // MARK: - The whole queue
 
-    /// `trouble` is why cswap could not be read, so nothing is known about the usage.
+    /// `trouble` is why cswap could not be read, so the usage is that of the last look.
     static func show(_ queue: Queue, _ now: Date, trouble: String? = nil) -> String {
         var lines = [heading(queue, now, trouble)]
-        let next = trouble == nil ? queue.next(now)?.email : nil
+        let next = queue.next(now).flatMap { $0.hasReset(now) ? nil : $0.email }
         let width = queue.emails.map(\.count).max() ?? 0
         for (index, entry) in queue.accounts.enumerated() {
             let mark = entry.email == queue.inUse ? ">" : " "
             let name = entry.email.padding(toLength: width, withPad: " ", startingAt: 0)
-            lines.append("\(mark) \(index + 1) \(name)  \(details(entry, queue, now, isNext: entry.email == next, known: trouble == nil))")
+            lines.append("\(mark) \(index + 1) \(name)  \(details(entry, queue, now, isNext: entry.email == next))")
         }
         if queue.current == nil, queue.state != .ended { lines.append("  In use is \(queue.inUse), which is not in the queue.") }
         if let order = queue.newOrder { lines.append("New order? \(capitalized(order.text)) Set the order that you want.") }
@@ -91,24 +91,26 @@ enum QueueText {
         case .ended: "Queue: ended \(time(queue.stopped?.at ?? now, now: now)). \(capitalized(queue.stopped?.text ?? "It was stopped."))"
         }
         if queue.once, queue.state != .ended { text += " It goes round once." }
-        if let trouble {
-            text += " The usage is unknown now: \(trouble)."
-        } else if let readAt = queue.readAt, queue.state != .ended {
-            text += " Usage as of \(format(readAt, "HH:mm"))."
-        }
-        return text
+        guard queue.state != .ended else { return text }
+        guard let readAt = queue.readAt else { return text + (trouble.map { " The usage is unknown: \($0)." } ?? "") }
+        text += " Usage as of \(now.timeIntervalSince(readAt) < 12 * 3600 ? format(readAt, "HH:mm") : time(readAt, now: now))"
+        return text + (trouble.map { "; it cannot be read now: \($0)." } ?? ".")
     }
 
-    private static func details(_ entry: Queue.Entry, _ queue: Queue, _ now: Date, isNext: Bool, known: Bool) -> String {
+    private static func details(_ entry: Queue.Entry, _ queue: Queue, _ now: Date, isNext: Bool) -> String {
         var parts: [String] = []
         if entry.email == queue.inUse { parts.append("in use") }
-        parts.append(known ? left(entry) : "usage unknown")
+        if entry.hasReset(now) {
+            parts.append("has reset since then")
+            return parts.joined(separator: "  ")
+        }
+        parts.append(left(entry))
         if let reset = entry.resetsAt { parts.append("resets \(time(reset, now: now))") }
-        if known, let used = entry.used5h, used >= Queue.Point.secondAt {
+        if let used = entry.used5h, used >= Queue.Point.secondAt, entry.resets5hAt.map({ $0 > now }) ?? true {
             parts.append("5 hours \(percent(used))\(entry.resets5hAt.map { " until \(format($0, "HH:mm"))" } ?? "")")
         }
         if isNext { parts.append("<- next") }
-        if known, entry.email != queue.inUse, let why = entry.obstacle(now), entry.used7d != nil || entry.known == false { parts.append("passed over: \(why)") }
+        if entry.email != queue.inUse, let why = entry.obstacle(now), entry.used7d != nil || entry.known == false { parts.append("passed over: \(why)") }
         return parts.joined(separator: "  ")
     }
 
@@ -146,20 +148,37 @@ enum QueueText {
 
     static func capitalized(_ text: String) -> String { text.prefix(1).uppercased() + text.dropFirst() }
 
+    // MARK: - The dialog
+
+    /// What the user has to confirm, or nil when the change lets nothing switch by itself that did not before.
+    /// It has no usage and no time, so the same agreement always has the same text.
+    static func agreement(from before: Queue?, to after: Queue?) -> String? {
+        guard let after, after.needsAgent else { return nil }
+        if let before, before.needsAgent, before.rules.leaveAt <= after.rules.leaveAt { return nil }
+        let order = after.emails.enumerated().map { "\($0 + 1). \($1)\($1 == after.inUse ? " (in use)" : "")" }.joined(separator: "\n")
+        let leaves = after.rules.leaveAt < LeaveRule.limit ? "it has used \(percent(after.rules.leaveAt)) of its week or of its 5 hours" : "its limit is really reached"
+        return """
+            Let the queue switch accounts without asking you?
+
+            \(order)
+
+            The account in use is left when \(leaves). Then all Claude Code sessions on this Mac use the next one. This holds until you change it.
+            """
+    }
+
     // MARK: - JSON for the tools
 
     static func json(_ queue: Queue, _ now: Date, trouble: String?) -> String {
         func some(_ value: Any?) -> Any { value ?? NSNull() }
         func time(_ date: Date?) -> Any { some(date.map(SwitchAt.timestamp)) }
-        func number(_ value: Double?) -> Any { some(trouble == nil ? value : nil) }
         let accounts: [[String: Any]] = queue.accounts.enumerated().map { index, entry in
-            ["position": index + 1, "account": entry.email, "inUse": entry.email == queue.inUse, "used7d": number(entry.used7d), "used5h": number(entry.used5h),
+            ["position": index + 1, "account": entry.email, "inUse": entry.email == queue.inUse, "used7d": some(entry.hasReset(now) ? nil : entry.used7d), "used5h": some(entry.used5h),
              "resets7dAt": time(entry.resetsAt), "resets5hAt": time(entry.resets5hAt),
              "passedOver": some(entry.email == queue.inUse ? nil : entry.obstacle(now))] as [String: Any]
         }
         return jsonString([
             "accounts": accounts, "state": queue.state.rawValue, "why": some(queue.stopped?.text), "once": queue.once,
-            "inUse": queue.inUse, "next": some(trouble == nil ? queue.next(now)?.email : nil), "usageReadAt": time(queue.readAt), "usageUnknown": some(trouble),
+            "inUse": queue.inUse, "next": some(queue.next(now).flatMap { $0.hasReset(now) ? nil : $0.email }), "usageReadAt": time(queue.readAt), "usageNotNewerBecause": some(trouble),
             "question": some(queue.question?.text), "newOrder": some(queue.newOrder?.text),
             "rules": ["askAt": queue.rules.askAt, "leaveAt": queue.rules.leaveAt, "goOnWithoutAnswer": queue.rules.goOnWithoutAnswer] as [String: Any],
             "switchesInTheLastHour": queue.switches.filter { $0 > now - 3600 }.count,

@@ -24,17 +24,42 @@ enum MCPServer {
         return value
     }
 
-    static func call(_ name: String, _ arguments: [String: Value]?, _ tracker: UsageTracker) -> CallTool.Result {
-        let output: ToolOutput
+    static func call(_ name: String, _ tracker: UsageTracker) -> CallTool.Result {
         switch name {
         case UsageTools.usageName:
-            output = UsageTools.usage(reader: Reader(onRead: { tracker.record($0); queueSwitch().note($0) }), tracker: tracker)
-        case UsageTools.previewName: output = UsageTools.preview(reader: Reader())
-        case QueueTools.showName: output = QueueTools.show(queueSwitch())
-        case QueueTools.changeName: output = QueueTools.change(queueSwitch(), input: (try? JSONEncoder().encode(arguments ?? [:])) ?? Data())
-        default: return CallTool.Result(content: [.text("unknown tool: \(name)")], isError: true)
+            result(UsageTools.usage(reader: Reader(onRead: { tracker.record($0); queueSwitch().note($0) }), tracker: tracker))
+        case UsageTools.previewName: result(UsageTools.preview(reader: Reader()))
+        case QueueTools.showName: result(QueueTools.show(queueSwitch()))
+        default: CallTool.Result(content: [.text("unknown tool: \(name)")], isError: true)
         }
-        return CallTool.Result(content: output.texts.map { .text($0) }, isError: output.isError)
+    }
+
+    private static func result(_ output: ToolOutput) -> CallTool.Result {
+        CallTool.Result(content: output.texts.map { .text($0) }, isError: output.isError)
+    }
+
+    /// The name of the dialog in an input request.
+    private static let dialog = "agreement"
+    /// How long an answer to the dialog counts.
+    private static let answerTime = Duration.seconds(3600)
+
+    /// Since protocol revision 2026-07-28 a server sends no requests: the client asks the user and repeats the call.
+    /// An older client gets the request during the call. The text that the user saw comes back in both.
+    static func changeQueue(_ call: CallTool.Parameters, _ context: Server.HandlerContext) async -> CallTool.Result {
+        let input = (try? JSONEncoder().encode(call.arguments ?? [:])) ?? Data()
+        var answer: DialogAnswer?
+        if let reply = call.inputResponses?[dialog]?.elicitation, let text = call.requestState { answer = DialogAnswer(accepted: reply.action == .accept, text: text) }
+
+        switch QueueTools.change(queueSwitch(), input: input, answer: answer) {
+        case .done(let output): return result(output)
+        case .ask(let text):
+            guard let elicitation = context.clientCapabilities?.elicitation, elicitation.form != nil || elicitation.url == nil else { break }
+            if context.isStateless { return .inputRequired(.requests([dialog: .elicitation(message: text)], requestState: text)) }
+            guard let reply = try? await context.requestElicitation(message: text),
+                  case .done(let output) = QueueTools.change(queueSwitch(), input: input, answer: DialogAnswer(accepted: reply.action == .accept, text: text)) else { break }
+            return result(output)
+        }
+        return result(QueueTools.cannotAsk(input: input))
     }
 
     static let instructions = """
@@ -49,11 +74,14 @@ enum MCPServer {
             name: "cswap-connector",
             version: version,
             instructions: instructions,
-            capabilities: .init(tools: .init())
+            capabilities: .init(tools: .init()),
+            requestStateProtection: .ephemeral(timeToLive: answerTime)
         )
         let tools = Self.tools
         await server.setHandler(for: ListTools.self) { _, _ in ListTools.Result(tools: tools) }
-        await server.setHandler(for: CallTool.self) { params, _ in Self.call(params.name, params.arguments, tracker) }
+        await server.setHandler(for: CallTool.self) { params, context in
+            params.name == QueueTools.changeName ? await Self.changeQueue(params, context) : Self.call(params.name, tracker)
+        }
         await StdioServer.run(server)
     }
 }

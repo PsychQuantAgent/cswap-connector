@@ -1,5 +1,22 @@
 import Foundation
 
+/// The user's answer in the dialog, with the text that they saw there.
+public struct DialogAnswer: Equatable, Sendable {
+    let accepted: Bool
+    let text: String
+
+    public init(accepted: Bool, text: String) {
+        self.accepted = accepted
+        self.text = text
+    }
+}
+
+/// What a call of the change tool comes to: its result, or a text that the user must agree to first.
+public enum ToolStep: Equatable, Sendable {
+    case done(ToolOutput)
+    case ask(String)
+}
+
 /// The two tools for the queue. They use the code of the `queue` command, and neither can switch an account.
 public enum QueueTools {
     public static let showName = "cswap_queue"
@@ -14,7 +31,7 @@ public enum QueueTools {
         Change the user's queue of accounts. Only for a change that the user asked for in this conversation; call it with dryRun first when the user has not seen \
         the result yet. Actions: set (accounts in order, the account in use must be one of them; also to accept a new order; once: true for a queue that ends at its last account), \
         add (account, optional position; without one its reset gives the place), remove (account), move (account, position), rules (askAt, leaveAt, goOnWithoutAnswer), \
-        pause, resume, stop. The answer has the queue before and after: show both to the user. No action switches an account.
+        pause, resume, stop. When a change lets the queue switch without asking, a dialog asks the user first; when they say no, do not try it another way. The answer has the queue before and after: show both to the user. No action switches an account.
         """
 
     private static let actions = ["set", "add", "remove", "move", "rules", "pause", "resume", "stop"]
@@ -32,7 +49,7 @@ public enum QueueTools {
                 "position": property("integer", "For add and move: the place in the list, from 1."),
                 "askAt": property("number", "For rules: the percentage of the week, 40 to 99, at which the user is asked first."),
                 "leaveAt": property("number", "For rules: where a queue that goes on without an answer switches, 40 to 99.9, or 100 for the limit itself."),
-                "goOnWithoutAnswer": property("boolean", "For rules. true only when the user said this clearly in this conversation, because later switches are then made without asking them. false: every switch needs an answer."),
+                "goOnWithoutAnswer": property("boolean", "For rules. true only when the user said this clearly in this conversation, because later switches are then made without asking them. The user confirms it in a dialog. false: every switch needs an answer."),
                 "dryRun": property("boolean", "For set, add, remove, move and rules: show the result and store nothing."),
             ] as [String: Any],
         ]
@@ -43,14 +60,31 @@ public enum QueueTools {
         return ToolOutput(texts: [text, json], isError: false)
     }
 
-    /// `input` is the JSON object of the arguments.
-    public static func change(_ queue: QueueSwitch, input: Data) -> ToolOutput {
+    /// `input` is the JSON object of the arguments. After `.ask`, the same call with the user's `answer` ends it.
+    /// No lock is held in between, so the text is worked out again: only what the user saw is stored.
+    public static func change(_ queue: QueueSwitch, input: Data, answer: DialogAnswer? = nil) -> ToolStep {
+        func done(_ text: String, isError: Bool) -> ToolStep { .done(ToolOutput(texts: [text], isError: isError)) }
         switch parse(input) {
-        case .failure(let error): return ToolOutput(texts: [error.message], isError: true)
+        case .failure(let error): return done(error.message, isError: true)
         case .success(let (change, dryRun)):
-            let outcome = queue.change(change, dryRun: dryRun)
-            return ToolOutput(texts: [outcome.line], isError: outcome.exit != .switched)
+            if answer?.accepted == false { return done("The user did not agree, so nothing was changed. Do not try it another way.", isError: false) }
+            var question: String?
+            let outcome = queue.change(change, dryRun: dryRun) { text in
+                guard let answer else {
+                    question = text
+                    return "not asked yet"
+                }
+                return answer.text == text ? nil : "nothing was changed, because the queue changed while the dialog was open; show it to the user and ask again"
+            }
+            return question.map { .ask($0) } ?? done(outcome.line, isError: outcome.exit != .switched)
         }
+    }
+
+    /// When the client has no dialog, or it failed.
+    public static func cannotAsk(input: Data) -> ToolOutput {
+        let command = if case .success(let (change, _)) = parse(input) { change.command } else { "queue" }
+        return ToolOutput(texts: ["Nothing was changed: the user must confirm this in a dialog, and this client did not show one. "
+            + "The user can set it with the command `\(command)`; the cswap-switch skill says how to run it. Tell them so, and do not run it unless they then ask you to."], isError: true)
     }
 
     /// Strict, because a parameter that is ignored would look like one that was carried out.

@@ -20,6 +20,13 @@ public enum QueueChange: Equatable, Sendable {
         }
     }
 
+    /// The command that does the same.
+    var command: String {
+        guard case .rules(let askAt, let leaveAt, let goOn) = self else { return "queue" }
+        func number(_ name: String, _ value: Double?) -> [String] { value.map { [name, $0 == $0.rounded() ? String(Int($0)) : String($0)] } ?? [] }
+        return (["queue rules"] + number("--ask-at", askAt) + (goOn.map { [$0 ? "--go-on" : "--wait"] } ?? []) + number("--leave-at", leaveAt)).joined(separator: " ")
+    }
+
     /// Something only `rules` can say about its own numbers.
     var wrongNumber: String? {
         guard case .rules(let askAt, let leaveAt, let goOn) = self else { return nil }

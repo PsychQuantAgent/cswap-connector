@@ -125,6 +125,8 @@ extension Queue.Entry {
 
     /// The higher of both windows, or nil when nothing is known.
     var used: Double? { [used7d, used5h].compactMap { $0 }.max() }
+    /// The stored usage is from before the last reset, so it says nothing any more.
+    func hasReset(_ now: Date) -> Bool { resetsAt.map { $0 <= now } ?? false }
     var isFull: Bool { (used ?? 0) >= LeaveRule.full }
 
     /// Why the queue does not offer this account by itself, or nil when it does.

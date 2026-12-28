@@ -1,0 +1,244 @@
+import Foundation
+import Testing
+@testable import CswapCore
+
+/// Claude cannot let the queue go on by itself: the user confirms it in a dialog of the client.
+struct QueueConsentTests {
+    let h = QueueHarness()
+
+    func change(_ input: [String: Any], _ answer: DialogAnswer? = nil) -> ToolStep {
+        QueueTools.change(h.subject, input: Data(jsonString(input).utf8), answer: answer)
+    }
+
+    /// The text of the dialog, or nil when the user is not asked.
+    func question(_ input: [String: Any]) -> String? {
+        if case .ask(let text) = change(input) { text } else { nil }
+    }
+
+    let goOn: [String: Any] = ["action": "rules", "goOnWithoutAnswer": true]
+
+    @Test func `The dialog has the order, the account in use and the percentage, and nothing is stored yet`() throws {
+        h.set()
+        let before = h.queue
+        let text = try #require(question(goOn))
+        #expect(text.contains("without asking you") && text.contains("1. \(a) (in use)\n2. \(b)\n3. \(c)") && text.contains("99%"))
+        #expect(!text.contains("% left"), "a new reading must not make the answer invalid")
+        #expect(h.queue == before && !h.agent.isRegistered)
+        #expect(question(goOn.merging(["leaveAt": 100]) { $1 })?.contains("limit is really reached") == true)
+    }
+
+    @Test func `Only a yes to this text stores it`() throws {
+        h.set()
+        let text = try #require(question(goOn))
+        for answer in [DialogAnswer(accepted: false, text: text), DialogAnswer(accepted: true, text: "another text")] {
+            guard case .done(let output) = change(goOn, answer) else { Issue.record("asked again"); continue }
+            #expect(output.texts[0].contains("nothing was changed"))
+            #expect(h.queue?.rules.goOnWithoutAnswer == false && !h.agent.isRegistered)
+        }
+        guard case .done(let output) = change(goOn, DialogAnswer(accepted: true, text: text)) else { return #expect(Bool(false)) }
+        #expect(!output.isError && output.texts[0].contains("switches accounts without asking"))
+        #expect(h.queue?.rules.goOnWithoutAnswer == true && h.agent.isRegistered)
+    }
+
+    // spectra-scenario: usage-mcp-tools / The queue changes while the dialog is open / Another order in between
+    @Test func `Another order than the one in the dialog is not agreed to`() throws {
+        h.set()
+        let text = try #require(question(goOn))
+        #expect(h.subject.change(.move(c, place: 2)).exit == .switched)
+        guard case .done(let output) = change(goOn, DialogAnswer(accepted: true, text: text)) else { return #expect(Bool(false)) }
+        #expect(output.isError && output.texts[0].contains("while the dialog was open"))
+        #expect(h.queue?.emails == [a, c, b] && h.queue?.rules.goOnWithoutAnswer == false)
+    }
+
+    @Test func `A new reading while the dialog is open does not matter`() throws {
+        h.set()
+        let text = try #require(question(goOn))
+        h.used[a] = 61
+        h.pass(minutes: 3)
+        h.subject.note(h.list)
+        guard case .done(let output) = change(goOn, DialogAnswer(accepted: true, text: text)) else { return #expect(Bool(false)) }
+        #expect(!output.isError && h.queue?.rules.goOnWithoutAnswer == true)
+    }
+
+    // spectra-scenario: usage-mcp-tools / A lower percentage / From 99 to 90
+    @Test func `A lower percentage is asked about, a higher one is not`() {
+        h.set { $0.rules.goOnWithoutAnswer = true }
+        #expect(h.agent.register() == nil)
+        #expect(question(["action": "rules", "leaveAt": 90])?.contains("90%") == true)
+        #expect(question(["action": "rules", "leaveAt": 100]) == nil)
+        #expect(h.queue?.rules.leaveAt == 100)
+    }
+
+    @Test func `Nothing else asks`() {
+        h.set()
+        #expect(question(["action": "rules", "leaveAt": 60]) == nil, "the queue waits, so nothing switches by itself")
+        #expect(question(["action": "rules", "goOnWithoutAnswer": true, "dryRun": true]) == nil)
+        h.set { $0.rules.goOnWithoutAnswer = true }
+        #expect(h.agent.register() == nil)
+        for input: [String: Any] in [goOn, ["action": "move", "account": c, "position": 2], ["action": "set", "accounts": [a, b, c]], ["action": "pause"], ["action": "resume"],
+                                     ["action": "rules", "goOnWithoutAnswer": false]] {
+            #expect(question(input) == nil, "\(input)")
+        }
+        #expect(h.queue?.rules.goOnWithoutAnswer == false)
+    }
+
+    @Test func `The command asks nothing`() {
+        h.set()
+        #expect(h.subject.run(["rules", "--go-on"]).exit == .switched)
+        #expect(h.queue?.rules.goOnWithoutAnswer == true)
+    }
+}
+
+/// The same with the built server and both kinds of client.
+@Suite(.serialized)
+struct QueueDialogTests {
+    enum Kind: CaseIterable { case older, newer }
+    enum Reply { case action(String), error }
+
+    let server = MCPTests()
+    let active: String, other: String
+    static let label = "com.example.dialog-test"
+
+    init() throws {
+        try server.installFakeCswap()
+        let known = accounts(Fixture.text("list_ok.json"))
+        active = try #require(known.first { $0.active == true }?.email)
+        other = try #require(known.first { $0.active != true }?.email)
+        // The file is there already, so the server does not call the real launchctl.
+        let agents = server.dir.appendingPathComponent("Library/LaunchAgents")
+        try FileManager.default.createDirectory(at: agents, withIntermediateDirectories: true)
+        try Data().write(to: agents.appendingPathComponent("\(Self.label).queue.plist"))
+        let set = try server.texts(server.exchange([server.call(1, "cswap_queue_change", ["action": "set", "accounts": [active, other]])])[1])
+        try #require(!set.isError, "\(set.texts)")
+    }
+
+    var goesOn: Bool? { QueueStore(folder: server.dir.appendingPathComponent(".claude/.cswap")).queue?.rules.goOnWithoutAnswer }
+
+    /// One call of the change tool. `reply` nil: the client did not say that it can ask the user.
+    func goOn(_ kind: Kind, _ reply: Reply?, _ more: [String: Any] = [:]) throws -> (output: (texts: [String], isError: Bool), dialog: String?) {
+        let client = try DialogClient(server, label: Self.label, newer: kind == .newer, asks: reply != nil)
+        defer { client.end() }
+        let arguments = ["action": "rules", "goOnWithoutAnswer": true].merging(more) { $1 }
+        return try client.call("cswap_queue_change", arguments, reply)
+    }
+
+    // spectra-scenario: usage-mcp-tools / The user says yes / Accepted by both kinds of client
+    @Test(arguments: Kind.allCases)
+    func `After a yes the queue goes on`(kind: Kind) throws {
+        let (output, dialog) = try goOn(kind, .action("accept"))
+        #expect(!output.isError && output.texts[0].contains("switches accounts without asking"), "\(output.texts)")
+        let text = try #require(dialog)
+        #expect(text.contains("1. \(active) (in use)\n2. \(other)") && text.contains("99%"))
+        #expect(goesOn == true)
+    }
+
+    // spectra-scenario: usage-mcp-tools / The user says no / Declined and closed
+    @Test(arguments: Kind.allCases, ["decline", "cancel"])
+    func `After a no nothing is changed`(kind: Kind, action: String) throws {
+        let (output, dialog) = try goOn(kind, .action(action))
+        #expect(dialog != nil && output.texts[0].contains("The user did not agree, so nothing was changed"))
+        #expect(goesOn == false)
+    }
+
+    // spectra-scenario: usage-mcp-tools / The client has no dialog / The command is named
+    @Test(arguments: Kind.allCases)
+    func `Without a dialog the command is named`(kind: Kind) throws {
+        let (output, dialog) = try goOn(kind, nil, ["leaveAt": 95])
+        #expect(dialog == nil && output.isError && output.texts[0].contains("`queue rules --go-on --leave-at 95`"), "\(output.texts)")
+        #expect(goesOn == false)
+    }
+
+    @Test func `A dialog that fails changes nothing`() throws {
+        let (output, _) = try goOn(.older, .error)
+        #expect(output.isError && output.texts[0].contains("`queue rules --go-on`"))
+        #expect(goesOn == false)
+    }
+}
+
+/// A client of the server that can answer its dialogs.
+final class DialogClient {
+    private let process = Process()
+    private let input = Pipe(), output = Pipe()
+    private var rest = Data()
+    private let newer: Bool, capabilities: [String: Any]
+    private var id = 0
+
+    init(_ server: MCPTests, label: String, newer: Bool, asks: Bool) throws {
+        self.newer = newer
+        capabilities = asks ? ["elicitation": ["form": [:] as [String: Any]]] : [:]
+        process.executableURL = MCPTests.binary
+        process.arguments = ["mcp"]
+        process.environment = ["PATH": "\(server.dir.path):/usr/bin:/bin", "HOME": server.dir.path, QueueAgent.labelVariable: label]
+        process.standardInput = input
+        process.standardOutput = output
+        process.standardError = FileHandle.nullDevice
+        try process.run()
+        guard !newer else { return }
+        _ = try request("initialize", ["protocolVersion": "2025-06-18", "capabilities": capabilities, "clientInfo": ["name": "test", "version": "1"]])
+        try send(["jsonrpc": "2.0", "method": "notifications/initialized"])
+    }
+
+    func end() { process.terminate(); process.waitUntilExit() }
+
+    func call(_ name: String, _ arguments: [String: Any], _ reply: QueueDialogTests.Reply?) throws -> (output: (texts: [String], isError: Bool), dialog: String?) {
+        var parameters: [String: Any] = ["name": name, "arguments": arguments]
+        var dialog: String?
+        while true {
+            let message = try request("tools/call", parameters) { request in
+                dialog = (request["params"] as? [String: Any])?["message"] as? String
+                switch reply {
+                case .action(let action)?: return ["result": ["action": action, "content": [:] as [String: Any]]]
+                case .error?, nil: return ["error": ["code": -32603, "message": "no dialog"]]
+                }
+            }
+            let result = try #require(message["result"] as? [String: Any], "\(message)")
+            guard result["resultType"] as? String == "input_required" else {
+                let texts = (result["content"] as? [[String: Any]])?.compactMap { $0["text"] as? String } ?? []
+                return ((texts, result["isError"] as? Bool ?? false), dialog)
+            }
+            let (key, asked) = try #require((result["inputRequests"] as? [String: [String: Any]])?.first)
+            dialog = (asked["params"] as? [String: Any])?["message"] as? String
+            guard case .action(let action)? = reply else { throw CommandFailure.timedOut }
+            parameters["inputResponses"] = [key: ["action": action, "content": [:] as [String: Any]]]
+            parameters["requestState"] = result["requestState"]
+        }
+    }
+
+    /// Answers what the server asks meanwhile.
+    private func request(_ method: String, _ parameters: [String: Any], onRequest: ([String: Any]) -> [String: Any] = { _ in [:] }) throws -> [String: Any] {
+        id += 1
+        var parameters = parameters
+        if newer {
+            parameters["_meta"] = ["io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientCapabilities": capabilities,
+                                   "io.modelcontextprotocol/clientInfo": ["name": "test", "version": "1"]] as [String: Any]
+        }
+        try send(["jsonrpc": "2.0", "id": id, "method": method, "params": parameters])
+        while true {
+            let message = try next()
+            if message["method"] == nil, message["id"] as? Int == id { return message }
+            if message["method"] != nil, let asked = message["id"] {
+                try send(["jsonrpc": "2.0", "id": asked].merging(onRequest(message)) { $1 })
+            }
+        }
+    }
+
+    private func send(_ message: [String: Any]) throws {
+        try input.fileHandleForWriting.write(contentsOf: JSONSerialization.data(withJSONObject: message) + Data("\n".utf8))
+    }
+
+    private func next() throws -> [String: Any] {
+        while true {
+            if let end = rest.firstIndex(of: 0x0A) {
+                let line = rest[..<end]
+                rest = Data(rest[(end + 1)...])
+                if let message = try JSONSerialization.jsonObject(with: line) as? [String: Any] { return message }
+                continue
+            }
+            var ready = pollfd(fd: output.fileHandleForReading.fileDescriptor, events: Int16(POLLIN), revents: 0)
+            guard poll(&ready, 1, 20_000) == 1 else { throw CommandFailure.timedOut }
+            let data = output.fileHandleForReading.availableData
+            guard !data.isEmpty else { throw CommandFailure.timedOut }
+            rest += data
+        }
+    }
+}
