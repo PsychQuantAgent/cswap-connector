@@ -111,6 +111,8 @@ final class SwitchAtCLITests {
 
         #expect(try run(["session-context"]).out.contains("    estimate: "))
         #expect(try run(["usage-update"]).code == 0)
+        // The session start has started one too. While that one reads, ours leaves the work to it.
+        for _ in 0..<200 where UsageStore(root: data).log()?.until == nil { usleep(50_000) }
         #expect(UsageStore(root: data).log()?.until != nil)
         #expect(UsageStore(root: data).readings().entries.map(\.email) == [from])
         #expect(try !FileManager.default.contentsOfDirectory(atPath: data.path).joined().contains("secret"))
