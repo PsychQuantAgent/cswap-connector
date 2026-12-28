@@ -8,6 +8,8 @@
 - [x] 2.1 [after: 1.1] `SwitchNoticeHook` for tool calls, prompts and session starts, following "A session and each of its agents are told", "A session that shows the new account is not told" and "Agents are left to their session"; it covers "Working sessions and agents are told once", "Idle sessions are told with the next prompt" and "A proposal from before the switch is dropped". Verify: `SwitchNoticeHookTests` passes.
 - [x] 2.2 [after: 2.1] The first lines of the wrapper and the `PostToolBatch` hook, following "Working sessions are told after a batch of tool calls"; they cover "The hook after tool calls costs almost nothing". Verify: `WrapperInstallTests` passes, and the wrapper is measured with a release build.
 
+- [x] 2.3 [after: 2.2] Hand over the input and the token as input, following "Input and token never go into arguments or an environment"; it covers "Hook input and token stay private". Verify: `WrapperInstallTests` compares the arguments, the environment and every byte of the input, for the installed and the development program, and `HookPrivacyTests` looks at what the program starts.
+
 ## 3. Sessions that were stopped
 
 - [x] 3.1 [after: 1.1] `StoppedSession`, `WakeUp` and `SessionInbox`, following "A session was stopped by the account that was left if window and reset are the same", "Two to seven minutes after the switch" and "The waiting process sleeps and looks at files"; they cover "Sessions stopped by the account that was left go on". Verify: `WakeUpTests` passes.

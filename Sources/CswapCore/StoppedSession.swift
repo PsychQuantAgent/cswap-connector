@@ -118,12 +118,13 @@ extension StoppedSession.Store {
 /// Claude Code documents the socket and the token for hooks that post to their own session, but not the form of the message.
 /// It is the one that Claude Code 2.1.358 shows in its debug log. If a later version drops it, nothing arrives, and the prompt hook says so.
 struct SessionInbox {
+    static let tokenVariable = "CLAUDE_CODE_MESSAGING_TOKEN"
     private let path: String
     private let token: String
 
     init?(environment: [String: String]) {
         guard let path = environment["CLAUDE_CODE_MESSAGING_SOCKET"], !path.isEmpty,
-              let token = environment["CLAUDE_CODE_MESSAGING_TOKEN"], !token.isEmpty else { return nil }
+              let token = environment[Self.tokenVariable], !token.isEmpty else { return nil }
         (self.path, self.token) = (path, token)
     }
 

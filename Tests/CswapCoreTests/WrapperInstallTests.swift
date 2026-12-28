@@ -61,7 +61,7 @@ final class WrapperInstallTests {
         }
     }
 
-    func start(_ executable: String, _ arguments: [String], input: String? = nil) throws -> Run {
+    func start(_ executable: String, _ arguments: [String], input: Data? = nil, variables: [String: String] = [:]) throws -> Run {
         let run = Run()
         run.process.executableURL = URL(fileURLWithPath: executable)
         run.process.arguments = arguments
@@ -69,11 +69,11 @@ final class WrapperInstallTests {
             "PATH": "\(root.path)/stubs:/usr/bin:/bin:/usr/sbin", "HOME": root.path,
             "CLAUDE_PLUGIN_DATA": data.path, "CLAUDE_PLUGIN_ROOT": plugin.path,
             "CLAUDE_CODE_SESSION_ID": "s1",
-        ]
+        ].merging(variables) { $1 }
         run.process.standardInput = FileHandle.nullDevice
         if let input {
             let file = root.appendingPathComponent("input-\(UUID().uuidString)")
-            try input.write(to: file, atomically: true, encoding: .utf8)
+            try input.write(to: file)
             run.process.standardInput = try FileHandle(forReadingFrom: file)
         }
         run.process.standardOutput = run.out
@@ -221,26 +221,88 @@ final class WrapperInstallTests {
     }
 
     func notice(_ input: String) throws -> String {
-        try start(plugin.appendingPathComponent("bin/cswap-connector-wrapper.sh").path, ["switch-notice"], input: input).finish().out
+        try start(plugin.appendingPathComponent("bin/cswap-connector-wrapper.sh").path, ["switch-notice"], input: Data(input.utf8)).finish().out
     }
 
     @Test func `Without a notice, or once it was seen, no program starts`() throws {
         _ = try wrapper("__install").finish()
         #expect(try notice(toolBatch()).isEmpty)
         try switchNow()
-        #expect(try notice(toolBatch()).hasPrefix("binary ran switch-notice "))
+        #expect(try notice(toolBatch()).hasPrefix("binary ran switch-notice\n"))
         try write("data/switch-notice/n1/seen-s1", "")
         #expect(try notice(toolBatch()).isEmpty)
-        #expect(try notice(toolBatch(agent: "x-7")).hasPrefix("binary ran switch-notice "))
+        #expect(try notice(toolBatch(agent: "x-7")).hasPrefix("binary ran switch-notice\n"))
         try write("data/switch-notice/n1/seen-s1.x-7", "")
         #expect(try notice(toolBatch(agent: "x-7")).isEmpty)
     }
 
-    @Test func `The program gets the whole input, also when it is long`() throws {
-        try write("release/cswap-connector", "#!/bin/sh\nprintf '%s' \"$2\"\ncat\n")
+    /// Writes down what other programs can see of it, its input, and what its own programs would inherit.
+    private func recorder() throws -> String {
+        let file = root.appendingPathComponent("recorder")
+        try write("recorder", """
+        #!/bin/sh
+        printf '%s\\n' "$@" > "\(root.path)/arguments"
+        env > "\(root.path)/environment"
+        cat > "\(root.path)/stdin"
+        """)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: file.path)
+        return file.path
+    }
+
+    /// The start is read by the wrapper and the rest by the program, so what is around character 4000 matters.
+    private var inputs: [String] {
+        let start = toolBatch(result: "")
+        let around = ["é", "界", "🙂", #"\\n"#, "\n", "\u{7f}", " "].flatMap { piece in
+            (3990...4001).map { toolBatch(result: String(repeating: "x", count: $0 - start.count) + String(repeating: piece, count: 12) + "secret") }
+        }
+        return around + [
+            toolBatch(result: "secret"), toolBatch(result: "secret") + "\n", "secret\n\n" + toolBatch() + "\n\n", " \t secret \\ \\\\ %s $HOME `x` ",
+            toolBatch(result: String(repeating: #"a\n\\é界 "#, count: 5000) + "secret"), "",
+        ]
+    }
+
+    @Test(arguments: [true, false], ["en_US.UTF-8", "C"])
+    func `The input reaches the program unchanged, and only as input`(development: Bool, language: String) throws {
+        let program = try recorder()
+        if development == false {
+            try write("release/cswap-connector", String(contentsOfFile: program, encoding: .utf8))
+            _ = try wrapper("__install").finish()
+        }
+        try switchNow()
+        // A variable that is exported already stays exported when a script sets it.
+        var variables = ["LC_ALL": language, "HEAD": "x", "FIELDS": "x", "AGENT": "x"]
+        if development { variables["CSWAP_CONNECTOR_BIN"] = program }
+        for input in inputs {
+            let result = try start(plugin.appendingPathComponent("bin/cswap-connector-wrapper.sh").path, ["switch-notice"],
+                                   input: Data(input.utf8), variables: variables).finish()
+            #expect(result.code == 0 && result.out.isEmpty && result.err.isEmpty)
+            #expect(lines(root.appendingPathComponent("arguments")) == ["switch-notice"])
+            #expect(try Data(contentsOf: root.appendingPathComponent("stdin")) == Data(input.utf8))
+            let environment = lines(root.appendingPathComponent("environment")).joined()
+            #expect(!environment.contains("secret") && !environment.contains("tool_calls"))
+        }
+    }
+
+    @Test func `A program that cannot be started gives no output and no error`() throws {
+        try write("release/cswap-connector", "#!/no/such/shell\n")
         _ = try wrapper("__install").finish()
         try switchNow()
-        for input in [toolBatch(), toolBatch(result: String(repeating: #"a\n\\é界 "#, count: 5000))] { #expect(try notice(input) == input) }
+        let result = try start(plugin.appendingPathComponent("bin/cswap-connector-wrapper.sh").path, ["switch-notice"], input: Data(toolBatch().utf8)).finish()
+        #expect(result.code == 0 && result.out.isEmpty && result.err.isEmpty)
+    }
+
+    @Test func `What the wrapper starts besides the program does not get the token of the session`() throws {
+        for tool in ["uname", "sed", "sw_vers"] {
+            try stub(tool, "echo \"\(tool) $(env)\" >> \"\(root.path)/tools\"; PATH=/usr/bin:/bin exec \(tool) \"$@\"")
+        }
+        try stub("curl", "echo \"curl $(env)\" >> \"\(root.path)/tools\"; exit 22")
+        let script = plugin.appendingPathComponent("bin/cswap-connector-wrapper.sh").path
+        _ = try start(script, ["stop-failure"], variables: ["CLAUDE_CODE_MESSAGING_TOKEN": "secret", "INBOX_TOKEN": "x"]).finish()
+        #expect(waitUntil { lines(root.appendingPathComponent("tools")).contains { $0.hasPrefix("curl") } })
+        #expect(!lines(root.appendingPathComponent("tools")).joined().contains("secret"))
+        // The hook process itself has it from Claude Code, and needs it.
+        _ = try start(script, ["stop-failure"], variables: ["CLAUDE_CODE_MESSAGING_TOKEN": "secret", "CSWAP_CONNECTOR_BIN": recorder()]).finish()
+        #expect(lines(root.appendingPathComponent("environment")).contains("CLAUDE_CODE_MESSAGING_TOKEN=secret"))
     }
 
     @Test func `Before the program is installed a notice is left for later`() throws {

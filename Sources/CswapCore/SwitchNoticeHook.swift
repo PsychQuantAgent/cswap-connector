@@ -84,13 +84,18 @@ public struct SwitchNoticeHook: Sendable {
         if stopped.save(session) { start(session.id) }
     }
 
-    /// Starts `wait-for-switch`, which goes on when the hook has ended.
-    public static func startWaiting(binary: String) -> (String) -> Void {
-        { id in _ = DetachedProcess.start(binary, ["wait-for-switch", id]) }
+    /// The secret of the session's inbox. The program removes it from its environment, so that nothing it starts gets it.
+    public static let tokenVariable = SessionInbox.tokenVariable
+
+    /// Starts `wait-for-switch`, which goes on when the hook has ended. It gets the token as input.
+    public static func startWaiting(binary: String, environment: [String: String]) -> (String) -> Void {
+        { id in _ = DetachedProcess.start(binary, ["wait-for-switch", id], input: environment[tokenVariable] ?? "") }
     }
 
-    /// The body of `wait-for-switch`.
-    public static func wait(root: URL, id: String, environment: [String: String]) { WakeUp.run(root: root, id: id, environment: environment) }
+    /// The body of `wait-for-switch`. `input` is what `startWaiting` gave it.
+    public static func wait(root: URL, id: String, input: Data, environment: [String: String]) {
+        WakeUp.run(root: root, id: id, environment: environment.merging([tokenVariable: String(decoding: input, as: UTF8.self)]) { $1 })
+    }
 
     // MARK: - Agents
 

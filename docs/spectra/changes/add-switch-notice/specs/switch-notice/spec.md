@@ -59,6 +59,15 @@ When there is no notice, or this reader has got it, the wrapper SHALL end withou
 - **WHEN** tool calls finish and there is no notice
 - **THEN** no program is started besides the wrapper itself
 
+### Requirement: Hook input and token stay private
+
+The input of a hook, the text of a prompt and the token of the session's inbox SHALL NOT be in the arguments or the environment of any process that the plugin starts, and SHALL NOT be stored or logged. The program SHALL get the input of the hook unchanged.
+
+#### Scenario: A notice after a tool call with a secret
+
+- **WHEN** tool calls finish, there is a new notice, and the result of a tool holds a secret
+- **THEN** the only argument of the program is `switch-notice`, and its input is byte for byte the input of the hook
+
 ### Requirement: Sessions stopped by the account that was left go on
 
 When the weekly or 5-hour limit stops a main session, the StopFailure hook SHALL start one waiting process for it. When a notice names the same window with the same reset, up to 60 seconds apart, and the stop was at most two minutes after the switch, this process SHALL send one message to its own session, at a random time 2 to 7 minutes after it has seen the notice. The message SHALL have the content of the notice and say that the session was stopped by that limit and can continue the interrupted task, and that stopped agents need a message from it. No other session SHALL get a message.

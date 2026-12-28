@@ -50,7 +50,8 @@ public struct UsageTracker: Sendable {
 
 /// Starts a program that goes on when this one ends.
 enum DetachedProcess {
-    static func start(_ path: String, _ arguments: [String]) -> (TimeInterval) -> Void {
+    /// `input` is for what no other program may see, at most a few hundred bytes. Without it the process has no input.
+    static func start(_ path: String, _ arguments: [String], input: String? = nil) -> (TimeInterval) -> Void {
         var actions: posix_spawn_file_actions_t?
         var attributes: posix_spawnattr_t?
         posix_spawn_file_actions_init(&actions)
@@ -61,6 +62,13 @@ enum DetachedProcess {
         }
         // Not the hook's output, or Claude Code would wait for it.
         for file in 0...2 as ClosedRange<Int32> { posix_spawn_file_actions_addopen(&actions, file, "/dev/null", O_RDWR, 0) }
+        var ends: [Int32] = [-1, -1]
+        defer { ends.filter { $0 >= 0 }.forEach { close($0) } }
+        if let input {
+            // It fits into the pipe, so this does not wait for the process to read it.
+            guard pipe(&ends) == 0, Array(input.utf8).withUnsafeBytes({ write(ends[1], $0.baseAddress, $0.count) }) == input.utf8.count else { return { _ in } }
+            posix_spawn_file_actions_adddup2(&actions, ends[0], 0)
+        }
         // Its own session, so that a signal to the hook does not reach it.
         posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETSID | POSIX_SPAWN_CLOEXEC_DEFAULT))
         let argv = ([path] + arguments).map { strdup($0) } + [nil]

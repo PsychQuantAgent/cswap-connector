@@ -130,6 +130,7 @@ func runSwitchAt(_ arguments: [String]) -> Int32 {
 }
 
 let environment = ProcessInfo.processInfo.environment
+unsetenv(SwitchNoticeHook.tokenVariable)
 let noticeHook = SwitchNoticeHook(root: pluginDataRoot(), environment: environment)
 let arguments = CommandLine.arguments.dropFirst()
 switch arguments.first {
@@ -145,7 +146,7 @@ case "session-context":
 case "stop-failure":
     let input = HookInput.read(from: readStdin())
     // First, because cswap can take seconds and this hook has eight.
-    noticeHook.stopped(input, start: SwitchNoticeHook.startWaiting(binary: Bundle.main.executablePath ?? ""))
+    noticeHook.stopped(input, start: SwitchNoticeHook.startWaiting(binary: Bundle.main.executablePath ?? "", environment: environment))
     emit(StopFailureHook.handle(error: input.error, sessionID: input.sessionID, reader: Reader(), store: PendingStore(root: pluginDataRoot())))
 case "pending-hint":
     let input = HookInput.read(from: readStdin())
@@ -157,10 +158,9 @@ case "pending-hint":
     emit(PendingHintHook.handle(sessionID: input.sessionID, store: PendingStore(root: pluginDataRoot()),
                                 question: PlanQuestion(root: pluginDataRoot(), label: agentLabel())))
 case "switch-notice":
-    // The wrapper has read the start of the input, to see whether a program is needed at all.
-    emit(noticeHook.afterTools(HookInput.read(from: Data((arguments.dropFirst().first ?? "").utf8) + readStdin())))
+    emit(noticeHook.afterTools(HookInput.read(from: readStdin())))
 case "wait-for-switch":
-    SwitchNoticeHook.wait(root: pluginDataRoot(), id: arguments.dropFirst().first ?? "", environment: environment)
+    SwitchNoticeHook.wait(root: pluginDataRoot(), id: arguments.dropFirst().first ?? "", input: readStdin(), environment: environment)
 case "mcp":
     await MCPServer.run(tracker)
 case "usage-update":

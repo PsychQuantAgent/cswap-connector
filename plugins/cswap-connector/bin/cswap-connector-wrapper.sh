@@ -26,7 +26,10 @@
 if [ "${1:-}" = "switch-notice" ]; then
   NOTICE="${CLAUDE_PLUGIN_DATA:-$HOME/.claude/plugins/data/cswap-connector}/switch-notice/current"
   [ -e "$NOTICE/notice.json" ] || exit 0
-  IFS= read -r -n 4000 HEAD
+  # Not exported, or every program below would get the input in its environment.
+  unset HEAD FIELDS AGENT
+  # Up to a NUL, which JSON never has: newlines are part of the input.
+  IFS= read -r -d '' -n 4000 HEAD
   FIELDS="${HEAD%%\"tool_calls\"*}"
   if [ "$FIELDS" != "$HEAD" ]; then
     case "$FIELDS" in
@@ -35,8 +38,20 @@ if [ "${1:-}" = "switch-notice" ]; then
     esac
     [ -e "$NOTICE/seen-${CLAUDE_CODE_SESSION_ID:-}$AGENT" ] && exit 0
   fi
-  set -- switch-notice "$HEAD"
 fi
+
+# Starts the program with the whole input: the part that was read, then the rest.
+# Only through stdin, because every user of this Mac can read arguments.
+hand_over() {
+  { printf '%s' "$HEAD"; cat; } 2>/dev/null | "$1" switch-notice 2>/dev/null
+  exit 0
+}
+
+# The token of the session's inbox is for the program only, also when a variable of this name is exported already.
+unset INBOX_TOKEN
+INBOX_TOKEN="${CLAUDE_CODE_MESSAGING_TOKEN:-}"
+unset CLAUDE_CODE_MESSAGING_TOKEN
+give_token() { [ -z "$INBOX_TOKEN" ] || export CLAUDE_CODE_MESSAGING_TOKEN="$INBOX_TOKEN"; }
 
 SUB="${1:-}"
 REPO="PsychQuantAgent/cswap-connector"
@@ -56,6 +71,8 @@ fail() {
 
 if [ -n "${CSWAP_CONNECTOR_BIN:-}" ]; then
   [ -x "$CSWAP_CONNECTOR_BIN" ] || fail "CSWAP_CONNECTOR_BIN is not executable"
+  [ "$SUB" = "switch-notice" ] && hand_over "$CSWAP_CONNECTOR_BIN"
+  give_token
   exec "$CSWAP_CONNECTOR_BIN" "$@"
 fi
 
@@ -189,6 +206,8 @@ if ! installed; then
   esac
 fi
 
+[ "$SUB" = "switch-notice" ] && hand_over "$BIN"
+give_token
 # The clean-up of another session can remove an old version at this moment. A
 # failed exec would end the script with an error; with execfail it goes on.
 shopt -s execfail 2>/dev/null

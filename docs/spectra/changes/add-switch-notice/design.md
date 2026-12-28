@@ -28,6 +28,10 @@ The folder holds the notice and one empty file for each reader that has seen it.
 
 `PostToolBatch` runs once after all tool calls of one step, before the next request, and takes `additionalContext`. `PostToolUse` would run once per call. The hook runs in every session, so the wrapper decides at its first lines: without a notice, one file test and the end. With a notice it reads the start of the input with a builtin of the shell, because only the input says whether the hook runs in an agent, and tests for the mark. The program starts once per reader. The hook is declared with `args`, so Claude Code starts the script without another shell.
 
+### Input and token never go into arguments or an environment
+
+The input of the hook holds tool calls and their results. Every user of the Mac can read the arguments of a process, and what is in its environment goes on to everything it starts. So the wrapper gives the program the part it has read and then the rest as input, and the variables that hold the part are not exported. The program removes the token of the session's inbox from its environment, and the waiting process gets it as input. The wrapper keeps the token from the tools it runs.
+
 ### A session and each of its agents are told
 
 An agent has a context of its own and does not see what its session was told. So the mark has the session id and, in an agent, its id. An agent that was started after the switch is left out: its log is newer than the notice.
