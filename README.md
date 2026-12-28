@@ -20,7 +20,7 @@ cswap-connector switch-at --status | --cancel
 ```
 
 - It compares `--at` with the higher of the 5-hour and 7-day windows. Per-model windows are not counted.
-- It never moves on to a third account and never switches back. If `cswap switch` fails, it tries again at the next read. It ends without switching if you switch by hand, if the target is full or its usage is unknown, or at `--until` (by default, the 7-day reset of `--from`).
+- It never moves on to a third account and never switches back. If `cswap switch` fails, or the target's usage cannot be read, it tries again at the next read. It ends without switching if you switch by hand, if the target is full or no longer in `cswap list`, or at `--until` (by default, the 7-day reset of `--from`).
 - The switch affects all Claude Code sessions on the machine.
 - Claude sets it up only when you name the target account and the threshold, and uses `--background`: a LaunchAgent keeps it running after the session closes and after a restart, and it removes itself when it ends. Only one can run at a time.
 - Ask Claude for its status, or to cancel it. The log is `switch-at.log` in the plugin's data directory. Cancel it before you uninstall the plugin, because uninstalling deletes the binary it runs.
@@ -47,7 +47,7 @@ On first use the plugin downloads its signed, notarized binary from this repo's 
 - The hooks and the MCP server run only `cswap list --json` and `cswap auto --once --dry-run --json`. Neither changes cswap's state.
 - `switch-at` also runs `cswap switch <email> --json`, and ends once that has succeeded. No hook and no MCP tool starts it.
 - Every failure (cswap missing, an error, a 5-second timeout, an unsupported version) produces at most one line and never blocks a session. `switch-at` is not a hook: it retries failed reads and reports its outcome in its exit code.
-- Writes only under the plugin data directory: the downloaded binary, and a short-lived proposal file per session that is deleted when delivered or after 30 minutes.
+- Writes only under the plugin data directory: the downloaded binary, and a short-lived proposal file per session that is deleted when delivered or after 30 minutes. The one exception is `switch-at --background`: besides its log and lock file there, it writes one LaunchAgent, `~/Library/LaunchAgents/com.psychquantagent.cswap-connector.switch-at.plist`, and removes it when it ends.
 - Sends nothing over the network itself, apart from downloading its own binary; cswap does its usual usage queries.
 
 ## Development

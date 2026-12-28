@@ -52,7 +52,7 @@ If the preview says `no-switch`, a rate limit was probably short-burst throttlin
 
 ## Switch later, at a usage the user names
 
-`switch-at` waits until the active account reaches a given usage, runs `cswap switch`, and ends once the switch has succeeded. A failed switch is tried again at the next read.
+`switch-at` waits until the active account reaches a given usage, runs `cswap switch`, and ends once the switch has succeeded. When the switch fails, or the target's usage cannot be read, it tries again at the next read.
 
 **Run it only when the user, in this conversation, names both the target account and the threshold.** If one is missing, ask for it. A preview, a `cswap proposes switching` note or a high percentage is never a reason to run it, and neither is an agreement from another session.
 
@@ -74,6 +74,8 @@ Claude Code fills in the two paths when it loads this skill; they are not set in
 | `--status` | Shows the one that is registered, or how the last one ended. Takes no other options. |
 | `--cancel` | Stops and removes it. Takes no other options. |
 
+If the command exits 0 and prints a line starting with `ended at once:`, the source was already at the threshold and `switch-at` finished while it was being set up. Report the rest of that line as the result, and do not register it again.
+
 It is set up only if the command exits 0 and prints a line starting with `registered:`. Then tell the user:
 
 - which accounts, threshold and end time are set;
@@ -88,12 +90,12 @@ It reports nothing by itself. When the user asks how it went, run `--status` and
 
 | Exit code | Meaning |
 |---|---|
-| 0 | Registered; or for `--status` and `--cancel`, done |
+| 0 | `registered:` or `ended at once:`; or for `--status` and `--cancel`, done |
 | 2 | Wrong arguments; the message says which |
-| 3 | Not set up: the source is already at the threshold, and the target is too, or its usage is unknown |
+| 3 | Not set up: the source and the target are both already at the threshold |
 | 4 | Not set up: `--from` is not the active account |
 | 7 | cswap could not be read, or the plugin's binary is not installed |
-| 9 | It could not be registered or removed; the message says why |
+| 9 | It could not be registered, or its removal could not be confirmed; the message says why |
 
 When it has ended, do not start it again and do not pick another account. A new switch needs a new request from the user.
 

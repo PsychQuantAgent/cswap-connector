@@ -37,6 +37,10 @@ Facts about cswap 1.x this design uses (read in its source, 2026-12-28):
 
 A reading counts only when `usageStatus` is `ok` and no counted window has passed its reset time. cswap can serve a measurement that is a few minutes old, so a high percentage from before a reset would otherwise cause a needless switch.
 
+### An unknown target is waited for
+
+When the source has reached the threshold but the target's usage cannot be trusted, `switch-at` logs that once and keeps reading. One failed usage request must not end a run that the user expects to last until it succeeds. It ends without switching only when the target is known to be full or is no longer in the list.
+
 ### The switch gets 120 seconds
 
 The reader's 5 s limit would end a slow switch halfway through writing credentials. 120 s is above the sum of cswap's own waits. The outcome is decided by reading the list again, not by the switch command's exit code.
@@ -53,6 +57,8 @@ The reader's 5 s limit would end a slow switch halfway through writing credentia
 - The program is the binary that registered it. The wrapper keeps it in `${CLAUDE_PLUGIN_DATA}/bin`, which survives plugin updates; the versioned plugin cache folder does not. An update replaces that file by renaming, so a running process is not affected and the next start uses the new version.
 - `PATH` starts with the folder where `cswap` was found at registration. The variables that decide which accounts cswap sees are passed on.
 - A resumed run does not give up on a failed first read, because at login cswap may not be readable yet.
+- `--background` and `--cancel` hold a file lock in the data directory, one per label, so that two sessions cannot remove each other's job. The run itself deletes its file without the lock and then waits at most 5 s for it, because `--background` may hold the lock while it waits for that run.
+- `launchctl print` exits with 113 when the job does not exist. Any other failure, or no answer, means that the state is unknown, and `--cancel` then never reports success.
 - Stopping it does not cut a switch halfway: Foundation starts `cswap` in a process group of its own, which launchd leaves alone.
 
 ### The first read validates the arguments
@@ -73,15 +79,15 @@ Every other subcommand still exits 0, because hooks must never block a session. 
 
 | Code | Last line starts with | Meaning |
 |---|---|---|
-| 0 | `switched:`, `would switch:` or `registered:` | The target is active; with `--dry-run`, it would switch now; with `--background`, it is registered |
+| 0 | `switched:`, `would switch:`, `registered:` or `ended at once:` | The target is active; with `--dry-run`, it would switch now; with `--background`, it is registered, or it already ended and the line says how |
 | 2 | `cswap-connector:` | Wrong arguments; nothing was watched |
-| 3 | `not switched:` | The target is at or above the threshold, or its usage is unknown |
+| 3 | `not switched:` | The target is at or above the threshold, or no longer in `cswap list` |
 | 4 | `not switched:` | The active account is no longer `--from` |
 | 5 | `not switched:` | `--until` passed |
 | 6 | `switch failed:` | Every attempt failed until `--until` passed |
 | 7 | `cswap-connector:` | cswap could not be read at the start, or the binary could not be installed |
 | 8 | `would keep waiting:` | `--dry-run` only |
-| 9 | `cswap-connector:` | The LaunchAgent could not be registered or removed |
+| 9 | `cswap-connector:` | The LaunchAgent could not be registered, or its removal could not be confirmed |
 
 Lines on stdout start with a local time and offset, before the text in the table. The lines of `--background`, `--status` and `--cancel` have no time. Codes 2, 7 and 9 print to stderr, without a time. Output is unbuffered.
 
