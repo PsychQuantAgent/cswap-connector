@@ -76,7 +76,9 @@ final class SwitchAtCLITests {
         let result = try run(["switch-at", "--account", from, "--account", to, "--at", "95", "--until", "2098-01-01T00:00:00+00:00", "--dry-run"],
                              environment: planEnvironment)
         #expect(result.code == 0)
-        #expect(result.out.contains("\n  1. a@example.com: 99% now, leaves at 99% (100% in the last hour before its 7-day reset)\n  2. b@example.com: 5% now, leaves at 95%\n"))
+        #expect(result.out.contains("\n  1. a@example.com: 99% now, 7-day reset "))
+        #expect(result.out.contains(", leaves at 95%\n"))
+        #expect(result.out.contains("\n  R10 the end time passes: "))
         #expect(result.out.contains(" would switch: to b@example.com now\n"))
         #expect(calls == ["list --json"])
     }
@@ -120,6 +122,31 @@ final class SwitchAtCLITests {
         #expect(calls.filter { $0.hasPrefix("switch") } == ["switch b@example.com --json"])
         #expect(store.load()?.switches.map(\.to) == [to])
         #expect(store.load()?.ended == nil)
+    }
+
+    @Test func `A question about a plan reaches the next prompt once, without cswap`() throws {
+        try installFakeCswap(list: Self.list(50), after: Self.list(50))
+        PlanQuestion(root: dir, label: "com.example.unused").write("the question")
+        #expect(try run(["pending-hint"], environment: planEnvironment).out == "the question\n\n\(PlanQuestion.instruction)\n")
+        #expect(try run(["pending-hint"], environment: planEnvironment).out == "")
+        #expect(calls.isEmpty)
+    }
+
+    @Test func `Rules are recorded without cswap, and mistakes have an exit code`() throws {
+        #expect(try run(["plan-rules", "--add", "leave b at 90", "--account", to, "--at", "90"], environment: planEnvironment).code == 0)
+        #expect(try run(["plan-rules", "--list"], environment: planEnvironment).out.hasPrefix("1. leave b at 90 [carried out with: --account b@example.com --at 90, "))
+        let wrong = try run(["plan-rules", "--remove", "7"], environment: planEnvironment)
+        #expect(wrong.code == 2)
+        #expect(wrong.err == "cswap-connector: there is no rule 7\n")
+        #expect(calls.isEmpty)
+    }
+
+    @Test func `Only a registered plan can be replaced`() throws {
+        try installFakeCswap(list: Self.list(50), after: Self.list(50))
+        let result = try run(["switch-at", "--account", from, "--account", to, "--replace", "--dry-run"], environment: planEnvironment)
+        #expect(result.code == 9)
+        #expect(result.err.contains("no plan is running that could be replaced"))
+        #expect(calls.isEmpty)
     }
 
     @Test func `The session start hook reports an ended run once`() throws {

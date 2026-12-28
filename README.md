@@ -28,27 +28,55 @@ cswap-connector switch-at --status | --cancel
 
 ### Use several accounts in order
 
-A plan is a list of two or more accounts, confirmed once and run by the same background watcher:
+A plan is a list of two or more accounts, agreed once and run by the same background watcher. You say which accounts to use and in which order. Claude proposes rules and an end time for that order, shows what could be lost and what happens in each case, and registers the plan only after you agree to the whole of it. The conversation follows [Foresay](https://github.com/kiki830621/foresay).
 
 ```
-cswap-connector switch-at --account <email> [--at <pct> | --at <time>] --account <email> [--at <pct> | --at <time>] ... [--until <time>] [--interval <seconds>] --background | --dry-run
+cswap-connector switch-at [--rules <name>] --account <email> [--at <pct> | --at <time>] [--after-reset keep|end] --account <email> ... [--until <time>] [--interval <seconds>] [--replace] --background | --dry-run
 ```
 
-For example, use a@example.com until it is full, then b@example.com up to 95%, then c@example.com:
+For example, use a@example.com until it is full or resets, then b@example.com up to 95%, then c@example.com:
 
 ```
 cswap-connector switch-at --account a@example.com --account b@example.com --at 95 --account c@example.com --until 2026-01-31T14:00:00+08:00 --background
 ```
 
-- The first account must be the active one. Each `--at` belongs to the account before it and says when to leave it:
-  - Without `--at`: at 99%. In the last hour before the account's 7-day reset, at 100% instead, because what is left would be lost at the reset.
-  - A usage: at exactly that percentage, also in the last hour.
-  - A time with a UTC offset: at that time, or earlier by the rule for no `--at`.
-- When the active account's condition is met, the plan switches to the first account in the list that it has not used yet and that is below its own limit (99% without a given usage). A full account is skipped, and can be used at a later switch once it has reset. An account whose usage cannot be read is not taken. If none can be taken, the plan waits. An account the plan has left is not used again.
-- The plan ends when it has switched to its last unused account, which then stays in use, when `--until` passes, when someone switches by hand, or with `--cancel`. It never switches back. A failed switch is tried again after 1, 2, 5 and then every 10 minutes, also across a restart.
-- `--dry-run` shows the whole plan and what would happen now. Without `--until` it uses the latest 7-day reset of the accounts and shows it; `--background` needs `--until` written out.
+The first account must be the active one. When is an account left?
+
+| | Left at |
+|---|---|
+| `--rules use-what-expires-first` (default) | 99%, or 100% in the last hour before its 7-day reset, and at the latest at that reset |
+| `--rules use-everything-up` | 100%, and at the latest at its 7-day reset |
+| `--at <pct>` after an account | exactly that usage; it stays in use over its reset |
+| `--at <time>` after an account, with a UTC offset | that time, or earlier at 99% (100% in the last hour before its reset) |
+
+What happens in each case:
+
+| Case | Result |
+|---|---|
+| An account meets its limit before its reset | One switch; its reset then changes nothing |
+| An account reaches its reset below its limit | A switch under both rule sets; with `--at` it stays |
+| The next account is full (99% without a given usage) | It is passed over, and can be used at a later switch once it has reset. If all are full, the plan stays on the account in use, also at its reset |
+| The usage of the next account cannot be read | Another free account is taken, or the plan waits |
+| cswap cannot be read, or the Mac sleeps | Decided at the next reading |
+| An account resets before its turn | With `--after-reset end` it moves to the end. Otherwise it keeps its place. If you had not chosen and another order can save more quota, Claude asks you once, at the next session start or prompt |
+| You switch by hand | The plan ends and never switches back |
+| A switch fails | Tried again after 1, 2, 5 and then every 10 minutes, also across a restart |
+| The end time passes | The plan ends without a switch |
+
+- The plan also ends when it has switched to its last unused account, which then stays in use, or with `--cancel`. An account the plan has left is not used again.
+- **The program never changes the accounts or their order.** `--replace` puts a new plan, which you have agreed to, in the place of the running one in one step. It starts from the account in use and cannot contain the others that were already used. If it cannot be registered, the running plan goes on.
+- `--dry-run` shows all of this for your accounts, with the questions that are open and what the order can lose. Without `--until` it uses the latest 7-day reset of the accounts; `--background` needs `--until` written out.
 - Progress is stored, so the plan goes on after a restart or a crash without repeating a switch. `--status` shows the current step and the state of every account.
 - One switch or one plan can be registered at a time.
+
+Claude can also keep your own rules for later plans, such as "leave b at 90%":
+
+```
+cswap-connector plan-rules --add <text> [--rules <name>] [--account <email>] [--at <pct or time>] [--after-reset keep|end]
+cswap-connector plan-rules --list | --remove <number>
+```
+
+They are stored on this Mac in your words, with the options that carry them out. A rule without options is a note, because the program cannot carry it out. A recorded rule never starts or changes a plan; it only goes into the next proposal.
 
 When a registered switch or plan has ended, the next Claude Code session start tells Claude once: each switch with its time and the usage read then, the skipped accounts, the accounts that were never used and why, and why it ended. This report starts with `cswap switch report:`.
 
@@ -89,7 +117,7 @@ On first use the plugin downloads its signed, notarized binary from this repo's 
 - For the estimate, it reads Claude Code's session logs (`~/.claude/projects`, or under `CLAUDE_CONFIG_DIR`) in a short background process that a session start, `cswap_usage` or `switch-at --status` starts. The first read covers 48 hours; later ones only what was added. It keeps times and numbers: use per minute, how far each file was read, hashes of request ids, and the percentages of the active account with its email address. It never stores, prints or sends prompts, replies, tool output, project names or paths.
 - `switch-at` also runs `cswap switch <email> --json`: once for a single switch, and once per step for a plan. No hook and no MCP tool starts it.
 - Every failure (cswap missing, an error, a 5-second timeout, an unsupported version) produces at most one line and never blocks a session. `switch-at` is not a hook: it retries failed reads and reports its outcome in its exit code.
-- Writes only under the plugin data directory: the downloaded binary, the data for the estimate (`usage-*`, up to 8 days), the progress of a plan, a report of how a registered switch or plan ended (deleted when shown), and a short-lived proposal file per session that is deleted when delivered or after 30 minutes. The one exception is `switch-at --background`: besides its log and lock file there, it writes one LaunchAgent, `~/Library/LaunchAgents/com.psychquantagent.cswap-connector.switch-at.plist`, and removes it when it ends.
+- Writes only under the plugin data directory: the downloaded binary, the data for the estimate (`usage-*`, up to 8 days), the progress of a plan, a question about a running plan and a report of how a registered switch or plan ended (both deleted when shown), your recorded rules for plans (`plan-rules.json`), and a short-lived proposal file per session that is deleted when delivered or after 30 minutes. The one exception is `switch-at --background`: besides its log and lock file there, it writes one LaunchAgent, `~/Library/LaunchAgents/com.psychquantagent.cswap-connector.switch-at.plist`, and removes it when it ends.
 - Sends nothing over the network itself, apart from downloading its own binary; cswap does its usual usage queries.
 
 ## Development

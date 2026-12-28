@@ -28,8 +28,11 @@ public struct EndReports: Sendable {
     }
 
     /// Makes room for a new run without losing a report nobody has seen.
-    func setAside() {
-        rename(url.path, root.appendingPathComponent("\(prefix)-\(UUID().uuidString).txt").path)
+    /// Returns where the report went, if there was one.
+    @discardableResult
+    func setAside() -> URL? {
+        let aside = root.appendingPathComponent("\(prefix)-\(UUID().uuidString).txt")
+        return rename(url.path, aside.path) == 0 ? aside : nil
     }
 
     /// Returns the waiting reports, oldest first, and removes them. Of several sessions that start at once, one gets each report.

@@ -117,7 +117,7 @@ struct PendingHintTests {
 
     @Test func `Pending hint never calls cswap`() {
         // The hook takes no Reader at all; this pins the signature.
-        let handle: (String?, PendingStore, Date) -> String = PendingHintHook.handle
-        #expect(handle("none", store, now).isEmpty)
+        let handle: (String?, PendingStore, PlanQuestion?, Date) -> String = PendingHintHook.handle
+        #expect(handle("none", store, nil, now).isEmpty)
     }
 }

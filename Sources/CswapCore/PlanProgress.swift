@@ -8,6 +8,8 @@ public enum PlanEnd: Codable, Equatable, Sendable {
     /// This account is active, and the plan did not put it there.
     case switchedByHand(String)
     case cancelled
+    /// The user agreed to another plan, which runs now.
+    case replaced
 }
 
 public struct SkippedAccount: Codable, Equatable, Sendable {
@@ -55,10 +57,18 @@ public struct PlanProgress: Codable, Equatable, Sendable {
     private(set) var retry = RetryWait()
     /// What the last read said about each account that was unused then.
     private(set) var lastRead: [String: String] = [:]
+    /// The 7-day reset of each account as last reported before it passed. One that has passed stays, so that
+    /// it is noticed at any later read, until the account is taken: then the next one counts.
+    private(set) var resets: [String: Date] = [:]
+    /// The resets of unused accounts that were looked at for a better order, so that each is asked about once.
+    private(set) var considered: [String: Date] = [:]
+    /// Accounts that plans replaced by this one had used.
+    let usedBefore: [String]
     public private(set) var ended: Ended?
 
-    init(plan: SwitchPlan, startedAt: Date) {
+    init(plan: SwitchPlan, startedAt: Date, usedBefore: [String] = []) {
         self.plan = plan
+        self.usedBefore = usedBefore
         current = plan.steps.first?.email ?? ""
         since = startedAt
     }
@@ -67,6 +77,27 @@ public struct PlanProgress: Codable, Equatable, Sendable {
     var unused: [SwitchPlan.Step] {
         let used = Set(switches.map(\.from) + [current])
         return plan.steps.filter { !used.contains($0.email) }
+    }
+
+    /// All accounts that were left, also by the plans this one replaced.
+    var left: [String] { usedBefore + switches.map(\.from) }
+
+    /// When this unused account has reset since it is in the plan, or nil.
+    func hasReset(_ email: String, _ now: Date) -> Date? { resets[email].flatMap { $0 <= now ? $0 : nil } }
+
+    /// The unused accounts in the order in which they are taken: the ones the user moves to the end after a reset
+    /// come last, in the order of their resets.
+    func queue(_ now: Date) -> [SwitchPlan.Step] {
+        let moved = unused.enumerated()
+            .compactMap { index, step in step.afterReset == .end ? hasReset(step.email, now).map { (step: step, at: $0, index: index) } : nil }
+            .sorted { ($0.at, $0.index) < ($1.at, $1.index) }.map(\.step)
+        return unused.filter { step in !moved.contains { $0.email == step.email } } + moved
+    }
+
+    func considering(_ resets: [String: Date]) -> PlanProgress {
+        var next = self
+        next.considered.merge(resets) { $1 }
+        return next
     }
 
     func trying(_ attempt: PlannedSwitch) -> PlanProgress {
@@ -113,6 +144,10 @@ public struct PlanProgress: Codable, Equatable, Sendable {
             let free = "free at \(PlanDecision.reading(step.email, accounts, now).text)"
             return (step.email, PlanDecision.obstacle(step, accounts, now) ?? free)
         })
+        for step in plan.steps where next.resets[step.email].map({ $0 > now }) ?? true {
+            guard let reported = PlanDecision.weekly(accounts.first(where: { $0.email == step.email }), now)?.reset else { continue }
+            next.resets[step.email] = reported
+        }
         return next
     }
 
@@ -127,6 +162,8 @@ public struct PlanProgress: Codable, Equatable, Sendable {
         next.retry = RetryWait()
         next.current = email
         next.since = made.startedAt
+        // A reset before its turn does not count for its time in use.
+        if hasReset(email, made.startedAt) != nil { next.resets[email] = nil }
         return next
     }
 
@@ -144,6 +181,7 @@ public struct PlanProgress: Codable, Equatable, Sendable {
         case .deadline: return "the deadline \(SwitchAt.timestamp(plan.until)) passed"
         case .switchedByHand(let active): return "\(active) is active instead of \(current), so someone switched by hand"
         case .cancelled: return "it was cancelled"
+        case .replaced: return "a new plan took its place"
         case nil: return "it has not ended"
         }
     }
@@ -184,13 +222,14 @@ public struct PlanProgress: Codable, Equatable, Sendable {
 
     private func state(of step: SwitchPlan.Step) -> String {
         if step.email == current {
-            return ended == nil ? "in use, leaves at \(step.leave.text)" : "in use when the plan ended"
+            return ended == nil ? "in use, leaves at \(step.leave.text(reset: resets[step.email]))" : "in use when the plan ended"
         }
         if let left = switches.first(where: { $0.from == step.email }) {
             return "used, left \(SwitchAt.timestamp(left.startedAt)) at \(left.fromUsed)"
         }
         guard ended == nil else { return "never used, \(read(step))" }
-        let unused = "not used yet, \(lastRead[step.email] == nil ? "" : read(step) + ", ")leaves at \(step.leave.text)"
+        let place = step.afterReset == .end ? ", moves to the end after a reset before its turn" : ""
+        let unused = "not used yet, \(lastRead[step.email] == nil ? "" : read(step) + ", ")leaves at \(step.leave.text)\(place)"
         for made in switches.reversed() {
             guard let skipped = made.skipped.first(where: { $0.email == step.email }) else { continue }
             return "skipped \(SwitchAt.timestamp(made.startedAt)) (\(skipped.reason)), \(unused)"

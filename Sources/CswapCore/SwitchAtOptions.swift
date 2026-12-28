@@ -50,8 +50,8 @@ public enum SwitchAtCommand: Equatable, Sendable {
     /// Started by launchd from a LaunchAgent that `register` wrote.
     case resume(SwitchAtOptions)
     /// A dry run; without `until`, the account list decides it.
-    case previewPlan(steps: [SwitchPlan.Step], until: Date?, interval: TimeInterval)
-    case registerPlan(SwitchPlan)
+    case previewPlan(steps: [SwitchPlan.Step], until: Date?, interval: TimeInterval, replace: Bool = false)
+    case registerPlan(SwitchPlan, replace: Bool = false)
     /// Started by launchd, like `resume`.
     case resumePlan(SwitchPlan)
     case status
@@ -69,21 +69,29 @@ public enum SwitchAtCommand: Equatable, Sendable {
 
         var values: [String: String] = [:]
         var flags: Set<String> = []
+        var replace = false
         // The accounts of a plan, each with the `--at` that follows it.
-        var accounts: [(email: String, at: String?)] = []
+        var accounts: [PlanAccount] = []
         var rest = arguments[...]
         while let name = rest.popFirst() {
             switch name {
             case "--dry-run", "--background", "--registered":
                 flags.insert(name)
-            case "--account", "--from", "--to", "--at", "--until", "--interval":
+            case "--replace":
+                replace = true
+            case "--account", "--from", "--to", "--at", "--until", "--interval", "--rules", "--after-reset":
                 guard let value = rest.popFirst(), !value.hasPrefix("--") else { return fail("\(name) needs a value") }
                 if name == "--account" {
                     guard !accounts.contains(where: { $0.email == value }) else { return fail("--account \(value) is given twice") }
-                    accounts.append((value, nil))
+                    accounts.append(PlanAccount(email: value))
                 } else if name == "--at", let last = accounts.last {
                     guard last.at == nil else { return fail("--at is given twice for \(last.email)") }
                     accounts[accounts.count - 1].at = value
+                } else if name == "--after-reset" {
+                    guard let last = accounts.last else { return fail("--after-reset must follow the --account it belongs to") }
+                    guard last.afterReset == nil else { return fail("--after-reset is given twice for \(last.email)") }
+                    guard let choice = AfterReset(rawValue: value) else { return fail("--after-reset must be keep or end") }
+                    accounts[accounts.count - 1].afterReset = choice
                 } else if values.updateValue(value, forKey: name) != nil {
                     return fail("\(name) is given twice")
                 }
@@ -92,7 +100,8 @@ public enum SwitchAtCommand: Equatable, Sendable {
             }
         }
         if flags.count > 1 { return fail("\(flags.sorted().joined(separator: " and ")) cannot be combined") }
-        if !accounts.isEmpty { return parsePlan(accounts, values, flags, now: now) }
+        if !accounts.isEmpty { return parsePlan(accounts, values, flags, replace: replace, now: now) }
+        if replace || values["--rules"] != nil { return fail("\(replace ? "--replace" : "--rules") is only for a plan") }
 
         guard let from = values["--from"] else { return fail("--from is required") }
         guard let to = values["--to"] else { return fail("--to is required") }
@@ -128,8 +137,14 @@ public enum SwitchAtCommand: Equatable, Sendable {
 
     private static let timeFormat = "an ISO 8601 time with an offset, such as 2026-01-31T14:00:00+08:00"
 
+    private struct PlanAccount {
+        let email: String
+        var at: String?
+        var afterReset: AfterReset?
+    }
+
     private static func parsePlan(
-        _ accounts: [(email: String, at: String?)], _ values: [String: String], _ flags: Set<String>, now: Date
+        _ accounts: [PlanAccount], _ values: [String: String], _ flags: Set<String>, replace: Bool, now: Date
     ) -> Result<SwitchAtCommand, SwitchAtArgumentError> {
         func fail(_ message: String) -> Result<SwitchAtCommand, SwitchAtArgumentError> {
             .failure(SwitchAtArgumentError(message: message))
@@ -137,13 +152,17 @@ public enum SwitchAtCommand: Equatable, Sendable {
         if values["--from"] != nil || values["--to"] != nil { return fail("--account cannot be combined with --from or --to") }
         if values["--at"] != nil { return fail("in a plan, --at must follow the --account it belongs to") }
         guard accounts.count > 1 else { return fail("a plan needs two or more --account") }
+        guard let rules = PlanRules(rawValue: values["--rules"] ?? PlanRules.expiringFirst.rawValue) else {
+            return fail("--rules must be \(PlanRules.allCases.map(\.rawValue).joined(separator: " or "))")
+        }
 
         let registered = flags.contains("--registered")
         var steps: [SwitchPlan.Step] = []
-        for (email, at) in accounts {
+        for account in accounts {
+            let (email, at) = (account.email, account.at)
             let leave: LeaveCondition
             if at == nil {
-                leave = .standard
+                leave = rules.leave
             } else if let percent = at.flatMap(Double.init), SwitchAtOptions.thresholds.contains(percent) {
                 leave = .usage(percent)
             } else if let time = at.flatMap(AccountsBlock.parseDate) {
@@ -152,10 +171,10 @@ public enum SwitchAtCommand: Equatable, Sendable {
             } else {
                 return fail("--at must be a number from 40 to 99.9, or in a plan \(timeFormat)")
             }
-            steps.append(SwitchPlan.Step(email: email, leave: leave))
+            steps.append(SwitchPlan.Step(email: email, leave: leave, afterReset: account.afterReset))
         }
         return parseTimes(values, registered: registered, now: now).flatMap { until, interval in
-            if flags.contains("--dry-run") { return .success(.previewPlan(steps: steps, until: until, interval: interval)) }
+            if flags.contains("--dry-run") { return .success(.previewPlan(steps: steps, until: until, interval: interval, replace: replace)) }
             guard registered || flags.contains("--background") else { return fail("a plan needs --background or --dry-run") }
             // The user agreed to a deadline that was shown; a default computed now could be another one.
             guard let until else {
@@ -163,7 +182,7 @@ public enum SwitchAtCommand: Equatable, Sendable {
             }
             let plan = SwitchPlan(steps: steps, until: until, interval: interval)
             if let error = plan.lateLeaveTime { return .failure(error) }
-            return .success(registered ? .resumePlan(plan) : .registerPlan(plan))
+            return .success(registered ? .resumePlan(plan) : .registerPlan(plan, replace: replace))
         }
     }
 }

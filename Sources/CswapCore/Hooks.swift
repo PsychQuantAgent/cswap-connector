@@ -24,7 +24,7 @@ public func failOpenLine(_ failure: ReaderFailure) -> String {
 public enum SessionContext {
     /// Returns the hook's stdout JSON. Never throws; failures become one line.
     /// Also hands over, once, how a registered switch or plan ended.
-    public static func output(reader: Reader, block: AccountsBlock = AccountsBlock(), reports: EndReports? = nil, tracker: UsageTracker? = nil) -> String {
+    public static func output(reader: Reader, block: AccountsBlock = AccountsBlock(), reports: EndReports? = nil, question: PlanQuestion? = nil, tracker: UsageTracker? = nil) -> String {
         let (reading, estimate) = tracker?.estimate(quick: true) { reader.accounts() } ?? (reader.accounts(), nil)
         var context: String
         switch reading {
@@ -34,6 +34,7 @@ public enum SessionContext {
         // After the read, which can take 5 s: a hook that is stopped there must not have taken a report.
         let ended = reports?.take() ?? []
         if !ended.isEmpty { context = ([context] + ended + [EndReports.instruction]).joined(separator: "\n\n") }
+        if let asked = question?.take() { context += "\n\n" + asked }
         return jsonString([
             "hookSpecificOutput": [
                 "hookEventName": "SessionStart",
@@ -133,7 +134,12 @@ public enum StopFailureHook {
 
 public enum PendingHintHook {
     /// Handles a UserPromptSubmit event. Never runs cswap.
-    public static func handle(sessionID: String?, store: PendingStore, now: Date = Date()) -> String {
+    /// Also hands over a question of the running plan, to whichever session asks first.
+    public static func handle(sessionID: String?, store: PendingStore, question: PlanQuestion? = nil, now: Date = Date()) -> String {
+        [proposal(sessionID: sessionID, store: store, now: now), question?.take() ?? ""].filter { !$0.isEmpty }.joined(separator: "\n\n")
+    }
+
+    private static func proposal(sessionID: String?, store: PendingStore, now: Date) -> String {
         guard let sessionID else { return "" }
         let url = store.pendingURL(sessionID)
         // Read this session's proposal before sweeping, so the 30-minute check

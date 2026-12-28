@@ -10,9 +10,10 @@ func makePlan(_ leaves: [LeaveCondition] = [.usage(99), .usage(99), .usage(99)],
 }
 
 /// The accounts a, b and c at these percentages of their 7-day windows. nil means unreadable usage.
-func planUsage(active: String?, _ used: [Double?], firstResets: String? = farReset) -> String {
+func planUsage(active: String?, _ used: [Double?], firstResets: String? = farReset, resets: [String: Date?] = [:]) -> String {
     listJSON(active: active, zip([a, b, c], used).map {
-        Row(email: $0, seven: $1 ?? 50, status: $1 == nil ? "unavailable" : "ok", sevenResets: $0 == a ? firstResets : farReset)
+        Row(email: $0, seven: $1 ?? 50, status: $1 == nil ? "unavailable" : "ok",
+            sevenResets: resets[$0].map { $0.map(SwitchAt.timestamp) } ?? ($0 == a ? firstResets : farReset))
     })
 }
 
@@ -30,6 +31,9 @@ final class PlanHarness: CommandRunner, @unchecked Sendable {
     var used: [Double?] = [50, 5, 5]
     /// The 7-day reset of a.
     var firstResets: String? = farReset
+    /// The 7-day resets of any account, instead of a far one. nil: cswap gives none.
+    var resets: [String: Date?] = [:]
+    private(set) var questions: [String] = []
     var readable = true
     var behaviour: [SwitchBehaviour] = []
     /// Runs before each read, to move usage or time on.
@@ -45,7 +49,7 @@ final class PlanHarness: CommandRunner, @unchecked Sendable {
             if reads > 10_000 { fatalError("the plan never ends") }
             beforeRead()
             guard readable else { throw CommandFailure.timedOut }
-            return CommandResult(exitCode: 0, stdout: Data(planUsage(active: active, used, firstResets: firstResets).utf8))
+            return CommandResult(exitCode: 0, stdout: Data(planUsage(active: active, used, firstResets: firstResets, resets: resets).utf8))
         }
         let target = arguments[1]
         switches.append(target)
@@ -65,7 +69,7 @@ final class PlanHarness: CommandRunner, @unchecked Sendable {
     }
 
     @discardableResult
-    func resume(_ plan: SwitchPlan = makePlan()) -> PlanProgress { subject.resume(plan, store: store) }
+    func resume(_ plan: SwitchPlan = makePlan()) -> PlanProgress { subject.resume(plan, store: store, ask: { self.questions.append($0) }) }
 
     func at(_ hours: Double) -> Bool { clock >= start + hours * 3600 }
 }

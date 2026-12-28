@@ -16,6 +16,9 @@ Shows [claude-swap](https://github.com/realiti4/claude-swap) (`cswap`) account u
 | `switch-at`: one switch to a named account at a given usage (`SwitchAt`, `SwitchDecision`, `AccountSwitcher`) | subcommand | done |
 | `switch-at --background`: keeps it running outside the session as a one-shot LaunchAgent (`SwitchAgent`) | subcommand, launchd | done |
 | `switch-at --account … --account …`: a plan of several switches in order (`SwitchPlan`, `PlanDecision`, `PlanProgress`, `SwitchPlanRun`) | subcommand, launchd | done |
+| Rules, open questions and losses of a proposed plan (`PlanProposal`, `PlanOutlook`); shown by `--dry-run` | subcommand | done |
+| A question about a running plan, handed over once at a session start or prompt (`PlanQuestion`) | hook | done |
+| `plan-rules`: the user's own rules for plans, as local notes (`RecordedRules`) | subcommand | done |
 | How a registered switch or plan ended, shown once at the next session start (`EndReports`) | hook | done |
 | Estimate of when the active account runs out (`UsageTracker`; `usage-update` reads the session logs in its own process) | hook, mcp, subcommand | done |
 | `schemaVersion` guard, 5 s timeout, fail-open messages (`Reader`) | shared | done |
@@ -25,8 +28,12 @@ All entry points are subcommands of one Swift binary (`Sources/`), reached throu
 ## Boundaries
 
 - Never reimplement cswap's switching or ranking; call its JSON interface.
-- Never switch accounts without the user's agreement. For `switch-at`, that means the user named the target account and the threshold in the conversation. For a plan, it means the user confirmed the whole plan, with its end time.
+- Never switch accounts without the user's agreement. For `switch-at`, that means the user named the target account and the threshold in the conversation. For a plan, it means the user confirmed the whole plan, with its end time. The program never changes the accounts or their order; `PlanQuestion` only asks.
 - `PlanDecision.decide` is a pure function of the plan, its stored progress, one reading and the time. Keep it that way, and let nothing but cswap's usage and reset times reach it: no projection decides a switch.
+- A recorded rule is never agreement to a plan. `RecordedRulesTests` checks that nothing but the command line reads them.
+- `PlanOutlook` compares orders for the user, from reported usage and reset times only. It never reaches `PlanDecision`.
+- An account is left at the reset stored in `PlanProgress.resets`, because after a reset cswap reports the next one.
+- `--replace` stops the running plan first and restarts it if anything fails. Two watchers must never run at once.
 - A plan stores an attempt before it runs `cswap switch`. That is how it tells its own switch from a manual one after a crash.
 - Only `AccountSwitcher` runs `cswap switch`; `ReaderTests` scans the sources for it. No hook starts `switch-at`, and no MCP tool switches.
 - A LaunchAgent written by an older version starts the binary of the current one after an update, so `--registered` and its arguments must keep working, and so must the stored `*.plan.json`.
@@ -34,11 +41,11 @@ All entry points are subcommands of one Swift binary (`Sources/`), reached throu
 - Failed switches are spaced out by `RetryWait` (1, 2, 5, then every 10 minutes), because frequent switching can get accounts flagged. Never retry a switch at every read. For the same reason, tests and manual checks never run a real switch; see the root `CLAUDE.md`.
 - The estimate is for display. `UsageEstimateTests` checks that no deciding file names it.
 - `SessionLogReader` is the only code that sees session logs. It passes on a time, a hash and a number; never store or print anything else from them, also not in an error message.
-- `pending-hint` runs at every prompt: it reads one small file and starts nothing.
+- `pending-hint` runs at every prompt: it reads at most two small files and starts nothing.
 - Before you change the method, bins or bandwidths of `UsagePace`, run `replay-evaluation`. Publish only relative errors, never your own totals or dates.
 - Kernel regression and GCV come from `StatSwiftNonparametricRegression`. Do not copy them here. When its revision changes, check `THIRD-PARTY-NOTICES.md`.
 - No dependency from claude-hot-limit on this plugin (limiter integration is claude-hot-limit#43).
-- Fail open: missing cswap, errors, timeouts or a `schemaVersion` mismatch produce at most one line, never a blocked session. `switch-at` is not a hook: it has its own exit codes, and the wrapper exits 7 for it instead of 0.
+- Fail open: missing cswap, errors, timeouts or a `schemaVersion` mismatch produce at most one line, never a blocked session. `switch-at` and `plan-rules` are not hooks: they have their own exit codes, and the wrapper exits 7 for them instead of 0.
 
 ## Development
 

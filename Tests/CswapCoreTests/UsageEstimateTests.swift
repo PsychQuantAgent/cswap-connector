@@ -218,7 +218,7 @@ struct UsageEstimateTests {
     @Test func `Nothing that decides a switch knows the estimate`() throws {
         let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Sources/CswapCore")
-        for file in ["SwitchDecision", "SwitchAt", "SwitchAtOptions", "SwitchPlan", "PlanDecision", "PlanProgress", "SwitchPlanRun", "AccountSwitcher", "RetryWait", "AgentJob"] {
+        for file in ["SwitchDecision", "SwitchAt", "SwitchAtOptions", "SwitchPlan", "PlanDecision", "PlanProgress", "SwitchPlanRun", "AccountSwitcher", "RetryWait", "AgentJob", "PlanOutlook", "PlanProposal", "PlanQuestion", "RecordedRules"] {
             let text = try String(contentsOf: sources.appendingPathComponent("\(file).swift"), encoding: .utf8)
             for name in ["UsageEstimate", "UsagePace", "UsageTracker", "UsageStore", "UsageLog", "UsageCalibration", "onRead"] {
                 #expect(!text.contains(name), "\(name) in \(file).swift")

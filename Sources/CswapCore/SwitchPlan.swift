@@ -1,13 +1,33 @@
 import Foundation
 
+/// The named rules for the accounts of a plan that have no condition of their own.
+public enum PlanRules: String, CaseIterable, Codable, Sendable {
+    case expiringFirst = "use-what-expires-first"
+    case everything = "use-everything-up"
+
+    var leave: LeaveCondition { self == .everything ? .useUp : .standard }
+    var text: String { rawValue.replacingOccurrences(of: "-", with: " ") }
+}
+
+/// What happens to an account that resets before its turn.
+public enum AfterReset: String, CaseIterable, Codable, Sendable {
+    case keep
+    case end
+
+    var text: String { self == .keep ? "keeps its place" : "moves to the end" }
+}
+
 /// When a plan leaves an account.
 public enum LeaveCondition: Codable, Equatable, Sendable {
     /// Nothing was given: at 99%. In the last hour before the account's 7-day reset at 100%,
-    /// because what is left then would be lost.
+    /// because what is left then would be lost. At the latest at that reset, so that the next
+    /// account is used before its own quota expires.
     case standard
+    /// At 100% at any time, and at the latest at the account's 7-day reset.
+    case useUp
     /// At exactly this usage, also in the last hour.
     case usage(Double)
-    /// At this time, or earlier when the standard condition is met: staying on a full account would block the user.
+    /// At this time, or earlier at the usage of the standard condition: staying on a full account would block the user.
     case time(Date)
 
     static let standardLimit = 99.0
@@ -23,9 +43,12 @@ public enum LeaveCondition: Codable, Equatable, Sendable {
     /// The usage at which the account in use is left. `weeklyReset` is nil when cswap gives none.
     func limit(weeklyReset: Date?, now: Date) -> Double {
         if case .usage(let percent) = self { return percent }
+        if self == .useUp { return Self.lastHourLimit }
         guard let left = weeklyReset?.timeIntervalSince(now), left > 0, left <= Self.lastHour else { return Self.standardLimit }
         return Self.lastHourLimit
     }
+
+    var leavesAtReset: Bool { self == .standard || self == .useUp }
 
     var time: Date? {
         if case .time(let date) = self { return date }
@@ -35,16 +58,22 @@ public enum LeaveCondition: Codable, Equatable, Sendable {
     /// The value of `--at`, or nil when nothing was given.
     var argument: String? {
         switch self {
-        case .standard: return nil
+        case .standard, .useUp: return nil
         case .usage(let percent): return String(percent)
         case .time(let date): return SwitchAt.timestamp(date)
         }
     }
 
-    var text: String {
+    var text: String { text(reset: nil) }
+
+    /// With the reset time, when it is known.
+    func text(reset: Date?) -> String {
+        let atReset = ", at the latest at \(reset.map { "its 7-day reset \(SwitchAt.timestamp($0))" } ?? "that reset")"
         let standard = "\(AccountsBlock.formatPercent(Self.standardLimit)) (\(AccountsBlock.formatPercent(Self.lastHourLimit)) in the last hour before its 7-day reset)"
         switch self {
-        case .standard: return standard
+        case .standard: return standard + atReset
+        case .useUp:
+            return "\(AccountsBlock.formatPercent(Self.lastHourLimit))" + (reset == nil ? ", at the latest at its 7-day reset" : atReset)
         case .usage(let percent): return AccountsBlock.formatPercent(percent)
         case .time(let date): return "\(SwitchAt.timestamp(date)), or earlier at \(standard)"
         }
@@ -56,6 +85,14 @@ public struct SwitchPlan: Codable, Equatable, Sendable {
     public struct Step: Codable, Equatable, Sendable {
         public let email: String
         public let leave: LeaveCondition
+        /// nil: the user did not choose. The account then keeps its place, and a reset raises a question.
+        public var afterReset: AfterReset?
+
+        public init(email: String, leave: LeaveCondition, afterReset: AfterReset? = nil) {
+            self.email = email
+            self.leave = leave
+            self.afterReset = afterReset
+        }
     }
 
     /// Two or more different accounts; the first is the active one at registration.
@@ -65,9 +102,12 @@ public struct SwitchPlan: Codable, Equatable, Sendable {
 
     /// The command line that launchd runs.
     var registeredArguments: [String] {
-        steps.flatMap { ["--account", $0.email] + ($0.leave.argument.map { ["--at", $0] } ?? []) }
+        ["--rules", rules.rawValue] + steps.flatMap(\.arguments)
             + ["--until", SwitchAt.timestamp(until), "--interval", String(interval), "--registered"]
     }
+
+    /// The rules of the accounts without a condition of their own.
+    var rules: PlanRules { steps.contains { $0.leave == .useUp } ? .everything : .expiringFirst }
 
     var text: String {
         "a plan of \(steps.count) accounts (\(steps.map(\.email).joined(separator: ", "))), until \(SwitchAt.timestamp(until))"
@@ -81,5 +121,11 @@ public struct SwitchPlan: Codable, Equatable, Sendable {
     var lateLeaveTime: SwitchAtArgumentError? {
         steps.first { ($0.leave.time ?? .distantPast) >= until }
             .map { SwitchAtArgumentError(message: "the leave time of \($0.email) is not before --until") }
+    }
+}
+
+extension SwitchPlan.Step {
+    var arguments: [String] {
+        ["--account", email] + (leave.argument.map { ["--at", $0] } ?? []) + (afterReset.map { ["--after-reset", $0.rawValue] } ?? [])
     }
 }

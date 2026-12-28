@@ -31,10 +31,11 @@ public struct SwitchAt {
     usage: cswap-connector switch-at --from <email> --to <email> --at <pct>
                                      [--until <time>] [--interval <seconds>]
                                      [--background | --dry-run]
-           cswap-connector switch-at --account <email> [--at <pct> | --at <time>]
-                                     --account <email> [--at <pct> | --at <time>] ...
+           cswap-connector switch-at --account <email> [--at <pct> | --at <time>] [--after-reset keep|end]
+                                     --account <email> [...] ...
+                                     [--rules use-what-expires-first | use-everything-up]
                                      [--until <time>] [--interval <seconds>]
-                                     --background | --dry-run
+                                     [--replace] --background | --dry-run
            cswap-connector switch-at --status | --cancel
 
     One switch (--from, --to)
@@ -48,19 +49,32 @@ public struct SwitchAt {
 
     A plan (two or more --account, in order)
 
-    Starts on the first account, which must be the active one. Each --at belongs to
-    the --account before it: a usage at which to leave that account, or a time.
-    Without --at, the account is left at 99, or at 100 in the last hour before its
-    7-day reset, because what is left then would be lost. A usage given with --at
-    also holds in the last hour. With a time, the account is left at that time, or
-    earlier by the rule for no --at. Then the plan switches to the first account in
-    the list that it has not used yet and that is below its own limit (99 without a
-    given usage). A full account is passed over and can be taken at a later switch,
-    once its window has reset. An account whose usage cannot be read is not taken.
-    While no account can be taken, the plan waits. A failed switch is tried again
-    after 1, 2, 5 and then every 10 minutes. The plan ends when it has switched to
-    its last unused account, when --until passes, when someone switches by hand, or
-    with --cancel.
+    Starts on the first account, which must be the active one, and keeps the order
+    given. --rules says when an account without --at is left:
+
+      use-what-expires-first   (default) at 99, or at 100 in the last hour before its
+                               7-day reset, and at the latest at that reset
+      use-everything-up        at 100, and at the latest at its 7-day reset
+
+    Each --at belongs to the --account before it and replaces these rules for that
+    account: a usage, which holds exactly, or a time, or earlier at 99 (100 in the last
+    hour before the reset). Then the plan switches to the first account in the list that
+    it has not used yet and that is below its own limit (99 without a given usage). A
+    full account is passed over and can be taken at a later switch, once its window has
+    reset. An account whose usage cannot be read is not taken. While no account can be
+    taken, the plan stays on the one in use, also at its reset. A failed switch is tried
+    again after 1, 2, 5 and then every 10 minutes. The plan ends when it has switched to
+    its last unused account, when --until passes, when someone switches by hand, or with
+    --cancel.
+
+    --after-reset says what happens to an account that resets before its turn: keep
+    its place (also without this option), or move to the end. Without it, such a reset
+    can raise a question for the user, which waits for the next session start or
+    prompt; the plan goes on unchanged.
+
+    --replace puts the new plan in the place of the running one. It starts from the
+    account in use and cannot contain others that the running plan has used. If the new
+    plan cannot be registered, the running one goes on.
 
     Options
 
@@ -73,7 +87,8 @@ public struct SwitchAt {
       --background  keep watching after this terminal or session closes, also
                     after a restart; launchd runs it, one switch or plan at a
                     time, and it removes itself when it ends
-      --dry-run     read once, print what it would do now, and exit
+      --dry-run     read once, print what it would do now, and exit; for a plan, also
+                    what the user has to choose and what happens in each case
       --status      show the one started with --background, and how far a plan is
       --cancel      stop and remove it; a switch already running still finishes
 
