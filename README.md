@@ -23,7 +23,7 @@ cswap-connector queue switch <account>
 cswap-connector queue pause | resume | stop
 ```
 
-**Which account.** `<account>` is the number in `cswap list` (not the place in the queue), the alias or the email address. Two accounts can have one email address, for example a personal one and one of a team. Then the email address alone is refused, and the answer names both with their numbers. Such accounts are shown with their plan, as in `a@example.com (Team)`, or with their number when the plans are the same.
+**Which account.** `<account>` is the number in `cswap list` (not the place in the queue), the alias or the email address. `queue show` prints that number as `account 3`. Two accounts can have one email address, for example a personal one and one of a team. Then the email address alone is refused, and the answer names both with their numbers. Such accounts are shown with their plan, as in `a@example.com (Team)`, or with their number when the plans are the same.
 
 **Order.** The account whose week resets first comes first. An account whose week has reset goes to the end. A full account is passed over and keeps its place. The order changes only like this, or when you change it. If a reset comes at another time than expected, the queue asks whether you want the new order.
 

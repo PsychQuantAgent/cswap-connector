@@ -73,7 +73,7 @@ enum QueueText {
         for (index, entry) in queue.accounts.enumerated() {
             let mark = queue.isInUse(entry) ? ">" : " "
             let name = names[index].padding(toLength: width, withPad: " ", startingAt: 0)
-            lines.append("\(mark) \(index + 1) \(name)  \(details(entry, queue, now, isNext: entry.id == next))")
+            lines.append("\(mark) \(index + 1). \(name)  \(details(entry, queue, now, isNext: entry.id == next))")
         }
         if queue.current == nil, queue.state != .ended { lines.append("  In use is \(queue.name(queue.inUse)), which is not in the queue.") }
         if let order = queue.newOrder { lines.append("New order? \(capitalized(order.text)) Set the order that you want.") }
@@ -98,7 +98,9 @@ enum QueueText {
     }
 
     private static func details(_ entry: Queue.Entry, _ queue: Queue, _ now: Date, isNext: Bool) -> String {
-        var parts: [String] = []
+        // A command takes this number, and never the place in front of the name.
+        let number = queue.names.listed(entry.id)?.number.map { "account \($0)" }
+        var parts = [number].compactMap(\.self).filter { !queue.name(entry.id).hasSuffix("(\($0))") }
         if queue.isInUse(entry) { parts.append("in use") }
         if entry.hasReset(now) {
             parts.append("has reset since then")

@@ -19,7 +19,7 @@ struct QueueToolsTests {
         h.set([a, b])
         let output = QueueTools.show(h.subject)
         #expect(output.texts.count == 2 && !output.isError)
-        #expect(output.texts[0].contains(a) && output.texts[0].contains("\(b)  60% left") && output.texts[0].contains("<- next"))
+        #expect(output.texts[0].contains(a) && output.texts[0].contains("\(b)  account 2  60% left") && output.texts[0].contains("<- next"))
         let json = try #require(JSONSerialization.jsonObject(with: Data(output.texts[1].utf8)) as? [String: Any])
         #expect((json["accounts"] as? [[String: Any]])?.compactMap { $0["account"] as? String } == [a, b])
         #expect(json["next"] as? String == b && (json["rules"] as? [String: Any])?["askAt"] as? Double == 80)
@@ -43,7 +43,7 @@ struct QueueToolsTests {
         let (text, isError) = change(["action": "move", "account": c, "position": 2])
         #expect(!isError)
         let halves = text.components(separatedBy: "After:")
-        #expect(halves.count == 2 && halves[0].contains("3 \(c)") && halves[1].contains("2 \(c)") && halves[1].contains("3 \(b)"))
+        #expect(halves.count == 2 && halves[0].contains("3. \(c)") && halves[1].contains("2. \(c)") && halves[1].contains("3. \(b)"))
         #expect(h.queue?.emails == [a, c, b] && h.switches.isEmpty)
     }
 

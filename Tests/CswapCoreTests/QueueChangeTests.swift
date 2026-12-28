@@ -43,7 +43,7 @@ struct QueueChangeTests {
     // spectra-scenario: account-queue / A dry run / Nothing is written
     @Test func `A dry run stores nothing`() {
         let outcome = run("set a b --dry-run")
-        #expect(outcome.exit == .switched && outcome.line.contains("1 \(a)") && outcome.line.contains("nothing is stored"))
+        #expect(outcome.exit == .switched && outcome.line.contains("1. \(a)") && outcome.line.contains("nothing is stored"))
         #expect(!FileManager.default.fileExists(atPath: h.store.folder.path))
         run("set a b c")
         let before = h.queue
@@ -59,7 +59,7 @@ struct QueueChangeTests {
         h.readable = false
         let outcome = run("show")
         #expect(outcome.exit == .switched)
-        #expect(outcome.line.contains("\(a)  in use  50% left") && outcome.line.contains("\(b)  60% left") && outcome.line.contains("Rules: asks at 80%"))
+        #expect(outcome.line.contains("\(a)  account 1  in use  50% left") && outcome.line.contains("\(b)  account 2  60% left") && outcome.line.contains("Rules: asks at 80%"))
         #expect(outcome.line.contains("Usage as of \(read); it cannot be read now: cswap did not answer"))
         #expect(outcome.line.contains("<- next"))
     }
@@ -70,7 +70,7 @@ struct QueueChangeTests {
         h.readable = false
         h.pass(minutes: 3 * 60)
         let line = run("show").line
-        #expect(line.contains("\(b)  has reset since then") && !line.contains("\(b)  60% left") && !line.contains("<- next"))
+        #expect(line.contains("\(b)  account 2  has reset since then") && !line.contains("60% left") && !line.contains("<- next"))
         h.pass(minutes: 30 * 60)
         #expect(run("show").line.contains("Usage as of \(QueueText.time(start, now: h.clock));"))
     }
@@ -93,12 +93,25 @@ struct QueueChangeTests {
         h.pass(minutes: 1)
         let text = run("show").line
         #expect(text.hasPrefix("Queue: running, switches only after your answer. Usage as of "))
-        #expect(text.contains("\n> 2 \(b)  in use  15% left  resets "))
-        #expect(text.contains("\n  1 \(a)  50% left  resets \(QueueText.time(resetOf[a]!, now: h.clock))  <- next"))
+        #expect(text.contains("\n> 2. \(b)  account 2  in use  15% left  resets "))
+        #expect(text.contains("\n  1. \(a)  account 1  50% left  resets \(QueueText.time(resetOf[a]!, now: h.clock))  <- next"))
         #expect(text.contains("Open question since "))
         #expect(text.contains("Next question: \(b) at 95%"))
         #expect(text.contains("Last switches: ") && text.contains("\(a) -> \(b)"))
         #expect(!text.contains("  passed over"))
+    }
+
+    // spectra-scenario: account-queue / The place is not the number / Account 3 comes first
+    @Test func `The number for a command is shown beside the place`() {
+        run("set c a b")
+        let text = run("show").line
+        #expect(text.contains(" 1. \(c)  account 3  ") && text.contains("> 2. \(a)  account 1  in use") && text.contains(" 3. \(b)  account 2  "), "\(text)")
+        run("stop")
+        h.shareOneEmail(teamPlan: "Max 20x")
+        run("set 3 1 2")
+        let same = run("show").line
+        #expect(same.contains(" 1. \(a) (account 3)  "), "\(same)")
+        #expect(same.components(separatedBy: "account 3").count == 2 && same.contains("  account 2  "), "\(same)")
     }
 
     // spectra-scenario: account-queue / Read a moment ago / Four minutes and six

@@ -434,7 +434,7 @@ When cswap reports another account in use than the queue holds, the queue SHALL 
 
 ### Requirement: Showing the queue is always possible
 
-`queue show` SHALL print the accounts in order, which one is in use, what is left, the reset in local time, the next account, an open question, whether the queue is paused and why, the rules and the last switches. It SHALL say when the usage was read. Usage that is stored and at most 5 minutes old SHALL be shown without reading cswap. Older usage SHALL be read again once. When that fails, the stored usage SHALL be shown with its time and the reason, and the exit code SHALL still be 0. Without a queue, it SHALL say so and how to set one.
+`queue show` SHALL print the accounts in order, each with its number in cswap unless its shown name has it already, which one is in use, what is left, the reset in local time, the next account, an open question, whether the queue is paused and why, the rules and the last switches. It SHALL say when the usage was read. Usage that is stored and at most 5 minutes old SHALL be shown without reading cswap. Older usage SHALL be read again once. When that fails, the stored usage SHALL be shown with its time and the reason, and the exit code SHALL still be 0. Without a queue, it SHALL say so and how to set one.
 
 #### Scenario: cswap does not answer
 
@@ -446,6 +446,17 @@ When cswap reports another account in use than the queue holds, the queue SHALL 
 - **GIVEN** a queue of a and b whose usage was read at 12:00, and a cswap that does not answer
 - **WHEN** `queue show` runs at 12:06
 - **THEN** it exits 0, lists a and b with what was left, and says `Usage as of 12:00` and why it is not newer
+
+#### Scenario: The place is not the number
+
+- **WHEN** an account has another place in the queue than in cswap
+- **THEN** both are shown, and they cannot be mistaken for each other
+
+##### Example: Account 3 comes first
+
+- **GIVEN** a queue of the accounts 3, 1 and 2
+- **WHEN** `queue show` runs
+- **THEN** the first line is `1. c@example.com  account 3`, and an account that is shown as `a@example.com (account 3)` has no second `account 3`
 
 #### Scenario: Read a moment ago
 
