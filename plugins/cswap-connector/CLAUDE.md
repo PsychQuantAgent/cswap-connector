@@ -50,6 +50,7 @@ All entry points are subcommands of one Swift binary (`Sources/`), reached throu
 - A registration of 0.7.0 or older starts its own program until it ends. Only that program knows its files, so `--status` and `--cancel` go through it, and only if it lies in the plugin's data.
 - `${CLAUDE_PLUGIN_DATA}/bin` belongs to 0.6.0 and older: their open sessions replace the program there, and their registrations start it. Never read, write or remove it.
 - When the wrapper makes a new file in a version folder, add it to `ProgramVersions.remove`, or no old version is removed any more. Never let the clean-up run at a prompt.
+- A change through the MCP server that lets the queue switch without asking needs the user's yes in a dialog (`QueueText.agreement`, `MCPServer.changeQueue`). Since protocol revision 2026-07-28 the client repeats the call with the answer; an older client gets a request during the call. `QueueDialogTests` covers both. Do not hold the lock while the dialog is open.
 - Never try `--background` or `queue rules --go-on` out under the default label. Set `CSWAP_CONNECTOR_AGENT_LABEL` and put a fake `cswap` first on `PATH`.
 - Failed switches are spaced out by `RetryWait` (1, 2, 5, then every 10 minutes), because frequent switching can get accounts flagged. Never retry a switch at every read. For the same reason, tests and manual checks never run a real switch; see the root `CLAUDE.md`.
 - The estimate is for display. `UsageEstimateTests` checks that no deciding file names it.

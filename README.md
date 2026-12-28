@@ -41,7 +41,7 @@ Answer with your next prompt. The line does not make Claude go on. It comes once
 
 A reset alone is never a reason. An account is offered only with at least 10% of its week left, and not in the last hour before its reset.
 
-**Without an answer** nothing is switched, unless you set the queue to go on (`--go-on`). Then it switches by itself at 99%, or at `--leave-at`. `--leave-at 100` means that the limit was really reached, not that 100% is shown: the account shows at least 99%, and Claude Code's session logs hold the error of a request that the limit stopped. For this, macOS starts a short look every 2 minutes, which ends by itself. It exists only while the queue goes on.
+**Without an answer** nothing is switched, unless you set the queue to go on (`--go-on`). When Claude is to set this, Claude Code asks you in a dialog with the order and the percentage, and only your yes there counts. Then it switches by itself at 99%, or at `--leave-at`. `--leave-at 100` means that the limit was really reached, not that 100% is shown: the account shows at least 99%, and Claude Code's session logs hold the error of a request that the limit stopped. For this, macOS starts a short look every 2 minutes, which ends by itself. It exists only while the queue goes on.
 
 **Switches are kept rare,** because frequent switching can get accounts flagged. There are at least 3 minutes between two switches. After 3 switches within an hour the queue pauses and asks. A failed switch is tried again after 1, 2, 5 and then every 10 minutes. If you switch by hand, the queue pauses and tells you; it never switches back.
 
@@ -54,8 +54,8 @@ Everything except the switch itself is also possible through the MCP server:
 
 | Tool | |
 |---|---|
-| `cswap_queue` | shows the queue: the order, whose turn it is, what is left, resets in your local time, the next account, an open question, the rules, the last switches |
-| `cswap_queue_change` | `set`, `add`, `remove`, `move`, `rules`, `pause`, `resume`, `stop`; shows the queue before and after |
+| `cswap_queue` | shows the queue: the order, whose turn it is, what is left, resets in your local time, the next account, an open question, the rules, the last switches. It answers from what was read in the last 5 minutes, and says when that was; when cswap does not answer, it shows the last known usage |
+| `cswap_queue_change` | `set`, `add`, `remove`, `move`, `rules`, `pause`, `resume`, `stop`; shows the queue before and after. A change that lets the queue switch without asking needs your yes in a dialog |
 
 Claude can also keep your own rules for later queues, such as "always ask me at 70%":
 

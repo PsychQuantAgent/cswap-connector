@@ -95,7 +95,7 @@ Call `cswap_queue` whenever the user asks about the queue, the order or what com
 
 Each answer has the queue before and after. Show both. Use `dryRun: true` first when the user has not seen what a change does.
 
-**Without an answer.** Set `goOnWithoutAnswer: true` only when the user said clearly, in this conversation, that the queue may switch without asking. Tell them before: from then on the program switches by itself, on every session of this Mac, and nobody confirms these switches. It leaves the account in use at 99%, or at `leaveAt`. `leaveAt: 100` means that the limit was really reached, not that 100% is shown: at least one request fails before the switch. `goOnWithoutAnswer: false` takes it back.
+**Without an answer.** Set `goOnWithoutAnswer: true` only when the user said clearly, in this conversation, that the queue may switch without asking. Tell them before: from then on the program switches by itself, on every session of this Mac, and nobody confirms these switches. Claude Code then shows them a dialog with the order and the percentage, and only a yes there sets it. It also asks when `leaveAt` is lowered while the queue goes on. After a no, nothing is changed: accept that, and do not try the command instead. When the answer says that the client shows no dialog, tell the user the command that it names, and run it only if they then ask you to. The queue leaves the account in use at 99%, or at `leaveAt`. `leaveAt: 100` means that the limit was really reached, not that 100% is shown: at least one request fails before the switch. `goOnWithoutAnswer: false` takes it back.
 
 ### When the queue has asked
 
