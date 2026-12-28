@@ -9,9 +9,14 @@ Subcommands:
   stop-failure      StopFailure hook: record cswap's proposed account after a rate limit
   pending-hint      UserPromptSubmit hook: hand a recorded proposal to Claude once
   mcp               Run the read-only stdio MCP server (cswap_usage, cswap_switch_preview)
+  switch-at         Switch to a named account once the active one reaches a given usage
+
+switch-at is the only subcommand that switches accounts, and only at the user's request.
+Its exit codes are listed below; every other subcommand exits 0.
+
+\(SwitchAt.usage)
 """
 
-/// Hooks must never block a session: every subcommand exits 0.
 func readStdin() -> Data {
     FileHandle.standardInput.readDataToEndOfFile()
 }
@@ -29,6 +34,59 @@ func emit(_ text: String) {
     FileHandle.standardOutput.write(Data((text + "\n").utf8))
 }
 
+/// Not a hook, so its outcome is its exit code.
+func runSwitchAt(_ arguments: [String]) -> Int32 {
+    let environment = ProcessInfo.processInfo.environment
+    let agent = SwitchAgent(label: environment[SwitchAgent.labelVariable] ?? SwitchAgent.defaultLabel, dataRoot: pluginDataRoot())
+    let stamped = { (line: String) in emit("\(SwitchAt.timestamp(Date())) \(line)") }
+    let switchAt = SwitchAt(log: stamped)
+
+    func end(_ outcome: SwitchAtOutcome) -> Int32 {
+        if outcome.exit.isError {
+            FileHandle.standardError.write(Data("cswap-connector: \(outcome.line)\n".utf8))
+        } else {
+            stamped(outcome.line)
+        }
+        return outcome.exit.rawValue
+    }
+    func report(_ result: Result<String, SwitchAgentError>) -> Int32 {
+        switch result {
+        case .success(let line): emit(line); return 0
+        case .failure(let error): return end(SwitchAtOutcome(exit: .agentFailed, line: error.message))
+        }
+    }
+
+    switch SwitchAtCommand.parse(arguments, now: Date()) {
+    case .failure(let error):
+        return end(SwitchAtOutcome(exit: .badArguments, line: error.message))
+    case .success(.help):
+        emit(SwitchAt.usage)
+        return 0
+    case .success(.watch(let options)):
+        return end(switchAt.run(options))
+    case .success(.register(let options)):
+        switch switchAt.check(options) {
+        case .failure(let outcome):
+            return end(outcome)
+        case .success(let checked):
+            guard let cswap = ProcessRunner().resolve("cswap")?.path, let binary = Bundle.main.executablePath else {
+                return end(SwitchAtOutcome(exit: .cannotRead, line: ReaderFailure.cswapNotFound.message))
+            }
+            return report(agent.register(checked, binary: binary, cswap: cswap, environment: environment))
+        }
+    case .success(.resume(let options)):
+        stamped(switchAt.resume(options, until: options.until ?? .distantPast).line)
+        agent.finish()
+        // launchd starts it again after any other exit code.
+        return 0
+    case .success(.status):
+        emit(agent.status())
+        return 0
+    case .success(.cancel):
+        return report(agent.cancel())
+    }
+}
+
 let arguments = CommandLine.arguments.dropFirst()
 switch arguments.first {
 case "session-context":
@@ -41,9 +99,12 @@ case "pending-hint":
     emit(PendingHintHook.handle(sessionID: input.sessionID, store: PendingStore(root: pluginDataRoot())))
 case "mcp":
     await MCPServer.run()
+case "switch-at":
+    exit(runSwitchAt(Array(arguments.dropFirst())))
 case "--help", "-h", "help", nil:
     print(usage)
 default:
     FileHandle.standardError.write(Data("unknown subcommand\n\(usage)\n".utf8))
 }
+// Hooks must never block a session, so everything except switch-at exits 0.
 exit(0)

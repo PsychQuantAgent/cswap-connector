@@ -1,8 +1,9 @@
 #!/bin/sh
 # Resolves the cswap-connector binary and runs one subcommand.
 # Fail open: on any problem, `session-context` prints one line, `mcp` prints
-# one line to stderr, every other subcommand prints nothing, and the script
-# exits 0.
+# one line to stderr, every other hook prints nothing, and the script exits 0.
+# `switch-at` is not a hook: it prints one line to stderr and exits 7, so a
+# switch that was never set up cannot look like one that was.
 #
 # Lookup order:
 #   1. $CSWAP_CONNECTOR_BIN (development override, e.g. a local `swift build`)
@@ -12,7 +13,7 @@
 # The binary is about 11 MB; one measured download took 8.7 s, longer than the
 # 8 s SessionStart hook budget. So hooks never download in the foreground:
 # they start a background install and fail open for that session. The MCP
-# server, which may wait, installs in the foreground.
+# server and switch-at, which may wait, install in the foreground.
 
 SUB="${1:-}"
 REPO="PsychQuantAgent/cswap-connector"
@@ -22,6 +23,7 @@ DATA="${CLAUDE_PLUGIN_DATA:-$HOME/.claude/plugins/data/cswap-connector}"
 fail() {
   [ "$SUB" = "session-context" ] && echo "cswap-connector: $1"
   [ "$SUB" = "mcp" ] && echo "cswap-connector: $1" >&2
+  [ "$SUB" = "switch-at" ] && { echo "cswap-connector: $1" >&2; exit 7; }
   exit 0
 }
 
@@ -37,6 +39,7 @@ VERSION=$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$RO
 # 0.3.0 and later need macOS 15; 0.2.0 is the last version for macOS 13 and 14.
 OS=$(sw_vers -productVersion 2>/dev/null | cut -d. -f1)
 case "$OS" in ''|*[!0-9]*) ;; *) [ "$OS" -ge 15 ] || VERSION="0.2.0" ;; esac
+[ "$SUB" = "switch-at" ] && [ "$VERSION" = "0.2.0" ] && fail "switch-at needs macOS 15"
 
 BIN_DIR="$DATA/bin"
 BIN="$BIN_DIR/cswap-connector"
@@ -82,7 +85,7 @@ if ! installed; then
       # Runs before every prompt; nothing to deliver until stop-failure (which
       # needs the binary) has run.
       exit 0 ;;
-    mcp)
+    mcp|switch-at)
       recently_failed && fail "binary download failed recently; retry in under 15 min"
       install || fail "could not install the v$VERSION binary" ;;
     *)

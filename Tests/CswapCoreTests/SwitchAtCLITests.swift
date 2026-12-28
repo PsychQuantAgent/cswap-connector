@@ -1,0 +1,153 @@
+import Foundation
+import Testing
+@testable import CswapCore
+
+/// Runs the built binary with a fake `cswap` on PATH. The real cswap is never reachable.
+final class SwitchAtCLITests {
+    let dir = temporaryDirectory()
+
+    /// The fake lists `list` until `switch` is called, and `after` from then on.
+    func installFakeCswap(list: String, after: String) throws {
+        try list.write(to: dir.appendingPathComponent("list"), atomically: true, encoding: .utf8)
+        try after.write(to: dir.appendingPathComponent("after"), atomically: true, encoding: .utf8)
+        let script = dir.appendingPathComponent("cswap")
+        try """
+        #!/bin/sh
+        cd "\(dir.path)" || exit 99
+        echo "$*" >> calls
+        case "$1" in
+          list) if [ -f switched ]; then cat after; else cat list; fi ;;
+          switch) touch switched; echo '{"schemaVersion":1,"switched":true}' ;;
+          *) exit 99 ;;
+        esac
+        """.write(to: script, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+    }
+
+    func run(_ arguments: [String], environment: [String: String] = [:]) throws -> (code: Int32, out: String, err: String) {
+        let process = Process()
+        process.executableURL = MCPTests.binary
+        process.arguments = arguments
+        process.environment = ["PATH": "\(dir.path):/usr/bin:/bin", "HOME": dir.path].merging(environment) { $1 }
+        let out = Pipe(), err = Pipe()
+        process.standardInput = FileHandle.nullDevice
+        process.standardOutput = out
+        process.standardError = err
+        try process.run()
+        process.waitUntilExit()
+        return (process.terminationStatus,
+                String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self),
+                String(decoding: err.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self))
+    }
+
+    var calls: [String] {
+        ((try? String(contentsOf: dir.appendingPathComponent("calls"), encoding: .utf8)) ?? "").split(separator: "\n").map(String.init)
+    }
+
+    static func list(_ a: Double, active: String = from) -> String {
+        let far = "2099-01-01T00:00:00+00:00"
+        return listJSON(active: active, [Row(email: from, seven: a, sevenResets: far), Row(email: to, seven: 5, sevenResets: far)])
+    }
+
+    @Test func `Switches and exits 0`() throws {
+        try installFakeCswap(list: Self.list(99), after: Self.list(99, active: to))
+        let result = try run(["switch-at", "--from", from, "--to", to, "--at", "99"])
+        #expect(result.code == 0)
+        let last = try #require(result.out.split(separator: "\n").last)
+        #expect(last.wholeMatch(of: /\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\S+ switched: b@example.com is now active .*/) != nil)
+        #expect(calls == ["list --json", "switch b@example.com --json", "list --json"])
+    }
+
+    @Test func `Dry run does not switch`() throws {
+        try installFakeCswap(list: Self.list(99), after: Self.list(99))
+        let result = try run(["switch-at", "--from", from, "--to", to, "--at", "99", "--dry-run"])
+        #expect(result.code == 0)
+        #expect(result.out.contains("would switch: "))
+        #expect(calls == ["list --json"])
+    }
+
+    @Test func `Status of a label nobody uses`() throws {
+        let result = try run(["switch-at", "--status"], environment: ["CSWAP_CONNECTOR_AGENT_LABEL": "com.example.unused", "CLAUDE_PLUGIN_DATA": dir.path])
+        #expect(result.code == 0)
+        #expect(result.out == "nothing is registered\n")
+    }
+
+    @Test func `Background with wrong accounts registers nothing`() throws {
+        try installFakeCswap(list: Self.list(50), after: Self.list(50))
+        let result = try run(["switch-at", "--from", from, "--to", "nobody@example.com", "--at", "99", "--background"],
+                             environment: ["CSWAP_CONNECTOR_AGENT_LABEL": "com.example.unused"])
+        #expect(result.code == 2)
+        #expect(calls == ["list --json"])
+    }
+
+    @Test func `Wrong arguments exit 2 with one line`() throws {
+        let result = try run(["switch-at", "--from", from, "--to", to, "--at", "10"])
+        #expect(result.code == 2)
+        #expect(result.out.isEmpty)
+        #expect(result.err == "cswap-connector: --at must be a number from 40 to 99.9\n")
+    }
+
+    @Test func `Missing cswap exits 7`() throws {
+        let result = try run(["switch-at", "--from", from, "--to", to, "--at", "99"])
+        #expect(result.code == 7)
+        #expect(result.err == "cswap-connector: cswap not found; install claude-swap to see account usage\n")
+    }
+
+    @Test(arguments: [["session-context"], ["stop-failure"], ["pending-hint"], ["nonsense"], ["--help"], ["switch-at", "--help"]])
+    func `Everything else still exits 0`(arguments: [String]) throws {
+        #expect(try run(arguments).code == 0)
+    }
+}
+
+/// Runs the plugin's wrapper script; no test reaches the network.
+struct WrapperTests {
+    static let plugin = URL(fileURLWithPath: #filePath)
+        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        .appendingPathComponent("plugins/cswap-connector")
+
+    func run(_ subcommand: String, environment: [String: String]) throws -> (code: Int32, err: String) {
+        let process = Process()
+        process.executableURL = Self.plugin.appendingPathComponent("bin/cswap-connector-wrapper.sh")
+        process.arguments = [subcommand]
+        process.environment = ["PATH": "/usr/bin:/bin:/usr/sbin", "HOME": temporaryDirectory().path].merging(environment) { $1 }
+        let err = Pipe()
+        process.standardInput = FileHandle.nullDevice
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = err
+        try process.run()
+        process.waitUntilExit()
+        return (process.terminationStatus, String(decoding: err.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self))
+    }
+
+    @Test(arguments: [("switch-at", Int32(7)), ("session-context", 0), ("stop-failure", 0), ("pending-hint", 0), ("mcp", 0)])
+    func `Only switch-at reports a failure in its exit code`(subcommand: String, code: Int32) throws {
+        // A recent failed download, so the wrapper gives up without trying again.
+        let data = temporaryDirectory()
+        let bin = data.appendingPathComponent("bin")
+        try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+        try String(Int(Date().timeIntervalSince1970)).write(to: bin.appendingPathComponent("last-download-failure"), atomically: true, encoding: .utf8)
+
+        let result = try run(subcommand, environment: ["CLAUDE_PLUGIN_DATA": data.path])
+        #expect(result.code == code)
+        if subcommand == "switch-at" {
+            #expect(result.err == "cswap-connector: binary download failed recently; retry in under 15 min\n")
+        }
+    }
+
+    @Test func `A broken override is reported`() throws {
+        let result = try run("switch-at", environment: ["CSWAP_CONNECTOR_BIN": "/nonexistent"])
+        #expect(result.code == 7)
+        #expect(result.err == "cswap-connector: CSWAP_CONNECTOR_BIN is not executable\n")
+    }
+
+    @Test func `The binary's exit code is passed on`() throws {
+        let result = try run("switch-at", environment: ["CSWAP_CONNECTOR_BIN": MCPTests.binary.path])
+        #expect(result.code == 2)
+        #expect(result.err == "cswap-connector: --from is required\n")
+    }
+
+    @Test func `No hook starts switch-at`() throws {
+        let hooks = try String(contentsOf: Self.plugin.appendingPathComponent("hooks/hooks.json"), encoding: .utf8)
+        #expect(!hooks.contains("switch-at"))
+    }
+}
