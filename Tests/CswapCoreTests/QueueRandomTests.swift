@@ -5,7 +5,7 @@ import Testing
 /// Random sequences of everything that can happen to a queue. After each step the rules that must always hold are
 /// checked against what the fake cswap knows, and not against what the queue has stored.
 struct QueueRandomTests {
-    /// Each seed gives one sequence, and a failure prints both. More of them: `CSWAP_RANDOM_SEQUENCES=1000 swift test --filter QueueRandomTests`.
+    /// Each seed gives one sequence, and a failure prints both. More of them: `CSWAP_RANDOM_SEQUENCES=2000 swift test --filter QueueRandomTests`.
     static let seeds = 23_000..<23_000 + (ProcessInfo.processInfo.environment["CSWAP_RANDOM_SEQUENCES"].flatMap(UInt64.init) ?? 40)
     static let steps = 50
 
@@ -35,7 +35,7 @@ private struct SeededGenerator: RandomNumberGenerator {
 /// The user, cswap and the time. It keeps its own account of what was agreed to.
 private final class QueueWorld: @unchecked Sendable {
     /// One call of `cswap switch` by the plugin.
-    struct Call { let at: Date, from: String, to: String; var worked: Date? }
+    struct Call { let at: Date, from: String, to: String; var worked: Date?, hasFailed = false }
     enum Act { case answer(String), launchd, other }
 
     let h = QueueHarness()
@@ -81,7 +81,9 @@ private final class QueueWorld: @unchecked Sendable {
         // The program is stopped, and only a `cswap switch` that it had started runs on.
         if let saved, !(saved.runsOn && moment == .switched) { return }
         switch moment {
-        case .switching: called(h.switches.last!)
+        case .switching:
+            called(h.switches.last!)
+            if chance(25) { h.clock += 100 }
         case .switched where h.active == calls.last!.to && calls.last!.from != calls.last!.to:
             calls[calls.count - 1].worked = h.clock
             holding = stopsAfter == nil ? [calls.last!.to] : [calls.last!.from, calls.last!.to]
@@ -117,6 +119,7 @@ private final class QueueWorld: @unchecked Sendable {
         _ = h.subject.show()
         guard let queue = h.queue, queue.state != .ended else { return }
         if queue.inUse.stored != h.active { fail("the queue says that \(queue.inUse.stored) is in use") }
+        if queue.state == .running, !members.contains(h.active!) { fail("the queue goes on with \(h.active!), which is not in it") }
         if byHand == 0, queue.stopped?.text.contains("by hand") == true { fail("nobody has switched by hand") }
         if let call = calls.last, call.worked != nil, byHand == 0, !h.history.contains(where: { matches($0, call) }) { fail("a switch is not in the history") }
     }
@@ -127,7 +130,7 @@ private final class QueueWorld: @unchecked Sendable {
 
     private func checkHistory() {
         for (index, record) in h.history.enumerated() {
-            if !calls.contains(where: { matches(record, $0) }) { fail("the history has a switch that was never made") }
+            if !calls.contains(where: { matches(record, $0) && !$0.hasFailed }) { fail("the history has a switch that was never made, or has failed") }
             if h.history[..<index].contains(where: record.isSame) { fail("the history has a switch twice") }
         }
     }
@@ -240,9 +243,11 @@ private final class QueueWorld: @unchecked Sendable {
         let account = pick(h.keys)
         note("the user agrees to \(account)")
         act = .answer(account)
+        let before = calls.count
         let outcome = h.subject.answer(account)
         act = .other
         if outcome == QueueSwitch.busy { fail("nobody else has the lock, and it was not free") }
+        if calls.count > before, saved == nil, outcome.line.hasPrefix("not switched: ") { calls[calls.count - 1].hasFailed = true }
         if outcome.exit == .switched, h.active != account { fail("said to be switched: \(outcome.line)") }
     }
 
