@@ -12,7 +12,7 @@ Shows [claude-swap](https://github.com/realiti4/claude-swap) (`cswap`) account u
 | SessionStart usage injection (`session-context`, `cswap list --json`) | hook | done |
 | StopFailure rate-limit proposal (`stop-failure`, `cswap auto --once --dry-run --json`; one notification per session) | hook | done |
 | UserPromptSubmit delivery of the proposal (`pending-hint`; never calls cswap) | hook | done |
-| MCP server `cswap` with `cswap_usage` and `cswap_switch_preview` (no switch tool) | mcp | done |
+| MCP server `cswap` with `cswap_usage`, `cswap_switch_preview` and `cswap_settings` (`cswap config list --json` plus `cswap list --json`); no tool switches accounts or changes a setting | mcp | done |
 | `switch-at`: one switch to a named account at a given usage (`SwitchAt`, `SwitchDecision`, `AccountSwitcher`) | subcommand | done |
 | `switch-at --background`: keeps it running outside the session as a one-shot LaunchAgent (`SwitchAgent`) | subcommand, launchd | done |
 | `switch-at --account … --account …`: a plan of several switches in order (`SwitchPlan`, `PlanDecision`, `PlanProgress`, `SwitchPlanRun`) | subcommand, launchd | done |

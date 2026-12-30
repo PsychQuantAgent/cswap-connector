@@ -10,7 +10,7 @@ Subcommands:
   pending-hint      UserPromptSubmit hook: hand a recorded proposal, or the notice of a switch, to Claude once
   switch-notice     PostToolBatch hook: hand the notice of a switch to Claude once
   wait-for-switch   Wait in the background for the switch that lets a stopped session go on; stop-failure starts it
-  mcp               Run the read-only stdio MCP server (cswap_usage, cswap_switch_preview)
+  mcp               Run the read-only stdio MCP server (cswap_usage, cswap_switch_preview, cswap_settings)
   switch-at         Switch to a named account once the active one reaches a given usage,
                     or run a plan of several such switches in order
   plan-rules        Record, list and remove the user's rules for switch plans

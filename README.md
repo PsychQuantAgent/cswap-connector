@@ -3,12 +3,12 @@
 A Claude Code plugin that connects to [claude-swap](https://github.com/realiti4/claude-swap) (`cswap`), a multi-account switcher for Claude Code subscriptions.
 
 - **At session start**, Claude sees which account is active and how much 5-hour, weekly and per-model quota each account has left, with reset times, and an estimate of when the active account runs out.
-- **Mid-session**, Claude can re-check through two read-only MCP tools: `cswap_usage` and `cswap_switch_preview`.
+- **Mid-session**, Claude can re-check through three read-only MCP tools: `cswap_usage`, `cswap_switch_preview`, and `cswap_settings`, which shows cswap's own auto-switch settings, such as its thresholds, and which accounts are disabled. `cswap_settings` needs a version newer than 0.7.0.
 - **After a rate-limit failure**, if cswap's own auto-switch strategy would move to another account, you get one desktop notification per session, and Claude proposes that account on your next message.
 
 - **When you ask for it**, Claude can set up one switch in advance: "when this account reaches 99%, switch to b@example.com". It can also set up a plan that uses several accounts in order. After such a switch, running sessions learn about it, and sessions that the old account's limit stopped go on.
 
-The plugin never switches accounts unasked. Claude shows `cswap switch <email>` (all sessions) or `cswap run <email>` (this terminal only) and runs it only after you agree. Spending another account's quota is your decision.
+The plugin never switches accounts unasked and never changes a cswap setting. Claude shows `cswap switch <email>` (all sessions) or `cswap run <email>` (this terminal only) and runs it only after you agree. Spending another account's quota is your decision.
 
 ### Switch at a given usage
 
@@ -139,7 +139,7 @@ After an update, open Claude Code sessions keep the version they started with, a
 
 ## What it does and does not touch
 
-- The hooks and the MCP server run only `cswap list --json` and `cswap auto --once --dry-run --json`. Neither changes cswap's state.
+- The hooks and the MCP server run only `cswap list --json`, `cswap auto --once --dry-run --json` and, for `cswap_settings`, `cswap config list --json`. None of them changes cswap's state.
 - For the estimate, it reads Claude Code's session logs (`~/.claude/projects`, or under `CLAUDE_CONFIG_DIR`) in a short background process that a session start, `cswap_usage` or `switch-at --status` starts. The first read covers 48 hours; later ones only what was added. It keeps times and numbers: use per minute, how far each file was read, hashes of request ids, and the percentages of the active account with its email address. It never stores, prints or sends prompts, replies, tool output, project names or paths.
 - A running switch or plan reads the same logs for limit errors, only while the account in use shows at least 99% and its limit is 100%: first back to when the account was taken or the switch or plan was set up, then only what was added. It keeps the reset times that the errors name, and nothing else.
 - `switch-at` also runs `cswap switch <email> --json`: once for a single switch, and once per step for a plan. No hook and no MCP tool starts it.

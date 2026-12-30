@@ -73,5 +73,5 @@ A percentage is only known exactly when it has just changed, so the units per 1%
 ## Risks / Trade-offs
 
 - The first estimate for an account needs two changes of its percentage while it is in use.
-- The percentages are recorded only when cswap is read: at session starts, by `cswap_usage` and by a watcher. Without a watcher, changes are placed halfway between two readings, which can be far apart.
+- The percentages are recorded only when cswap is read: at session starts, by `cswap_usage`, by `cswap_settings` and by a watcher. Without a watcher, changes are placed halfway between two readings, which can be far apart.
 - The prices are in the code and need an update when a new model has another price. A wrong price distorts the pace only when the mix of models changes, because the calibration absorbs the rest.

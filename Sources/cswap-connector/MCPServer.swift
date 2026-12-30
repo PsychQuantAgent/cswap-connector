@@ -11,6 +11,7 @@ enum MCPServer {
         return [
             Tool(name: UsageTools.usageName, description: UsageTools.usageDescription, inputSchema: noInput),
             Tool(name: UsageTools.previewName, description: UsageTools.previewDescription, inputSchema: noInput),
+            Tool(name: UsageTools.settingsName, description: UsageTools.settingsDescription, inputSchema: noInput),
         ]
     }
 
@@ -19,6 +20,7 @@ enum MCPServer {
         switch name {
         case UsageTools.usageName: output = UsageTools.usage(reader: Reader(onRead: tracker.record), tracker: tracker)
         case UsageTools.previewName: output = UsageTools.preview(reader: Reader())
+        case UsageTools.settingsName: output = UsageTools.settings(reader: Reader(onRead: tracker.record))
         default: return CallTool.Result(content: [.text("unknown tool: \(name)")], isError: true)
         }
         return CallTool.Result(content: output.texts.map { .text($0) }, isError: output.isError)
@@ -29,7 +31,7 @@ enum MCPServer {
         let server = Server(
             name: "cswap-connector",
             version: version,
-            instructions: "Read-only view of claude-swap (cswap) accounts. These tools never switch accounts; propose `cswap switch <email>` and wait for the user. If the user asks to switch later, at a given usage, or to use several accounts in order, see the cswap-switch skill.",
+            instructions: "Read-only view of claude-swap (cswap) accounts and switch settings. These tools never switch accounts or change settings; propose `cswap switch <email>` and wait for the user. If the user asks to switch later, at a given usage, or to use several accounts in order, see the cswap-switch skill.",
             capabilities: .init(tools: .init())
         )
         let tools = Self.tools
