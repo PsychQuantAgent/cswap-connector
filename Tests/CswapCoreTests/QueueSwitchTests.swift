@@ -37,6 +37,30 @@ struct QueueSwitchTests {
         #expect(h.subject.answer(b).exit == .switched)
     }
 
+    // spectra-scenario: account-queue / The user names an account that is not offered / A queue that waits takes it
+    @Test func `A queue that waits takes the account that the user names, up to 99 percent`() {
+        h.used = [a: 50, b: 98.5, c: 65]
+        h.set { $0.rules.leaveAt = 60 }
+        #expect(h.queue?.next(h.clock) == nil)
+        #expect(h.subject.answer(c).exit == .switched)
+        h.pass(minutes: 4)
+        #expect(h.subject.answer(b).exit == .switched && h.switches == [c, b])
+        // It was taken with this usage, so there is nothing to ask.
+        h.pass(minutes: 11)
+        #expect(h.breakLine() == nil)
+    }
+
+    // spectra-scenario: account-queue / The user names an account that is not offered / A queue that goes on refuses it
+    @Test func `A queue that goes on refuses an account that it would leave again by itself`() {
+        h.used[b] = 98
+        h.set { $0.rules.goOnWithoutAnswer = true }
+        let outcome = h.subject.answer(b)
+        #expect(outcome.exit == .targetUnavailable && outcome.line == "not switched: \(b) has used 98%, and the queue would leave it again by itself, because it leaves an account at 98%")
+        #expect(h.switches.isEmpty && h.queue?.inUse.stored == a)
+        h.used[b] = 97
+        #expect(h.subject.answer(b).exit == .switched)
+    }
+
     @Test func `Other refusals`() {
         #expect(h.subject.answer(b).exit == .badArguments)
         #expect(!FileManager.default.fileExists(atPath: h.store.folder.path))

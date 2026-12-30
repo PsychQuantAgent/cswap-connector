@@ -14,7 +14,7 @@ struct LeaveRule: Equatable, Sendable {
     /// Otherwise the quota may be used up in that hour, because what is left then is lost.
     var exact = false
 
-    /// Only an account below this is taken: from here on it is full, or would be left again at once.
+    /// Only an account below this is offered, or taken without an answer: from here on it is full, or would be left again at once.
     var takesBelow: Double { min(percent, Self.full) }
 
     enum State: Equatable {

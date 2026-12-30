@@ -69,13 +69,13 @@ The queue SHALL be a list of accounts that the user agreed to. When the 7-day wi
 #### Scenario: An account that would be left again
 
 - **WHEN** an account that is not in use is at the percentage at which the queue leaves an account
-- **THEN** it is passed over like a full one, `queue switch` refuses it, and both say why
+- **THEN** it is passed over like a full one, and what is shown says why
 
 ##### Example: At 98 percent of its 5 hours
 
 - **GIVEN** b at 98% of its 5 hours, which reset in 2 hours, and c
 - **WHEN** the queue looks, and again with b at 97%
-- **THEN** the next account is c at first, `queue switch b` is refused, and then b is the next one
+- **THEN** the next account is c at first, and then b
 
 ##### Example: Left at 60 percent
 
@@ -239,7 +239,7 @@ Without a queue, or before the next look is due, the `Stop` hook SHALL start no 
 ---
 ### Requirement: A switch needs an answer or a queue that goes on
 
-An account SHALL be switched only by `queue switch`, which Claude runs after the user agreed, or by the background look of a queue that the user set to go on without an answer. Before a switch, the program SHALL read cswap, and SHALL refuse a target that is at 99% or more, at the percentage at which the queue leaves an account, or whose usage is unknown. Without an active account in that list, nothing SHALL be switched. A list that was read without the lock SHALL be used only when the queue has not changed since that read began. After it, the program SHALL read cswap again, add one line to `history.jsonl`, and tell all sessions. One switch SHALL give one line and one notice, also when the program was stopped in between.
+An account SHALL be switched only by `queue switch`, which Claude runs after the user agreed, or by the background look of a queue that the user set to go on without an answer. Before a switch, the program SHALL read cswap, and SHALL refuse a target that is at 99% or more or whose usage is unknown. Below 99% the choice of the user SHALL count, also for an account that the queue does not offer. Only a queue that goes on without an answer SHALL refuse one at the percentage at which it leaves an account, because it would leave it again by itself, and SHALL say so. Without an active account in that list, nothing SHALL be switched. A list that was read without the lock SHALL be used only when the queue has not changed since that read began. After it, the program SHALL read cswap again, add one line to `history.jsonl`, and tell all sessions. One switch SHALL give one line and one notice, also when the program was stopped in between.
 
 #### Scenario: The user agreed
 
@@ -302,6 +302,23 @@ An account SHALL be switched only by `queue switch`, which Claude runs after the
 - **GIVEN** a queue of a, b and c, and a cswap that reports no active account
 - **WHEN** `queue switch b` runs
 - **THEN** cswap gets no `switch`, and the queue still runs
+
+#### Scenario: The user names an account that is not offered
+
+- **WHEN** `queue switch` names an account at the percentage at which the queue leaves an account, but below 99%
+- **THEN** a queue that waits for answers takes it, and one that goes on without an answer refuses it and says why
+
+##### Example: A queue that waits takes it
+
+- **GIVEN** a queue that waits and leaves an account at 60%, b at 98.5% and c at 65%
+- **WHEN** `queue switch c` runs, and `queue switch b` 4 minutes later
+- **THEN** both are made, and no question comes at the next break
+
+##### Example: A queue that goes on refuses it
+
+- **GIVEN** a queue that goes on and leaves an account at 98%, and b at 98%
+- **WHEN** `queue switch b` runs, and again with b at 97%
+- **THEN** the first is refused, because the queue would leave b again by itself, and the second is made
 
 #### Scenario: The queue changes during a read
 

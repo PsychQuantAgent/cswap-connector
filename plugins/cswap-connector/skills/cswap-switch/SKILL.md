@@ -94,7 +94,7 @@ Call `cswap_queue` whenever the user asks about the queue, the order or what com
 | Another order, or accept the new order after an extra reset | `set` with `accounts` in that order; the rules stay |
 | One more account, one less, another place | `add` (`position` is optional), `remove`, `move` with `position` |
 | To be asked earlier or later | `rules` with `askAt`, 40 to 99, in place of 80. It also asks at 95 and at `leaveAt`, and never above `leaveAt` |
-| To leave an account earlier or later | `rules` with `leaveAt`, 40 to 99.9, or 100 for the limit itself. An account that has used this much is not taken either |
+| To leave an account earlier or later | `rules` with `leaveAt`, 40 to 99.9, or 100 for the limit itself. An account that has used this much is not offered either. When the user names it and the queue waits for answers, the command takes it, up to 99 |
 | Switches without a question | `rules` with `goOnWithoutAnswer: true`, see below |
 | No questions for now; go on again; no queue | `pause`, `resume`, `stop` |
 

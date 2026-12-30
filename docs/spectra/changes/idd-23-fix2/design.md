@@ -32,7 +32,7 @@ It waits, because the user named this one switch and a refusal would end it. The
 
 ### One percentage decides who is left and who is taken
 
-`LeaveRule.takesBelow` is the percentage at which the queue leaves an account, or 99% when that is higher. The next account that is shown, the one in a question, the target of `queue switch` and the one that a background look takes all use it. Before, only the background look knew a lower percentage, so with 60% an account at 65% was shown as the next one and never taken.
+`LeaveRule.takesBelow` is the percentage at which the queue leaves an account, or 99% when that is higher. The next account that is shown, the one in a question and the one that a background look takes all use it. `queue switch` uses it only when the queue goes on without an answer: otherwise the user has named the account, and their choice counts below 99%. Before, only the background look knew a lower percentage, so with 60% an account at 65% was shown as the next one and never taken.
 
 The same percentage is the last point at which a queue that waits asks. The stored usage of the last question replaces a mark for each point: a point is due when it lies above that usage and is reached. So the points can change at any time, and none is asked about twice.
 

@@ -186,10 +186,9 @@ struct QueueLookTests {
         world.five[b] = (98, start + 2 * 3600)
         world.look()
         #expect(world.queue.next(start)?.email == c && world.queue.obstacle(of: world.queue.accounts[1], start) == "at 98% or more, where it would be left again")
-        #expect(world.queue.refusal(of: AccountID(b), start)?.line == "not switched: \(b) has used 98%, and the queue leaves an account at 98%")
         world.five[b] = (97, start + 2 * 3600)
         world.look()
-        #expect(world.queue.next(start)?.email == b && world.queue.refusal(of: AccountID(b), start) == nil)
+        #expect(world.queue.next(start)?.email == b)
     }
 
     // spectra-scenario: account-queue / An account that would be left again / Left at 60 percent

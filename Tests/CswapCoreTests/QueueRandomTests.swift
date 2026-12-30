@@ -105,7 +105,8 @@ private final class QueueWorld: @unchecked Sendable {
             if !holding.contains(from) { fail("a switch from \(from), which someone took by hand") }
         }
         if !members.contains(to) { fail("a switch to \(to), which is not in the queue") }
-        if let used = h.used[to] ?? nil, let rules = h.queue?.rules, used < min(rules.leaveAt, 99) {} else { fail("a switch to \(to), which would be left again") }
+        // What the user names is taken up to 99%, unless the queue would leave it again by itself.
+        if let used = h.used[to] ?? nil, let rules = h.queue?.rules, used < (goesOn ? min(rules.leaveAt, 99) : 99) {} else { fail("a switch to \(to), which is full or would be left again") }
         let worked = calls.compactMap(\.worked)
         if let last = worked.max(), now < last + 180 { fail("two switches within \(now.timeIntervalSince(last)) s") }
         if worked.filter({ $0 > now - 3600 }).count >= 3, !hasResumed { fail("a fourth switch within an hour") }

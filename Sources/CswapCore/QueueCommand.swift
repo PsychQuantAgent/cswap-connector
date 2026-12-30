@@ -35,7 +35,8 @@ public enum QueueCommand: Equatable, Sendable {
                              itself (default: 98). A queue that goes on switches there
                              and does not ask; one that waits asks there for the last
                              time (not at 100). An account that has used this much is
-                             not taken
+                             not offered; `queue switch` takes it, up to 99, when the
+                             queue waits for answers
                  --go-on     switch without an answer from now on. Only when the user said so
                  --wait      switch only after an answer (default)
       switch     switch to this account now. Only after the user agreed to it

@@ -12,7 +12,7 @@ public struct Queue: Codable, Equatable, Sendable {
         /// A 7-day usage of the account in use at which the user is asked. The others are fixed: `Queue.asksAt`.
         var askAt = 80.0
         /// Where a queue that goes on leaves an account, and one that waits asks for the last time: 40 to 99.9, or 100
-        /// for the limit itself. An account that has used this much is not taken.
+        /// for the limit itself. An account that has used this much is not offered.
         var leaveAt = 98.0
         /// The user allowed later switches without an answer.
         var goOnWithoutAnswer = false
