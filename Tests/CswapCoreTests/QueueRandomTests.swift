@@ -130,6 +130,13 @@ private final class QueueWorld: @unchecked Sendable {
         record.from.stored == call.from && record.to.stored == call.to && abs(record.at.timeIntervalSince(call.at)) < 1
     }
 
+    /// Here nothing may hold the lock: the step has ended, or it waits for cswap. One try, so no clock decides: a Mac that
+    /// is busy or sleeps changes nothing.
+    private func checkLock() {
+        guard FileManager.default.fileExists(atPath: h.store.folder.path) else { return }
+        if h.store.withLock(waiting: 0, { true }) == nil { fail("the lock is still held") }
+    }
+
     private func checkHistory() {
         for (index, record) in h.history.enumerated() {
             if !calls.contains(where: { matches(record, $0) && !$0.hasFailed }) { fail("the history has a switch that was never made, or has failed") }
@@ -154,6 +161,7 @@ private final class QueueWorld: @unchecked Sendable {
         stopsAfter = nil
         if calls.count > before, byHand == wasByHand { byHand = 0 }
         checkHistory()
+        checkLock()
         if chance(15) { note("settle"); settle() }
     }
 
@@ -184,6 +192,7 @@ private final class QueueWorld: @unchecked Sendable {
         h.readable = true
         h.onRead = { [unowned self] in
             note("during that read")
+            checkLock()
             switch Int.random(in: 0..<4, using: &random) {
             case 0: launchd()
             case 1: answer()
@@ -248,7 +257,7 @@ private final class QueueWorld: @unchecked Sendable {
         let before = calls.count
         let outcome = h.subject.answer(account)
         act = .other
-        if outcome == QueueSwitch.busy { fail("nobody else has the lock, and it was not free") }
+        if outcome == QueueSwitch.busy { fail("it has waited for its own lock") }
         if calls.count > before, saved == nil, outcome.line.hasPrefix("not switched: ") { calls[calls.count - 1].hasFailed = true }
         if outcome.exit == .switched, h.active != account { fail("said to be switched: \(outcome.line)") }
     }
@@ -273,7 +282,7 @@ private final class QueueWorld: @unchecked Sendable {
     private func change(_ change: QueueChange) {
         note("\(change)")
         let wasNew = isNew, outcome = h.subject.change(change)
-        if outcome == QueueSwitch.busy { fail("nobody else has the lock, and it was not free") }
+        if outcome == QueueSwitch.busy { fail("it has waited for its own lock") }
         // What was not stored is no change, although the program was not stopped at once.
         if outcome.exit == .switched, saved == nil { changed(change, isNew: wasNew) }
     }
