@@ -11,7 +11,7 @@ struct QueueInputTests {
         return (output.isError ? "error: " : "") + output.texts[0]
     }
 
-    // spectra-scenario: usage-mcp-tools / Input that does not fit / A place far outside the list
+    // spectra-scenario: usage-mcp-tools / Wrong input / A place far outside the list
     @Test func `A number without bounds is refused and stops nothing`() {
         h.set()
         for place in [Int.min, -1, 0, 4, Int.max] {
@@ -24,7 +24,7 @@ struct QueueInputTests {
         #expect(h.queue?.emails == [a, b, c])
     }
 
-    // spectra-scenario: usage-mcp-tools / Input that does not fit / An empty value
+    // spectra-scenario: usage-mcp-tools / Wrong input / An empty value
     @Test func `A parameter without a value is refused`() {
         h.set()
         for input: [String: Any] in [["action": "add", "account": c, "position": NSNull()], ["action": "rules", "askAt": 70, "leaveAt": NSNull()],
@@ -60,7 +60,7 @@ struct QueueInputTests {
         #expect(broken.accounts() == .failure(.cswapError("lock busy")))
     }
 
-    // spectra-scenario: usage-mcp-tools / The queue as text and as JSON / The last switches
+    // spectra-scenario: usage-mcp-tools / The queue is looked at / The last switches
     @Test func `The JSON has the last switches too`() throws {
         h.set()
         #expect(h.subject.answer(b).exit == .switched)
@@ -94,14 +94,14 @@ struct QueueInputTests {
         #expect(StopFailureHook.readTime + 1 < limit)
     }
 
-    // spectra-scenario: account-queue / A rate limit while the queue goes on / Not due yet
+    // spectra-scenario: switch-proposal / A rate limit while the queue goes on / Not due yet
     @Test func `After a rate limit nothing is promised that is not due`() {
         h.set { $0.rules.goOnWithoutAnswer = true }
         let text = h.hints.afterLimit(h.reader, start)?.text
         #expect(text?.contains("may switch to \(b) by itself at 99%") == true && text?.contains("minutes") == false)
     }
 
-    // spectra-scenario: account-queue / A rate limit while the queue goes on / The target of a switch in advance is full
+    // spectra-scenario: switch-proposal / A rate limit while the queue goes on / The target of a switch in advance is full
     @Test func `A single switch names its target only when it can be taken`() {
         h.keys = [a, b]
         _ = h.subject.register(SwitchAtOptions(from: a, to: b, at: 95, until: start + 3600, interval: 60, dryRun: false))
@@ -114,14 +114,14 @@ struct QueueInputTests {
 
     // MARK: - switch-at
 
-    // spectra-scenario: switch-at / A dry run / cswap does not answer
+    // spectra-scenario: switch-at / Dry run without an answer / One read
     @Test func `A dry run reads once`() {
         let h = SwitchAtHarness(ScriptedCswap([.failure(.timedOut)]))
         #expect(h.run(dryRun: true).exit == .cannotRead)
         #expect(h.cswap.reads == 1 && h.sleeps.isEmpty)
     }
 
-    // spectra-scenario: switch-at / The real limit / A request that fails during the first read
+    // spectra-scenario: switch-at / Reached / A request that fails during the first read
     @Test func `At 100 percent the errors count from the start of the command`() {
         let h = SwitchAtHarness(ScriptedCswap([.result(0, usage(100))]))
         h.cswap.lists(until: 1, usage(100), then: usage(100, active: to))

@@ -15,6 +15,32 @@ struct QueueCountTests {
         try! during!.write(to: h.store.file)
     }
 
+    // spectra-scenario: account-queue / Shortly after a switch / It is not known whether the last one worked
+    @Test func `A switch that may have worked counts for the three minutes`() {
+        h.set()
+        h.behaviour = [.timesOut]
+        #expect(h.subject.answer(b).line.contains("it is not known"))
+        h.pass(minutes: 2)
+        #expect(h.subject.answer(c).line.contains("less than 3 minutes ago"))
+        h.pass(minutes: 1)
+        #expect(h.subject.answer(c).exit == .switched && h.switches == [b, c])
+    }
+
+    // spectra-scenario: account-queue / Shortly after a switch / Switched by hand before anyone looked
+    @Test func `A switch that may have worked counts although a third account is in use`() {
+        h.set()
+        h.behaviour = [.timesOut]
+        #expect(h.subject.answer(b).line.contains("it is not known"))
+        h.active = c
+        h.pass(minutes: 2)
+        h.subject.note(h.list)
+        #expect(h.queue?.state == .paused && h.history.map(\.to.stored) == [b])
+        #expect(h.subject.change(.resume).exit == .switched)
+        #expect(h.subject.answer(a).line.contains("less than 3 minutes ago"))
+        h.pass(minutes: 3)
+        #expect(h.subject.answer(a).exit == .switched && h.switches == [b, a])
+    }
+
     // spectra-scenario: account-queue / Shortly after a switch / A slow switch
     @Test func `The three minutes begin when the switch was seen`() {
         h.onSwitch = { h.clock += 100 }

@@ -100,7 +100,7 @@ struct QueueIdentityTests {
 
     // MARK: - It is this account
 
-    // spectra-scenario: account-identity / The organization is missing after a switch / Not taken for the target
+    // spectra-scenario: account-identity / The organization is missing / Not taken for the target
     @Test func `A row without an organization is not taken for an account that has one`() {
         let list = queueList(active: a, [:], keys: [a, b])
         let cswap = ScriptedCswap([.result(0, list)])

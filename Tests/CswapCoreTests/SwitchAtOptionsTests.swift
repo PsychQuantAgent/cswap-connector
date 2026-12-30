@@ -84,16 +84,16 @@ struct SwitchAtOptionsTests {
         #expect(try SwitchAtCommand.parse(["--help"], now: start).get() == .help)
     }
 
-    @Test(arguments: [
-        (["--status", "--cancel"], "--status takes no other arguments"),
-        (["--cancel", "--from", from], "--cancel takes no other arguments"),
-        (Self.valid + ["--status"], "--status takes no other arguments"),
-        (Self.valid + ["--background", "--dry-run"], "--background and --dry-run cannot be combined"),
-        // spectra-scenario: switch-at / Bad arguments / An option given twice
-        (Self.valid + ["--dry-run", "--dry-run"], "--dry-run is given twice"),
-    ])
-    func `Forms that do not combine`(arguments: [String], expected: String) {
-        #expect(message(arguments) == expected)
+    // spectra-scenario: switch-at / Invalid arguments / An option given twice
+    @Test func `An option without a value is given once`() {
+        #expect(message(Self.valid + ["--dry-run", "--dry-run"]) == "--dry-run is given twice")
+    }
+
+    @Test func `Forms that do not combine`() {
+        #expect(message(["--status", "--cancel"]) == "--status takes no other arguments")
+        #expect(message(["--cancel", "--from", from]) == "--cancel takes no other arguments")
+        #expect(message(Self.valid + ["--status"]) == "--status takes no other arguments")
+        #expect(message(Self.valid + ["--background", "--dry-run"]) == "--background and --dry-run cannot be combined")
     }
 
     /// A plan of 0.7.0 is a queue that goes round once.

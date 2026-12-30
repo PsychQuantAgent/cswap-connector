@@ -264,7 +264,7 @@ struct UsageEstimateTests {
         #expect(waits.all == [UsageTracker.hookWait, UsageTracker.toolWait])
     }
 
-    // spectra-scenario: switch-at / Status / The estimate of another account
+    // spectra-scenario: switch-at / Another account is in use / Its estimate is left out
     @Test func `The status has only the estimate of its own account`() {
         let tracker = UsageTracker(root: temporaryDirectory()) { { _ in } }
         tracker.record(accounts(listJSON(active: from, [Row(email: from, seven: 50, sevenResets: SwitchAt.timestamp(Date() + 86400)), Row(email: to)])))

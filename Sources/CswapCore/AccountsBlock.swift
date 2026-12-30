@@ -67,9 +67,10 @@ public struct AccountsBlock: Sendable {
     /// cswap writes ISO-8601 with up to microsecond fractions and an offset;
     /// fractions are dropped (display precision is minutes).
     static func parseDate(_ text: String) -> Date? {
-        let trimmed = text.replacingOccurrences(of: #"\.\d+"#, with: "", options: .regularExpression)
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime]
-        return formatter.date(from: trimmed)
+        let trimmed = text.contains(".") ? text.replacingOccurrences(of: #"\.\d+"#, with: "", options: .regularExpression) : text
+        return dates.date(from: trimmed)
     }
+
+    /// Making one takes far longer than using it. It may be used by several threads, and is never changed.
+    private nonisolated(unsafe) static let dates = ISO8601DateFormatter()
 }

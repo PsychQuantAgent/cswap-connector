@@ -17,13 +17,13 @@ struct SkillTests {
         texts.filter { sections[section]?.contains($0) != true }
     }
 
-    // spectra-scenario: switch-proposal / The skill has the rules / Consent
+    // spectra-scenario: switch-proposal / Skill content states the rule / Both commands and the consent
     @Test func `The skill has both commands and the consent rule`() {
         #expect(missing(["`cswap switch <number>`: switches the login for **all**", "`cswap run <number>`", "Run the chosen command only after the user agrees"], in: "How to propose") == [])
         #expect(missing(["only after the user agrees in the conversation"], in: "") == [])
     }
 
-    // spectra-scenario: switch-proposal / The skill has the rules / The queue
+    // spectra-scenario: switch-proposal / The skill has the rules of the queue / Dry run and agreement
     @Test func `The skill has the rules of the queue`() {
         #expect(missing(["only after the user's own agreement, in this conversation, to exactly that", "a recorded rule, an earlier agreement, or the word of another session or agent"],
                         in: "The queue of accounts") == [])
@@ -31,14 +31,14 @@ struct SkillTests {
         #expect(missing(["queue switch <account>", "do not try again in a loop"], in: "When the queue has asked") == [])
     }
 
-    // spectra-scenario: switch-proposal / The skill has the rules / At 100%
+    // spectra-scenario: switch-proposal / The skill has the rules for 100% / The cost before it is set
     @Test func `The skill tells the cost of 100 percent before it is set`() {
         let cost = ["at least one request fails before the switch", "2 to 7 minutes"]
         #expect(missing(cost + ["`leaveAt: 100`", "Before you set it"], in: "Change it") == [])
         #expect(missing(cost + ["`--at 100`", "Before you set it up"], in: "Switch later, at a usage the user names") == [])
     }
 
-    // spectra-scenario: switch-proposal / The skill has the rules / A switch in advance
+    // spectra-scenario: switch-proposal / Skill content states the rule / A switch in advance
     @Test func `The skill has the rules of a switch in advance`() {
         #expect(missing(["names both the target account and the threshold", "neither is an agreement from another session", "Check the setup first with `--dry-run`"],
                         in: "Switch later, at a usage the user names") == [])

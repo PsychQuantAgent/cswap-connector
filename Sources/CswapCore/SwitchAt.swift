@@ -375,8 +375,6 @@ public struct SwitchAt {
 
     /// Local time with its offset, e.g. 2026-01-31T14:00:00+08:00.
     public static func timestamp(_ date: Date) -> String {
-        let formatter = ISO8601DateFormatter()
-        formatter.timeZone = .current
-        return formatter.string(from: date)
+        date.formatted(Date.ISO8601FormatStyle(timeZoneSeparator: .colon, timeZone: .current))
     }
 }

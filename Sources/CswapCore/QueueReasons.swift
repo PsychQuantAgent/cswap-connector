@@ -80,7 +80,7 @@ extension Queue {
         case .notMet: return .nothing
         case .limitNotReached: return .logs
         case .met(let reason):
-            guard !retry.blocks(now), earliestSwitch.map({ $0 <= now }) ?? true else { return .nothing }
+            guard !retry.blocks(now), earliestSwitch(now).map({ $0 <= now }) ?? true else { return .nothing }
             let why = reason.text(name(inUse), used: used)
             if isSingleSwitch { return singleSwitch(why, list, now) }
             let target = accounts.first { !isInUse($0) && $0.obstacle(now) == nil && ($0.used ?? 0) < rules.leaveAt }
@@ -103,7 +103,10 @@ extension Queue {
     }
 
     static let betweenSwitches: TimeInterval = 180
-    var earliestSwitch: Date? { switches.last.map { $0 + Self.betweenSwitches } }
+    /// The time before which this queue makes no switch. One that may have worked without anyone having seen it counts too.
+    func earliestSwitch(_ now: Date) -> Date? {
+        [switches.last, openAttempt(now)?.at].compactMap { $0 }.max().map { $0 + Self.betweenSwitches }
+    }
 
     /// Limit errors logged from here on can belong to the account in use. For about 30 seconds after a switch,
     /// sessions go on with the login of the account before.

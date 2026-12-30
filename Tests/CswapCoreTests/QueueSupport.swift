@@ -46,6 +46,8 @@ func queueList(active: String?, _ used: [String: Double?], resets: [String: Date
 final class QueueHarness: CommandRunner, @unchecked Sendable {
     /// How one `cswap switch` goes.
     enum Behaviour { case works, fails, timesOut, worksButTimesOut }
+    /// Where the program can be stopped: what is stored then differs each time.
+    enum Moment { case listing, switching, switched, telling }
 
     let root = temporaryDirectory()
     let launchctl = FakeLaunchctl()
@@ -68,6 +70,7 @@ final class QueueHarness: CommandRunner, @unchecked Sendable {
     var onRead: (() -> Void)?
     /// Runs in `cswap switch`, before it answers.
     var onSwitch: () -> Void = {}
+    var onMoment: (Moment) -> Void = { _ in }
     private(set) var switches: [String] = []
     /// What cswap was called with.
     private(set) var numbers: [Int] = []
@@ -84,6 +87,7 @@ final class QueueHarness: CommandRunner, @unchecked Sendable {
         }
         if arguments.first == "list" {
             reads += 1
+            onMoment(.listing)
             guard readable else { throw CommandFailure.timedOut }
             let list = json, meanwhile = onRead
             onRead = nil
@@ -95,6 +99,8 @@ final class QueueHarness: CommandRunner, @unchecked Sendable {
         numbers.append(number)
         switches.append(target)
         onSwitch()
+        onMoment(.switching)
+        defer { onMoment(.switched) }
         switch behaviour.isEmpty ? .works : behaviour.removeFirst() {
         case .works: active = activates[target] ?? target
         case .fails: return CommandResult(exitCode: 1, stdout: Data(#"{"schemaVersion":1,"error":{"message":"Keychain locked"}}"#.utf8))
@@ -121,7 +127,7 @@ final class QueueHarness: CommandRunner, @unchecked Sendable {
     var reader: Reader { Reader(runner: self, platformSupported: true) }
     var subject: QueueSwitch {
         QueueSwitch(store: store, reader: reader, switcher: AccountSwitcher(runner: self), agent: agent, old: old, reports: reports, logs: logs.folder,
-                    announce: { self.notices.append($0); return NoticeStore(root: self.data).write($0) }, now: { self.clock })
+                    announce: { self.onMoment(.telling); self.notices.append($0); return NoticeStore(root: self.data).write($0) }, now: { self.clock })
     }
     var hints: QueueHints { QueueHints(store: store, dataRoot: data, pluginRoot: "/plugin", now: { self.clock }) }
     func hook(isScript: Bool = false) -> QueueAskHook {

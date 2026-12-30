@@ -53,7 +53,11 @@ public struct QueueSwitch: Sendable {
         queue.switches = Set(queue.switches + store.recentSwitches(now)).sorted()
         let found = queue.attempt.flatMap { attempt in store.lastSwitches(Queue.pauseAfter.switches).first(where: SwitchRecord(attempt, confirmed: now).isSame) }
         let (next, made) = queue.noting(accounts, now, confirmed: found?.confirmed)
-        guard let made else { return (next, nil) }
+        guard let made else {
+            // Someone switched to a third account before it was known whether the attempt had worked.
+            if next.attempt == nil, let open = queue.openAttempt(now) { store.add(SwitchRecord(unknown: open, now)) }
+            return (next, nil)
+        }
         store.add(SwitchRecord(made, confirmed: now))
         return (next, announce(SwitchNotice(from: queue.name(made.from), to: next.name(made.to), why: made.why, toUsed: made.toUsed, at: made.at, limits: made.limits,
                                             fromAccount: made.from, toAccount: made.to)))
@@ -146,6 +150,7 @@ public struct QueueSwitch: Sendable {
         let result = switcher.attempt(id, in: accounts, reader: reader)
         let started = next
         var trouble: String?
+        next.attempt?.isSettled = result.error != nil && result.isSettled
         if let after = result.accounts { (next, trouble) = look(next, after, now()) }
         if let failure = result.error, next.attempt != nil {
             if result.isSettled { next.fail(attempt, failure, now(), isSettled: true) }
@@ -245,9 +250,7 @@ extension Queue {
         if entry.known == false { return no("\(name) is not in cswap any more") }
         guard let used = entry.used, entry.used7d != nil else { return no("the usage of \(name) is unknown now") }
         guard used < LeaveRule.full else { return no("\(name) has used \(AccountsBlock.formatPercent(used))") }
-        if let earliestSwitch, earliestSwitch > now {
-            return no(QueueText.tooEarly(earliestSwitch), .switchFailed)
-        }
+        if let earliest = earliestSwitch(now), earliest > now { return no(QueueText.tooEarly(earliest), .switchFailed) }
         return nil
     }
 }

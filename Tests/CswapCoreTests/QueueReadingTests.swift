@@ -49,7 +49,7 @@ struct QueueReadingTests {
         #expect(h.switches.isEmpty && h.queue?.state == .running)
     }
 
-    // spectra-scenario: switch-at / Unknown usage of the target / In the background too
+    // spectra-scenario: switch-at / Target becomes readable / In the background too
     @Test func `One switch in the background waits for a usable reading of its target`() {
         h.used[a] = 96
         h.five[b] = (100, start - 60)
@@ -68,7 +68,7 @@ struct QueueReadingTests {
         LeaveRule(percent: percent, exact: true).state(accounts(listJSON(active: a, [row])).first, errors: errors, start)
     }
 
-    // spectra-scenario: switch-at / A 5-hour window that resets soon / Its reset is not known
+    // spectra-scenario: switch-at / The 5-hour window resets soon / Its reset is not known
     @Test func `A 5-hour window without a reset time is no reason to leave`() {
         #expect(state(95, Row(email: a, five: 99, seven: 40, fiveResets: "")) == .notMet)
         #expect(state(95, Row(email: a, five: 99, seven: 40)) == .met(.usage))
