@@ -6,10 +6,10 @@ description: |
   Also set up one switch in advance, when the user names the target account and the usage at which to switch,
   and record, show and remove the user's own rules for the queue.
   Use when the injected cswap usage shows the active account near a limit, before spending a lot of quota (Fable subagents, a wide Workflow),
-  after a rate-limit failure, or when the user asks which account to use. Triggers: switch account, which account, quota left,
-  out of usage, 5-hour limit, weekly limit, Fable limit, rate limited, cswap, cswap queue, account queue, order of the accounts,
-  which account is next, use up all accounts, use the accounts in order, pause the queue, switch without asking,
-  switch when it reaches 99%, switch later, remember this rule for switching.
+  after a rate-limit failure, or when the user asks which account to use or at what usage cswap switches. Triggers: switch account,
+  which account, quota left, out of usage, 5-hour limit, weekly limit, Fable limit, rate limited, switch threshold, auto-switch settings,
+  cswap, cswap queue, account queue, order of the accounts, which account is next, use up all accounts, use the accounts in order,
+  pause the queue, switch without asking, switch when it reaches 99%, switch later, remember this rule for switching.
 allowed-tools:
   - Bash
   - AskUserQuestion
@@ -28,6 +28,7 @@ For several accounts that are used in turn there is the queue, which asks the us
 | The `cswap accounts` block in context | Every session start, `/clear`, compaction, resume, fork | Each account: active marker `*`, plan, `5h` / `7d` / per-model windows with reset times. `(as of N min ago)` marks a stale reading. |
 | MCP tool `cswap_usage` | Any time mid-session | The same block, plus the accounts as JSON |
 | MCP tool `cswap_switch_preview` | Any time mid-session | `switch` with cswap's proposed account, `no-switch`, or `blocked` (every account exhausted) |
+| MCP tool `cswap_settings` | Any time mid-session | cswap's `autoswitch.*` settings (`set` or `default`), each account's own threshold, and which accounts are disabled |
 | A `cswap proposes switching to account …` note before a prompt | After a rate-limit failure in this session | cswap's proposal, recorded when the failure happened |
 | MCP tool `cswap_queue` | Any time | The queue: the order, whose turn it is, what is left, resets, the next account, an open question, rules |
 | A line that starts with `cswap queue:`, in your context | At a session start while there is a queue; before a prompt, after the user was shown a question; after a rate limit | The state of the queue, or the question with the command that carries out a yes. See "When the queue has asked". |
@@ -64,6 +65,17 @@ Then ask, for example with AskUserQuestion: switch for all sessions, this termin
 Do not switch back and forth, and do not run a switch just to try it out: frequent switching can get accounts flagged.
 
 If the preview says `no-switch`, a rate limit was probably short-burst throttling rather than exhausted quota: wait and retry instead of proposing a switch. If it says `blocked`, every account is exhausted; report the earliest reset time.
+
+## Questions about the settings
+
+When the user asks at what usage cswap switches, or why it skips an account, call `cswap_settings` and report the values as they are. When the tool is not there, the installed binary is older than this skill (0.7.0 and older do not have it): run `cswap config list --json` and `cswap list --json` instead, which only read. Two limits:
+
+- It does not say whether auto-switch is running, so do not tell the user that cswap will switch at a given percentage. Say what the setting is, and that it takes effect only while `cswap auto` or the menu bar's auto-switch runs.
+- It does not say which line applies to an account when several settings are set. `cswap config --help` and `cswap threshold --help` describe how they combine.
+
+These settings belong to cswap's own auto-switch. The queue and `switch-at` do not use them; they have their own conditions, which `cswap_queue` and `switch-at --status` show. When the user asks when the account will change, check all of them.
+
+Changing a setting follows the same rule as switching: show the command (for example `cswap config set autoswitch.threshold 80`), and run it only after the user agrees.
 
 ## The queue of accounts
 

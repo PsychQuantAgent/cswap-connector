@@ -25,5 +25,5 @@ A user can want to agree to one switch in advance: when the active account reach
 
 - Affected code: Sources/CswapCore (new SwitchAtOptions.swift, SwitchDecision.swift, SwitchAt.swift, AccountSwitcher.swift, SwitchAgent.swift), Sources/cswap-connector/main.swift, Sources/cswap-connector/MCPServer.swift (instructions text), plugins/cswap-connector/bin/cswap-connector-wrapper.sh.
 - Affected texts: README.md, plugins/cswap-connector/CLAUDE.md, the cswap-switch skill, and the plugin descriptions.
-- `add-cswap-usage-connector` is finished but not archived. Archive it before this change, because this change modifies two of its specs.
+- This change modifies two specs of `add-cswap-usage-connector`, which is archived.
 - Users get the subcommand only with a version bump and a matching release, which is a separate step.

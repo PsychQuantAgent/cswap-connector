@@ -31,7 +31,7 @@ Facts about cswap 1.x this design uses (read in its source, 2026-12-28):
 
 ### Only AccountSwitcher runs cswap switch
 
-`Reader` keeps its two read-only invocations. The source-scanning test allows a `switch` argument list in `AccountSwitcher.swift` and nowhere else, and checks that only `SwitchAt.swift` and `main.swift` use the type.
+`Reader` keeps its read-only invocations. The source-scanning test allows a `switch` argument list in `AccountSwitcher.swift` and nowhere else, and checks that only `SwitchAt.swift` and `main.swift` use the type.
 
 ### A stale reading keeps the loop waiting
 

@@ -12,7 +12,7 @@ Shows [claude-swap](https://github.com/realiti4/claude-swap) (`cswap`) account u
 | SessionStart usage injection (`session-context`, `cswap list --json`) | hook | done |
 | StopFailure rate-limit proposal (`stop-failure`, `cswap auto --once --dry-run --json`; one notification per session) | hook | done |
 | UserPromptSubmit delivery of the proposal (`pending-hint`; never calls cswap) | hook | done |
-| MCP server `cswap`: `cswap_usage`, `cswap_switch_preview`, `cswap_queue`, `cswap_queue_change` (`Tools`, `QueueTools`; no tool switches) | mcp | done |
+| MCP server `cswap`: `cswap_usage`, `cswap_switch_preview`, `cswap_settings` (`cswap config list --json` plus `cswap list --json`), `cswap_queue`, `cswap_queue_change` (`Tools`, `Settings`, `QueueTools`; no tool switches accounts or changes a setting of cswap) | mcp | done |
 | The queue: model and file (`Queue`, `QueueStore`), what a reading changes (`QueueLook`), reasons to ask or to leave (`QueueReasons`, `LeaveRule`), every text (`QueueText`) | shared | done |
 | Which account is meant, how it is shown, and what a typed name means (`AccountID`, `AccountNames`) | shared | done |
 | `queue`: show and change it (`QueueCommand`, `QueueChange`), and switch after an answer (`QueueSwitch`) | subcommand | done |

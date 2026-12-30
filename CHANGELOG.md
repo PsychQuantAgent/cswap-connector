@@ -12,5 +12,6 @@ Notes for released versions are on the [releases page](https://github.com/PsychQ
 - **Removed:** plans, that is `switch-at` with `--account`, `--rules`, `--after-reset`, `--replace` or a time as `--at`. `queue set <accounts> --once` takes their place, and the message names the command. A plan that 0.7.0 registered runs to its end.
 - `switch-at --background` no longer keeps a program running: macOS starts a short look each time. A 5-hour window that resets within an hour, or whose reset is not known, is no reason to switch any more.
 - `switch-at` comes at least 3 minutes after the last switch that the plugin made, and its own switch is in `history.jsonl`. An option that is given twice is refused, and a dry run reads cswap once.
-- Line breaks and control characters in what cswap reports, such as an alias, are replaced by a space.
+- New read-only MCP tool **`cswap_settings`** ([#3](https://github.com/PsychQuantAgent/cswap-connector/issues/3)). It shows cswap's own auto-switch settings, each marked as set or default, each account's own threshold, and which accounts are disabled. The `cswap-switch` skill says how to read them, and that Claude changes one only after you agree.
+- Line breaks and control characters in what cswap reports, such as an alias or an error message, are replaced by a space. In the text of `cswap_settings`, those in a setting are shown as `\uXXXX`.
 - `plan-rules` stays. Claude reads the rules before it proposes a queue; the program itself does not use them, and its text says so now.

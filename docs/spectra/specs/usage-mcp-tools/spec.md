@@ -2,7 +2,7 @@
 
 ## Purpose
 
-cswap-connector runs a stdio MCP server so Claude can check account quota and cswap's proposed switch target, and show and change the queue of accounts, in the middle of a session. No tool switches an account.
+cswap-connector runs a stdio MCP server so Claude can check account quota and cswap's proposed switch target, read cswap's own switch settings, and show and change the queue of accounts, in the middle of a session. No tool switches an account or changes a setting of cswap.
 
 ## Requirements
 
@@ -14,6 +14,24 @@ cswap-connector runs a stdio MCP server so Claude can check account quota and cs
 
 - **WHEN** Claude calls `cswap_usage` and `cswap list --json` succeeds
 - **THEN** the first content item starts with `cswap accounts` and the second parses as a JSON array whose length equals the number of accounts
+
+##### Example: three accounts through cswap_usage
+
+- **GIVEN** `cswap list --json` returns three accounts
+- **WHEN** Claude calls `cswap_usage`
+- **THEN** the result has two text items: the first starts with `cswap accounts`, the second is a JSON array of 3 objects
+
+
+<!-- @trace
+source: idd-3-examples-for-existing-tests
+updated: 2026-12-21
+code:
+  - Tests/CswapCoreTests/MCPTests.swift
+  - Tests/CswapCoreTests/RateLimitTests.swift
+  - Tests/CswapCoreTests/ReaderTests.swift
+  - Tests/CswapCoreTests/SessionContextTests.swift
+  - plugins/cswap-connector/skills/cswap-switch/SKILL.md
+-->
 
 ---
 ### Requirement: cswap_switch_preview reports cswap's own choice
@@ -29,17 +47,42 @@ cswap-connector runs a stdio MCP server so Claude can check account quota and cs
 
 - **GIVEN** a cswap that would switch to account 2 `b@example.com`
 - **WHEN** `cswap_switch_preview` is called
-- **THEN** the text has `account 2 (b@example.com)`, `cswap switch 2` and `cswap run 2`
+- **THEN** the text starts with `switch`, has `account 2 (b@example.com)`, `cswap switch 2` and `cswap run 2`, and ends with `Switching happens only after the user agrees.`
 
 ---
 ### Requirement: Tool failures are reported as tool errors
 
-On a reader failure, either tool SHALL return a result with `isError` true whose text is `cswap-connector: <reader message>`, and the server SHALL keep running.
+On a reader failure, `cswap_usage`, `cswap_switch_preview` and `cswap_settings` SHALL each return a result with `isError` true whose text is `cswap-connector: <reader message>`, and the server SHALL keep running. When a tool needs more than one cswap call and one of them fails, the result SHALL hold only that failure and no data from another call, and no further call SHALL be made after a failed one.
 
 #### Scenario: Schema mismatch during a session
 
 - **WHEN** Claude calls `cswap_usage` and cswap reports `schemaVersion` 2
 - **THEN** the result has `isError` true with text `cswap-connector: unsupported cswap JSON schemaVersion 2; update cswap-connector`, and a later `tools/list` still answers
+
+#### Scenario: One of two calls fails
+
+- **WHEN** Claude calls `cswap_settings` and one of its two cswap calls fails
+- **THEN** the result has `isError` true, holds one text item with that failure, and holds no settings and no accounts
+
+##### Example: settings tool with one failing call
+
+| `cswap config list --json` | `cswap list --json` | Result text |
+| --- | --- | --- |
+| succeeds | `{"schemaVersion":1,"error":{"message":"lock busy"}}`, exit 1 | `cswap-connector: cswap error: lock busy` |
+| `{"schemaVersion":1,"error":{"message":"bad settings file"}}`, exit 1 | not called | `cswap-connector: cswap error: bad settings file` |
+
+
+<!-- @trace
+source: idd-3-fix1
+updated: 2026-12-21
+code:
+  - Sources/CswapCore/Models.swift
+  - Sources/CswapCore/Reader.swift
+  - Sources/CswapCore/Settings.swift
+  - Tests/CswapCoreTests/ReaderTests.swift
+  - Tests/CswapCoreTests/SettingsTests.swift
+  - Tests/CswapCoreTests/SkillTests.swift
+-->
 
 ---
 ### Requirement: cswap_usage shows the estimate
@@ -52,20 +95,54 @@ The accounts block of `cswap_usage` SHALL contain the same line as the block at 
 - **THEN** the new use in the logs is read first, for at most five seconds
 
 ---
-### Requirement: The MCP server exposes four tools
+### Requirement: cswap_settings reports the switch settings as cswap reports them
 
-The MCP server SHALL expose `cswap_usage`, `cswap_switch_preview`, `cswap_queue` and `cswap_queue_change`, and nothing else. The first three SHALL be marked as read-only, the last one not. No tool SHALL switch an account. The server SHALL answer `initialize` without reading cswap or the queue.
+`cswap_settings` SHALL return two text content items. The first SHALL start with the line `cswap switch settings`, followed by one line per `autoswitch.*` setting with its value (`none` for null) and `(set)` or `(default)`, then the line `accounts`, then one line per account that shows its own threshold and `disabled`, each only when it applies, or `no settings of its own` when neither does, and SHALL end with the line `cswap does not report whether auto-switch is running.` The second SHALL be a JSON object with `settings` (`key`, `value`, `isSet`) and `accounts` (`number`, `email`, `active`, `threshold`, `disabled`), with `threshold` null for an account without one. The tool MUST NOT state which switch line applies to an account, and a successful result MUST NOT hold the path of cswap's settings file. Every setting and every account SHALL take exactly one line of the first item: control characters and line separators in a setting SHALL be written there as `\uXXXX`, while the second item keeps the original value. The list of accounts has none any more ("Texts from cswap are one line" in `cswap-reader`).
+
+#### Scenario: Settings and account policies are listed
+
+- **WHEN** Claude calls `cswap_settings` and both cswap calls succeed
+- **THEN** the first item lists every `autoswitch.*` setting and every account, and the second item parses as a JSON object with the same settings and accounts
+
+##### Example: one threshold set, one account with its own line, one disabled
+
+- **GIVEN** `autoswitch.threshold` = 80.0 (set), `autoswitch.weeklyThreshold` = null (default), account 1 `a@example.com` with its own threshold 70, account 2 `b@example.com` disabled, account 3 `c@example.com` active with neither
+- **WHEN** Claude calls `cswap_settings`
+- **THEN** the first item contains the lines `autoswitch.threshold: 80 (set)`, `autoswitch.weeklyThreshold: none (default)`, `- 1 a@example.com · own threshold 70`, `- 2 b@example.com · disabled` and `* 3 c@example.com (active) · no settings of its own`, and neither item contains the settings file's path
+
+##### Example: a line break in a setting
+
+- **GIVEN** `autoswitch.model` is set to the text `Fable`, a line break and `Sonnet`
+- **WHEN** the two items are rendered
+- **THEN** the first item has the single line `autoswitch.model: Fable\u000aSonnet (set)`, and the second item holds the original text
+
+<!-- @trace
+source: idd-3-fix1
+updated: 2026-12-21
+code:
+  - Sources/CswapCore/Models.swift
+  - Sources/CswapCore/Reader.swift
+  - Sources/CswapCore/Settings.swift
+  - Tests/CswapCoreTests/ReaderTests.swift
+  - Tests/CswapCoreTests/SettingsTests.swift
+  - Tests/CswapCoreTests/SkillTests.swift
+-->
+
+---
+### Requirement: The MCP server exposes five tools
+
+The plugin SHALL declare a stdio MCP server named `cswap` that exposes `cswap_usage`, `cswap_switch_preview`, `cswap_settings`, `cswap_queue` and `cswap_queue_change`, and nothing else. The first four SHALL be marked as read-only and SHALL need no input; the last one changes only the queue. No tool SHALL switch an account or change a setting of cswap. The server SHALL answer `initialize` without reading cswap or the queue.
 
 #### Scenario: The list of tools
 
 - **WHEN** a client lists the tools
-- **THEN** it gets four, and their annotations say which one changes something
+- **THEN** it gets five, and their annotations say which one changes something
 
-##### Example: Four tools and their hints
+##### Example: Five tools and their hints
 
 - **GIVEN** the program runs as an MCP server
 - **WHEN** the client lists the tools
-- **THEN** the four names are there, and `readOnlyHint` is false only for `cswap_queue_change`
+- **THEN** the five names are there, `readOnlyHint` is false only for `cswap_queue_change`, and only that one has a required input
 
 ---
 ### Requirement: cswap_queue shows the queue

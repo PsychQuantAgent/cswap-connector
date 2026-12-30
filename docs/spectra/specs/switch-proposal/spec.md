@@ -8,14 +8,14 @@ cswap-connector helps the user decide whether to move to another cswap account, 
 
 ### Requirement: Claude proposes switches and never runs them unasked
 
-The `cswap-switch` skill SHALL instruct Claude to propose a switch by showing `cswap switch <number>` (all sessions) or `cswap run <number>` (this terminal only) with the email address of that account, to run the command only after the user agrees in the conversation, and to state that on macOS a running session picks the switch up after Claude Code's Keychain cache expires, about 30 seconds. The skill SHALL describe `switch-at`, and a queue that goes on without an answer, as the only ways to agree to a switch in advance.
+The `cswap-switch` skill SHALL instruct Claude to propose a switch by showing `cswap switch <number>` (all sessions) or `cswap run <number>` (this terminal only) with the email address of that account, to run the command only after the user agrees in the conversation, to apply the same rule to every command that changes a cswap setting, to use the two read-only cswap commands behind `cswap_settings` when an older binary does not have that tool, and to state that on macOS a running session picks the switch up after Claude Code's Keychain cache expires, about 30 seconds. The skill SHALL describe `switch-at`, and a queue that goes on without an answer, as the only ways to agree to a switch in advance.
 
 No executable check: whether Claude follows the skill. That the text is there has a test.
 
 #### Scenario: Skill content states the rule
 
 - **WHEN** the installed `skills/cswap-switch/SKILL.md` is read
-- **THEN** it contains both commands, the requirement to wait for the user's agreement, the Keychain-cache note, and the conditions for `switch-at` and for a queue that goes on
+- **THEN** it contains both commands, the requirement to wait for the user's agreement, the same requirement for commands that change a setting, the two read-only commands, the Keychain-cache note, and the conditions for `switch-at` and for a queue that goes on
 
 ##### Example: Both commands and the consent
 
@@ -28,6 +28,12 @@ No executable check: whether Claude follows the skill. That the text is there ha
 - **GIVEN** the skill of the plugin
 - **WHEN** its section about `switch-at` is read
 - **THEN** it asks for the target and the threshold from the user, excludes an agreement from another session, and has the dry run first
+
+##### Example: Settings and the time after a switch
+
+- **GIVEN** the skill of the plugin
+- **WHEN** its sections "Questions about the settings" and "After a switch" are read
+- **THEN** the first has "only after the user agrees" and the two read-only commands `cswap config list --json` and `cswap list --json`, and the second has "about 30 seconds"
 
 ---
 ### Requirement: Rate-limit failure records cswap's proposal
@@ -55,6 +61,12 @@ The plugin SHALL register a StopFailure command hook with matcher `rate_limit`. 
 - **WHEN** a second `rate_limit` failure in the same session again yields a `switch` outcome
 - **THEN** the pending file is rewritten with the new proposal and the hook returns no `terminalSequence`
 
+##### Example: first and second switch in one session
+
+- **GIVEN** a dry-run outcome `switch` to account 2 `b@example.com`, trigger `at-limit`
+- **WHEN** two `rate_limit` failures happen in session `s1`
+- **THEN** each writes `pending/s1.json` naming account 2, the first returns an OSC 9 `terminalSequence` that contains `b@example.com`, and the second returns nothing
+
 ---
 ### Requirement: The next prompt delivers the proposal once
 
@@ -69,6 +81,24 @@ The plugin SHALL register a UserPromptSubmit command hook that reads `pending/<s
 
 - **WHEN** the user sends a prompt and the pending file is 45 minutes old
 - **THEN** nothing is added to context and the file is deleted
+
+##### Example: a fresh and an expired proposal
+
+| Age of the pending file | Output | File afterwards |
+| --- | --- | --- |
+| 2 minutes | the proposal for account 2 with both commands | deleted |
+| 45 minutes | nothing | deleted |
+
+<!-- @trace
+source: idd-3-examples-for-existing-tests
+updated: 2026-12-21
+code:
+  - Tests/CswapCoreTests/MCPTests.swift
+  - Tests/CswapCoreTests/RateLimitTests.swift
+  - Tests/CswapCoreTests/ReaderTests.swift
+  - Tests/CswapCoreTests/SessionContextTests.swift
+  - plugins/cswap-connector/skills/cswap-switch/SKILL.md
+-->
 
 ---
 ### Requirement: The skill explains 100% as the limit

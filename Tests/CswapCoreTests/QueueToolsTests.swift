@@ -96,14 +96,16 @@ struct QueueToolsTests {
 
     // MARK: - The server
 
-    // spectra-scenario: usage-mcp-tools / The list of tools / Four tools and their hints
-    @Test func `The server has four tools, and one of them changes something`() throws {
+    // spectra-scenario: usage-mcp-tools / The list of tools / Five tools and their hints
+    @Test func `The server has five tools, and one of them changes something`() throws {
         let server = MCPTests()
         try server.installFakeCswap()
         let responses = try server.exchange([["jsonrpc": "2.0", "id": 1, "method": "tools/list"]])
         let tools = try #require((responses[1]?["result"] as? [String: Any])?["tools"] as? [[String: Any]])
         let readOnly = Dictionary(uniqueKeysWithValues: tools.map { ($0["name"] as? String ?? "", ($0["annotations"] as? [String: Any])?["readOnlyHint"] as? Bool) })
-        #expect(readOnly == ["cswap_usage": true, "cswap_switch_preview": true, "cswap_queue": true, "cswap_queue_change": false])
+        #expect(readOnly == ["cswap_usage": true, "cswap_switch_preview": true, "cswap_settings": true, "cswap_queue": true, "cswap_queue_change": false])
+        let needInput = tools.filter { ($0["inputSchema"] as? [String: Any])?["required"] as? [String] ?? [] != [] }
+        #expect(needInput.compactMap { $0["name"] as? String } == ["cswap_queue_change"])
         let schema = try #require(tools.first { $0["name"] as? String == "cswap_queue_change" }?["inputSchema"] as? [String: Any])
         let goOn = (schema["properties"] as? [String: [String: Any]])?["goOnWithoutAnswer"]
         #expect((goOn?["description"] as? String)?.contains("only when the user said this clearly in this conversation") == true)

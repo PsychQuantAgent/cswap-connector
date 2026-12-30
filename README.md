@@ -3,12 +3,12 @@
 A Claude Code plugin that connects to [claude-swap](https://github.com/realiti4/claude-swap) (`cswap`), a multi-account switcher for Claude Code subscriptions.
 
 - **At session start**, Claude sees which account is active and how much 5-hour, weekly and per-model quota each account has left, with reset times, and an estimate of when the active account runs out.
-- **Mid-session**, Claude can re-check through the MCP tools `cswap_usage` and `cswap_switch_preview`.
+- **Mid-session**, Claude can re-check through three read-only MCP tools: `cswap_usage`, `cswap_switch_preview`, and `cswap_settings`, which shows cswap's own auto-switch settings, such as its thresholds, and which accounts are disabled. `cswap_settings` needs a version newer than 0.7.0.
 - **When you use several accounts in turn**, a queue keeps their order. It asks you when it is time to switch, and you can see and change it at any time through MCP or a command.
 - **After a rate-limit failure**, you get one desktop notification per session, and Claude proposes the next account of the queue on your next message. Without a queue it is the account that cswap's own strategy would choose, if there is one.
 - **When you ask for it**, Claude can set up one switch in advance: "when this account reaches 99%, switch to b@example.com". After such a switch or one of the queue, running sessions learn about it, and sessions that the old account's limit stopped go on.
 
-An account is switched only after you agreed: by an answer to the question, by a switch that you set up in advance, or by a queue that you set to go on without an answer. No hook and no MCP tool switches. Spending another account's quota is your decision.
+An account is switched only after you agreed: by an answer to the question, by a switch that you set up in advance, or by a queue that you set to go on without an answer. No hook and no MCP tool switches. The plugin never changes a setting of cswap. Spending another account's quota is your decision.
 
 ### The queue of accounts
 
@@ -142,7 +142,7 @@ After an update, open Claude Code sessions keep the version they started with, a
 
 ## What it does and does not touch
 
-- The hooks and the MCP server run only `cswap list --json` and `cswap auto --once --dry-run --json`. Neither changes cswap's state. For the question of the queue, a hook also runs `claude agents --json` to count the sessions that are working.
+- The hooks and the MCP server run only `cswap list --json`, `cswap auto --once --dry-run --json` and, for `cswap_settings`, `cswap config list --json`. None of them changes cswap's state. For the question of the queue, a hook also runs `claude agents --json` to count the sessions that are working.
 - At the end of an answer, a hook looks at the queue. Without a queue, or when the last look was less than 10 minutes ago, it starts no program.
 - For the estimate, it reads Claude Code's session logs (`~/.claude/projects`, or under `CLAUDE_CONFIG_DIR`) in a short background process that a session start, `cswap_usage` or `switch-at --status` starts. The first read covers 48 hours; later ones only what was added. It keeps times and numbers: use per minute, how far each file was read, hashes of request ids, and the percentages of the active account with its email address and the id of its organization, which tells two accounts with one address apart. It never stores, prints or sends prompts, replies, tool output, project names or paths.
 - A switch in advance, or a queue that goes on, reads the same logs for limit errors, only while the account in use shows at least 99% and only the limit itself counts: first back to when the account was taken or the switch was set up, then only what was added. It keeps the reset times that the errors name, and nothing else.

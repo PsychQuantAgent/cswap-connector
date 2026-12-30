@@ -81,8 +81,11 @@ final class MCPTests {
         try send(initialize)
         waitFor([0])
         try send(initialized)
-        for request in requests { try send(request) }
-        waitFor(Set(requests.compactMap { $0["id"] as? Int }))
+        // One at a time, so a later request shows that the server survived the earlier answer.
+        for request in requests {
+            try send(request)
+            waitFor(Set([request["id"] as? Int].compactMap { $0 }))
+        }
         output.fileHandleForReading.readabilityHandler = nil
         try input.fileHandleForWriting.close()
         process.terminate()
@@ -98,9 +101,11 @@ final class MCPTests {
     func texts(_ response: [String: Any]?) throws -> (texts: [String], isError: Bool) {
         let result = try #require(response?["result"] as? [String: Any])
         let content = try #require(result["content"] as? [[String: Any]])
+        #expect(content.allSatisfy { $0["type"] as? String == "text" })
         return (content.compactMap { $0["text"] as? String }, (result["isError"] as? Bool) ?? false)
     }
 
+    // spec-example: usage-mcp-tools / three accounts through cswap_usage
     @Test func `Usage tool returns the block and a JSON array`() throws {
         try installFakeCswap()
         let (out, isError) = try texts(exchange([call(1, "cswap_usage")])[1])

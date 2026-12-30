@@ -2,7 +2,8 @@ import CswapCore
 import Foundation
 import CheMCPKit
 
-/// The stdio MCP server. Its tools show the accounts and the queue, and change the queue. None switches an account.
+/// The stdio MCP server. Its tools show the accounts, cswap's switch settings and the queue, and change the queue.
+/// None switches an account or changes a setting of cswap.
 enum MCPServer {
     static let version = "0.7.0"
 
@@ -12,6 +13,7 @@ enum MCPServer {
         return [
             Tool(name: UsageTools.usageName, description: UsageTools.usageDescription, inputSchema: noInput, annotations: reads("Usage of the accounts")),
             Tool(name: UsageTools.previewName, description: UsageTools.previewDescription, inputSchema: noInput, annotations: reads("What cswap would choose")),
+            Tool(name: UsageTools.settingsName, description: UsageTools.settingsDescription, inputSchema: noInput, annotations: reads("Switch settings of cswap")),
             Tool(name: QueueTools.showName, description: QueueTools.showDescription, inputSchema: noInput, annotations: reads("Queue of accounts")),
             Tool(name: QueueTools.changeName, description: QueueTools.changeDescription, inputSchema: changeSchema,
                  annotations: .init(title: "Change the queue of accounts", readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false)),
@@ -26,13 +28,18 @@ enum MCPServer {
 
     static func call(_ name: String, _ tracker: UsageTracker) -> CallTool.Result {
         switch name {
-        case UsageTools.usageName:
-            let update = queueSwitch().updater()
-            return result(UsageTools.usage(reader: Reader(onRead: { tracker.record($0); update($0) }), tracker: tracker))
+        case UsageTools.usageName: return result(UsageTools.usage(reader: recording(tracker), tracker: tracker))
         case UsageTools.previewName: return result(UsageTools.preview(reader: Reader()))
+        case UsageTools.settingsName: return result(UsageTools.settings(reader: recording(tracker)))
         case QueueTools.showName: return result(QueueTools.show(queueSwitch()))
         default: return CallTool.Result(content: [.text("unknown tool: \(name)")], isError: true)
         }
+    }
+
+    /// A reader whose account lists also go to the estimate and to the queue.
+    private static func recording(_ tracker: UsageTracker) -> Reader {
+        let update = queueSwitch().updater()
+        return Reader(onRead: { tracker.record($0); update($0) })
     }
 
     private static func result(_ output: ToolOutput) -> CallTool.Result {
@@ -68,8 +75,8 @@ enum MCPServer {
     }
 
     static let instructions = """
-        The user's claude-swap (cswap) accounts, and the queue in which they use them. cswap_queue shows the queue: use it whenever the user asks about it. \
-        cswap_queue_change changes it, and only for a change that the user asked for in this conversation. No tool switches an account: \
+        The user's claude-swap (cswap) accounts, cswap's own switch settings, and the queue in which the accounts are used. cswap_queue shows the queue: use it whenever the user asks about it. \
+        cswap_queue_change changes it, and only for a change that the user asked for in this conversation. No tool switches an account or changes a setting of cswap: \
         see the cswap-switch skill for that, and wait for the user's agreement.
         """
 

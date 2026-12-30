@@ -43,4 +43,10 @@ struct SkillTests {
         #expect(missing(["names both the target account and the threshold", "neither is an agreement from another session", "Check the setup first with `--dry-run`"],
                         in: "Switch later, at a usage the user names") == [])
     }
+
+    // spectra-scenario: switch-proposal / Skill content states the rule / Settings and the time after a switch
+    @Test func `The skill has the same rule for settings, and says how long a switch takes`() {
+        #expect(missing(["run it only after the user agrees", "`cswap config list --json` and `cswap list --json`"], in: "Questions about the settings") == [])
+        #expect(missing(["about 30 seconds"], in: "After a switch") == [])
+    }
 }
