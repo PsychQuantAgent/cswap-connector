@@ -7,6 +7,8 @@ final class FakeLaunchctl: CommandRunner, @unchecked Sendable {
     enum Trouble { case timeout, exit(Int32) }
     private let lock = NSRecursiveLock()
     var loaded = false
+    /// More lines of `print`, such as whose job it is.
+    var details = ""
     var running = false
     var bootstrapExit: Int32 = 0
     /// So many calls of `bootstrap` fail before it works.
@@ -32,7 +34,7 @@ final class FakeLaunchctl: CommandRunner, @unchecked Sendable {
             case .exit(let code): return CommandResult(exitCode: code, stdout: Data())
             case nil: break
             }
-            let text = "gui/501/test = {\n\tstate = \(running ? "running" : "not running")\n\(running ? "\tpid = 42\n" : "")}"
+            let text = "gui/501/test = {\n\tstate = \(running ? "running" : "not running")\n\(running ? "\tpid = 42\n" : "")\(details)}"
             return CommandResult(exitCode: loaded ? 0 : 113, stdout: Data((loaded ? text : "").utf8))
         case "bootstrap":
             if bootstrapFailures > 0 {

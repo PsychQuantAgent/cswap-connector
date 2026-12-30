@@ -49,6 +49,19 @@ final class SwitchAtCLITests {
         return listJSON(active: active, [Row(email: from, seven: a, sevenResets: far), Row(email: to, seven: 5, sevenResets: far)])
     }
 
+    // spectra-scenario: switch-at / Second registration / Said before anything about the usage
+    @Test func `What is registered already is said before cswap is read`() throws {
+        try installFakeCswap(list: Self.list(99, active: to), after: Self.list(99))
+        var queue = Queue([from, to], inUse: from, now: Date())
+        queue.once = true
+        queue.rules = Queue.Rules(leaveAt: 95, goOnWithoutAnswer: true, exact: true)
+        let store = QueueStore(environment: ["HOME": dir.path])
+        _ = store.withLock(waiting: 1, creating: true) { store.save(queue) }
+        let result = try run(["switch-at", "--from", from, "--to", to, "--at", "99", "--background"])
+        #expect(result.code == 9 && result.err.contains("one is already registered: from \(from) to \(to) at 95%"))
+        #expect(calls.isEmpty)
+    }
+
     @Test func `Switches and exits 0`() throws {
         try installFakeCswap(list: Self.list(99), after: Self.list(99, active: to))
         let result = try run(["switch-at", "--from", from, "--to", to, "--at", "99"])

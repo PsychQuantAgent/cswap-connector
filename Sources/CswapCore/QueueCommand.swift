@@ -225,7 +225,8 @@ extension QueueSwitch {
                 if runs?.once == true { reports.takeBack() }
                 return Problem(text: "\(store.file.path) cannot be removed", stored: false)
             }
-            return !agent.isRegistered || agent.remove() ? nil : Problem(text: QueueAgent.notStopped, stored: true)
+            let starts = agent.isRegistered || before?.needsAgent == true
+            return !starts || agent.remove() ? nil : Problem(text: QueueAgent.notStopped, stored: true)
         }
         let starts = next.needsAgent && !agent.isRegistered
         if starts, let error = agent.register() { return Problem(text: error, stored: false) }

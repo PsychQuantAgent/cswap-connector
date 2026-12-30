@@ -38,7 +38,8 @@ public struct QueueAgent: Sendable {
 
     var plistURL: URL { launchAgents.appendingPathComponent("\(label).plist") }
     private var target: String { "gui/\(uid)/\(label)" }
-    var isRegistered: Bool { FileManager.default.fileExists(atPath: plistURL.path) }
+    /// For this Claude config folder. All of them share one job, and that of another one is not touched here.
+    var isRegistered: Bool { FileManager.default.fileExists(atPath: plistURL.path) && otherFolder == nil }
 
     /// Writes the LaunchAgent and hands it to launchd. Returns nil, or why it is not registered; then nothing is left.
     func register(every interval: TimeInterval = QueueAgent.interval) -> String? {
@@ -68,8 +69,10 @@ public struct QueueAgent: Sendable {
 
     /// Whether launchd confirmed that the job is gone. Without a file and a job there is nothing to do.
     func remove() -> Bool {
+        guard otherFolder == nil else { return true }
         unlink(plistURL.path)
-        guard run(["print", target]) != Self.notFound else { return true }
+        guard let job = try? runner.run(Self.launchctl, ["print", target], timeout: 10) else { return false }
+        guard job.exitCode != Self.notFound, !isOthers(String(decoding: job.stdout, as: UTF8.self)) else { return true }
         _ = run(["bootout", target])
         // `bootout` can return before the job is gone, and a `bootstrap` in that time fails.
         for _ in 0..<20 {
@@ -81,19 +84,20 @@ public struct QueueAgent: Sendable {
 
     /// From inside the job itself. launchd ends this process then, so everything else must be stored before.
     func removeSelf() {
+        guard otherFolder == nil else { return }
         unlink(plistURL.path)
         _ = run(["bootout", target])
     }
 
     /// Puts the program of a newer version of the plugin into the LaunchAgent. Sessions that are still open with an
     /// older version leave it alone. Also brings back a LaunchAgent that is missing.
-    func refresh() {
+    func refresh(every interval: TimeInterval?) {
         guard let binary else { return }
         if isRegistered {
             guard let now = registered?.program, let (old, new) = Self.version(now).flatMap({ old in Self.version(binary).map { (old, $0) } }),
                   old.lexicographicallyPrecedes(new) else { return }
         }
-        _ = register()
+        _ = register(every: interval ?? Self.interval)
     }
 
     /// From `…/versions/1.2.3/cswap-connector`.
@@ -112,8 +116,22 @@ public struct QueueAgent: Sendable {
     /// The Claude config folder of a queue that goes on already, when it is another one than ours.
     private var otherFolder: String? {
         guard let registered else { return nil }
-        let own = environment["CLAUDE_CONFIG_DIR"].flatMap { $0.isEmpty ? nil : $0 }
-        return registered.config == own ? nil : registered.config ?? "the usual Claude config folder"
+        return isOwn(registered.config) ? nil : registered.config ?? "the usual Claude config folder"
+    }
+
+    private func isOwn(_ config: String?) -> Bool {
+        func folder(_ config: String?) -> URL {
+            QueueStore(environment: environment.merging(["CLAUDE_CONFIG_DIR": config ?? ""]) { $1 }).folder.standardizedFileURL
+        }
+        return folder(config) == folder(environment["CLAUDE_CONFIG_DIR"])
+    }
+
+    /// Whether launchd has this job from another file or for another config folder, by what `launchctl print` says.
+    private func isOthers(_ job: String) -> Bool {
+        let lines = job.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
+        func value(_ name: String) -> String? { lines.first { $0.hasPrefix(name) }.map { String($0.dropFirst(name.count)) } }
+        guard let path = value("path = ") else { return false }
+        return path != plistURL.path || !isOwn(value("CLAUDE_CONFIG_DIR => "))
     }
 
     private func definition(_ binary: String, _ cswap: String, _ interval: TimeInterval) -> [String: Any] {

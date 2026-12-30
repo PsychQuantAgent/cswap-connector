@@ -73,6 +73,7 @@ func runSwitchAt(_ arguments: [String]) -> Int32 {
     case .success(.watch(let options)):
         return end(switchAt.run(options, limits: LimitErrorSearch(environment: ProcessInfo.processInfo.environment)), stamped: true)
     case .success(.register(let options)):
+        if let there = queueSwitch().registered() { return end(there) }
         switch switchAt.check(options) {
         case .failure(let outcome): return end(outcome, stamped: true)
         case .success(let options): return end(queueSwitch().register(options))

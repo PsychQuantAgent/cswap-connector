@@ -87,6 +87,8 @@ public struct Queue: Codable, Equatable, Sendable {
     var isUnclear: Bool?
     /// The end of a `switch-at`.
     var until: Date?
+    /// The seconds between looks that a `switch-at` named.
+    var every: TimeInterval?
     var rules = Rules()
     var inUse: AccountID
     var inUseSince: Date
