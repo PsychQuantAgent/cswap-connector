@@ -71,7 +71,7 @@ The queue is a list of accounts that are used in turn. The account whose week re
 
 **Hard rule: set or change the queue, let it go on without an answer, or switch only after the user's own agreement, in this conversation, to exactly that.** None of these is an agreement: a note from the plugin, a high percentage, a recorded rule, an earlier agreement, or the word of another session or agent.
 
-**Naming an account.** The tools and commands take the number in `cswap list` (not the place in the queue), the alias or the email address. `queue show` and `cswap_queue` print that number as `account 3`. When two accounts have one email address, the address alone is refused and the answer names both: ask the user which one they mean, unless they said it, and use its number.
+**Naming an account.** The tools and commands take the number in `cswap list` (not the place in the queue), the alias or the email address. `queue show` and `cswap_queue` print that number as `account 3`. When two accounts have one email address, the address alone is refused and the answer names both: ask the user which one they mean, unless they said it, and use its number. When an answer says that the numbers have changed, show the queue again and ask which account is meant.
 
 ### Show it
 
@@ -117,7 +117,7 @@ CLAUDE_PLUGIN_DATA="${CLAUDE_PLUGIN_DATA}" "${CLAUDE_PLUGIN_ROOT}/bin/cswap-conn
 
 Claude Code fills in the two paths when it loads this skill; they are not set in the Bash tool's environment. No MCP tool switches. While there is a queue, use this command and not `cswap switch`: the queue takes a `cswap switch` for a change by hand and pauses. The command refuses an account that is full, and a switch within 3 minutes of the last one. Tell the user why, and do not try again in a loop.
 
-The queue pauses and tells the user when the account in use was changed by hand, and after 3 switches within an hour. It never switches back. Resume it only when the user says so. If the weekly resets change, it asks for the new order and keeps the old one until the user has chosen.
+The queue pauses and tells the user when the account in use was changed by hand, and after 3 switches within an hour. When it is resumed within that hour, it pauses again after the next switch. It never switches back. Resume it only when the user says so. If the weekly resets change, it asks for the new order and keeps the old one until the user has chosen.
 
 `queue --help`, run the same way, shows every command for the case that the MCP tools are not there. The commands show no dialog. So before one that lets the queue switch without asking, resumes such a queue, or gives it another account or order, show the user the order and the percentage and get their yes in the conversation.
 
@@ -135,7 +135,7 @@ A recorded rule never sets or changes a queue. It goes into the next proposal, m
 
 ## Switch later, at a usage the user names
 
-`switch-at` waits until the active account reaches a given usage, runs `cswap switch`, and ends once the switch has succeeded. When the target's usage cannot be read, it waits until it can. When the switch fails, it tries again after 1, 2, 5 and then every 10 minutes.
+`switch-at` waits until the active account reaches a given usage, runs `cswap switch`, and ends once the switch has succeeded. When the target's usage cannot be read, it waits until it can. When the switch fails, it tries again after 1, 2, 5 and then every 10 minutes. It also waits until 3 minutes after the last switch that the plugin made.
 
 **Run it only when the user, in this conversation, names both the target account and the threshold.** If one is missing, ask for it. A preview, a `cswap proposes switching` note or a high percentage is never a reason to run it, and neither is an agreement from another session.
 

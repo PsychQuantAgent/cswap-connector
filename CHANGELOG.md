@@ -9,5 +9,7 @@ Notes for released versions are on the [releases page](https://github.com/PsychQ
 - **Two accounts with one email address are told apart** by their organization: in the queue, in `switch-at`, in the estimate and in the check after a switch. An account can be named by number, alias or email address; an email address that fits two accounts is refused with the numbers of both. A switch runs `cswap switch <number>`.
 - After a rate limit, the next account of the queue is proposed.
 - **Removed:** plans, that is `switch-at` with `--account`, `--rules`, `--after-reset`, `--replace` or a time as `--at`. `queue set <accounts> --once` takes their place, and the message names the command. A plan that 0.7.0 registered runs to its end.
-- `switch-at --background` no longer keeps a program running: macOS starts a short look each time. A 5-hour window that resets within an hour is no reason to switch any more.
+- `switch-at --background` no longer keeps a program running: macOS starts a short look each time. A 5-hour window that resets within an hour, or whose reset is not known, is no reason to switch any more.
+- `switch-at` comes at least 3 minutes after the last switch that the plugin made, and its own switch is in `history.jsonl`. An option that is given twice is refused, and a dry run reads cswap once.
+- Line breaks and control characters in what cswap reports, such as an alias, are replaced by a space.
 - `plan-rules` stays. Claude reads the rules before it proposes a queue; the program itself does not use them, and its text says so now.

@@ -1,0 +1,579 @@
+## MODIFIED Requirements
+
+### Requirement: The order follows the resets
+
+The queue SHALL be a list of accounts that the user agreed to. When the 7-day window of an account resets, the account SHALL move to the end. When resets were missed, the last one of each account SHALL count. A window has reset only when the expected time has passed; a later time before that is one that differs from the expected one. Resets less than 1 hour apart SHALL count as the same. An account that is not offered SHALL keep its place. When a reset time differs by more than 1 hour from the expected one and sorting by reset gives another order, the queue SHALL ask the user and keep the present order until the user sets another one.
+
+#### Scenario: A full account
+
+- **WHEN** b@example.com is before c@example.com in the list and is full
+- **THEN** the next account is c@example.com, and b@example.com keeps its place
+
+##### Example: The full account is passed over
+
+- **GIVEN** the list a (in use), b at 99%, c at 20%
+- **WHEN** the queue looks
+- **THEN** the next account is c, and the list is a, b, c
+
+#### Scenario: An account at its 5-hour limit
+
+- **WHEN** the 5-hour window of an unused account is at 99% or more
+- **THEN** the account is passed over, and offered again when that window has reset
+
+##### Example: Passed over until the reset
+
+- **GIVEN** the list a (in use), b with 100% of its 5 hours, which reset in 30 minutes, and c
+- **WHEN** the queue looks now and again after 31 minutes
+- **THEN** the next account is c at first, and then b
+
+##### Example: A window that has not begun
+
+- **GIVEN** cswap reports 0% and no reset time for the 5-hour window of b
+- **WHEN** the queue looks
+- **THEN** b is offered
+
+#### Scenario: A weekly reset
+
+- **WHEN** the 7-day window of an account resets
+- **THEN** the account moves to the end of the list, and nothing is asked
+
+##### Example: The account that reset goes to the end
+
+- **GIVEN** the list a, b, c, where b resets on Wednesday
+- **WHEN** the queue looks on Thursday and cswap reports the reset of b one week later
+- **THEN** the list is a, c, b
+
+##### Example: Missed for more than a week
+
+- **GIVEN** the list a, b, c, which reset in 4, 5 and 6 days, and then every week
+- **WHEN** the queue looks again after 11.5 days
+- **THEN** the list is b, c, a, because the last reset of a is the latest one
+
+#### Scenario: An extra reset
+
+- **WHEN** windows reset early and at new times that give another order
+- **THEN** the user is told the new order and asked, and the order stays until the user sets another one
+
+##### Example: The new order is only proposed
+
+- **GIVEN** the list a, b, c in the order of their resets
+- **WHEN** cswap reports that c now resets first
+- **THEN** the list stays a, b, c, and the question names the order c, a, b
+
+##### Example: A week later before the old time has passed
+
+- **GIVEN** the list a, b, c, and a that resets in 4 days
+- **WHEN** cswap reports that a now resets in 11 days
+- **THEN** the list stays a, b, c, and the user is asked about the order b, c, a
+
+---
+### Requirement: The queue asks for a reason and once
+
+The queue SHALL ask when the account in use reached 80% of its 7-day window, or the percentage that the user set, and once more at 95%. In the last hour before the 7-day reset of the account in use, its 7-day usage SHALL NOT be a reason. The queue SHALL ask once at 95% of the 5-hour window, when that resets in more than 1 hour. It SHALL also ask when an offered account has quota that expires before that of the account in use, once each at 2 days, 1 day and 12 hours before its reset. That question SHALL offer this account, also when another one is next. When several points have passed, also for different reasons or accounts, one question SHALL be asked. It covers all of them, and none of them is asked again. Each point SHALL count once on the whole Mac for each window. A reset SHALL NOT be a reason. Without an offered account the queue SHALL NOT ask, and the point SHALL stay open.
+
+#### Scenario: The percentage is reached
+
+- **WHEN** the account in use reaches the percentage at which the queue asks
+- **THEN** one question is asked, and the next one comes at 95%
+
+##### Example: Asked at 80 and at 95
+
+- **GIVEN** a is in use and b is offered
+- **WHEN** a is at 79%, 81%, 90%, 96% and 98% in five looks
+- **THEN** questions come at 81% and at 96%
+
+#### Scenario: Two points passed
+
+- **WHEN** an unused account came within 2 days and then within 1 day of its reset without a break
+- **THEN** one question is asked
+
+##### Example: Only the latest point is asked
+
+- **GIVEN** b resets in 20 hours and a in 4 days, and nothing was asked yet
+- **WHEN** the queue looks twice
+- **THEN** one question is asked, and the next one about b comes 12 hours before its reset
+
+#### Scenario: Little is left
+
+- **WHEN** the only other account has less than 10% left
+- **THEN** nothing is asked, and the point stays open
+
+##### Example: Six percent are not offered
+
+- **GIVEN** a is at 85% and b is at 94%
+- **WHEN** the queue looks, and later b is at 5%
+- **THEN** nothing is asked at first, and the question comes later
+
+#### Scenario: Unknown usage
+
+- **WHEN** cswap cannot say how much an account has used
+- **THEN** its usage is no reason to ask, and the account is not offered
+
+##### Example: An old reading decides nothing
+
+- **GIVEN** cswap marks the 90% of a as old
+- **WHEN** the queue looks
+- **THEN** nothing is asked
+
+#### Scenario: Shortly before the reset
+
+- **WHEN** the 7-day window of the account in use resets within 1 hour
+- **THEN** its quota may be used up, and its 7-day usage is no reason to ask
+
+##### Example: The last hour
+
+- **GIVEN** a is at 97% and resets in 50 minutes
+- **WHEN** the queue looks
+- **THEN** nothing is asked
+
+#### Scenario: The 5-hour window
+
+- **WHEN** the 5-hour window of the account in use is at 95% or more
+- **THEN** it is a reason only when it resets in more than 1 hour
+
+##### Example: A reset within the hour is waited for
+
+- **GIVEN** the 5-hour window of a is at 96%
+- **WHEN** it resets in 50 minutes, and in another case in 3 hours
+- **THEN** nothing is asked in the first case, and one question in the second
+
+---
+### Requirement: The question comes at a break
+
+The `Stop` hook SHALL ask only when its input has both `background_tasks` and `session_crons` and both are empty. It SHALL read cswap only at such a break, and only when 10 minutes have passed since the last look. It SHALL NOT switch and SHALL NOT start anything that switches. In a session of `claude -p` or of the SDK nothing SHALL be shown, because nobody reads it there and the question would be used up.
+
+#### Scenario: A task is running
+
+- **WHEN** a session ends its answer while a background task or a scheduled task exists, or when the input does not say
+- **THEN** nothing is asked and cswap is not read
+
+##### Example: No break without two empty lists
+
+- **GIVEN** a question is due
+- **WHEN** the input has one background task, one scheduled task, or one list is missing
+- **THEN** the hook prints nothing and cswap is not called
+
+#### Scenario: Two sessions at the same moment
+
+- **WHEN** two sessions reach a break at the same moment and a question is due
+- **THEN** one of them shows it
+
+##### Example: Eight hooks and one question
+
+- **GIVEN** a question is due
+- **WHEN** eight hooks run at the same time
+- **THEN** one of them prints it
+
+---
+### Requirement: An ordinary end of an answer costs almost nothing
+
+Without a queue, or before the next look is due, the `Stop` hook SHALL start no program. The hooks of all sessions together SHALL read cswap at most once in 10 minutes, also when a question is due; it is then asked from the usage that is stored.
+
+#### Scenario: Nothing is due
+
+- **WHEN** a session ends its answer without a queue, or less than 10 minutes after the last look
+- **THEN** the wrapper ends after a few file tests
+
+##### Example: No program on the path
+
+- **GIVEN** a `PATH` without any program
+- **WHEN** the wrapper runs `queue-ask` without `next-look`, and with one in the future
+- **THEN** it exits 0 both times without starting the plugin's program
+
+##### Example: A question that another read made due
+
+- **GIVEN** `queue show` has just read that a is at 81%, and cswap does not answer any more
+- **WHEN** the hook runs at a break
+- **THEN** it asks, and cswap is not read
+
+---
+### Requirement: A switch needs an answer or a queue that goes on
+
+An account SHALL be switched only by `queue switch`, which Claude runs after the user agreed, or by the background look of a queue that the user set to go on without an answer. Before a switch, the program SHALL read cswap, and SHALL refuse a target that is at 99% or more or whose usage is unknown. Without an active account in that list, nothing SHALL be switched. A list that was read without the lock SHALL be used only when the queue has not changed since that read began. After it, the program SHALL read cswap again, add one line to `history.jsonl`, and tell all sessions. One switch SHALL give one line and one notice, also when the program was stopped in between.
+
+#### Scenario: The user agreed
+
+- **WHEN** `queue switch <account>` runs
+- **THEN** that account is in use, and history and notice name both accounts
+
+##### Example: One switch
+
+- **GIVEN** a is in use at 85% and b is at 40%
+- **WHEN** `queue switch b` runs
+- **THEN** cswap is called once to switch to b, the queue says that b is in use, and `history.jsonl` has one line
+
+##### Example: A full account is refused
+
+- **GIVEN** c is at 99%
+- **WHEN** `queue switch c` runs
+- **THEN** nothing is switched, and the answer says why
+
+#### Scenario: No answer
+
+- **WHEN** the user does not answer and the queue does not go on by itself
+- **THEN** the account stays in use, also at its limit
+
+##### Example: The background look of a queue that waits
+
+- **GIVEN** a is at 100% and the queue does not go on without an answer
+- **WHEN** a background look is started all the same
+- **THEN** nothing is switched
+
+#### Scenario: Stopped in the middle
+
+- **WHEN** the program is stopped after it called cswap and before it stored the result
+- **THEN** the next look finds out whether the switch worked, and does not repeat one that did
+
+##### Example: The switch had worked
+
+- **GIVEN** the stored queue says that a switch from a to b was started
+- **WHEN** the next look sees that b is in use
+- **THEN** the queue goes on with b, and `history.jsonl` has the switch
+
+##### Example: Everything but the queue was stored
+
+- **GIVEN** the program ended after it wrote the history and the notice of a switch to b
+- **WHEN** the next look sees b in use
+- **THEN** the queue goes on with b, the history still has one line, and no session gets the notice twice
+
+##### Example: Stopped while a switch may still be running
+
+- **GIVEN** `cswap switch b` did not end in time, and it is not known whether it worked
+- **WHEN** `queue stop` runs, a new queue is set, and `queue switch c` runs 2 minutes later
+- **THEN** the history has the switch to b, and the one to c is refused, because 3 minutes have not passed
+
+#### Scenario: No active account
+
+- **WHEN** `queue switch` runs and cswap reports no active account
+- **THEN** nothing is switched, and the output says why
+
+##### Example: The user agreed
+
+- **GIVEN** a queue of a, b and c, and a cswap that reports no active account
+- **WHEN** `queue switch b` runs
+- **THEN** cswap gets no `switch`, and the queue still runs
+
+#### Scenario: The queue changes during a read
+
+- **WHEN** the queue changes while another command waits for cswap
+- **THEN** the older list changes nothing
+
+##### Example: A switch while the queue is shown
+
+- **GIVEN** `queue show` waits for cswap
+- **WHEN** `queue switch b` is made before the answer comes, which still has a as active
+- **THEN** the queue says that b is in use, and is not paused
+
+#### Scenario: Whatever happens
+
+- **WHEN** looks, answers, changes, switches by hand, failures and crashes come in any order
+- **THEN** no account is switched that the user did not agree to, and the limits on frequent switching hold
+
+##### Example: Random sequences
+
+- **GIVEN** 40 sequences of 50 random steps with fixed seeds, some with a second process or a stop at any moment
+- **WHEN** each step has been made
+- **THEN** every switch went to an account that the user had agreed to, none came within 3 minutes of another one, none was a fourth in an hour without `queue resume`, the history has each switch once, and after a look the queue names the account in use
+
+---
+### Requirement: Frequent switching is prevented
+
+The program SHALL refuse a switch within 3 minutes of the last one. The time counts from the moment at which the new account was seen in use. A switch of which it is not known whether it worked SHALL count from its start. After the third switch within 1 hour, the queue SHALL pause and ask. `queue resume` SHALL NOT forget these switches: until the hour is over, the queue pauses again after each further one. Both SHALL also count the switches that an earlier queue or a `switch-at` made, also after `queue stop`, because they are what gets accounts flagged.
+
+#### Scenario: Shortly after a switch
+
+- **WHEN** `queue switch` is run within 3 minutes of the last switch
+- **THEN** nothing is switched, and the output says when it is possible
+
+##### Example: Two minutes later
+
+- **GIVEN** a switch was made at 08:00
+- **WHEN** `queue switch` runs at 08:02
+- **THEN** it is refused and names 08:03
+
+##### Example: A slow switch
+
+- **GIVEN** `cswap switch b` took 100 seconds
+- **WHEN** `queue switch c` runs 2 minutes after it ended
+- **THEN** it is refused
+
+##### Example: It is not known whether the last one worked
+
+- **GIVEN** `cswap switch b` did not end in time, and a is still in use
+- **WHEN** `queue switch c` runs 2 and 3 minutes after it was started
+- **THEN** the first is refused, and the second is made
+
+##### Example: Switched by hand before anyone looked
+
+- **GIVEN** `cswap switch b` did not end in time, and the user has switched to c since
+- **WHEN** the queue looks 2 minutes later, is resumed, and `queue switch a` runs at once and again 3 minutes later
+- **THEN** the history has the switch to b, the first is refused, and the second is made
+
+##### Example: The switch of `switch-at`
+
+- **GIVEN** `switch-at` in a terminal has just switched from a to b, and the queue was resumed after it
+- **WHEN** `queue switch c` runs one minute after that switch
+- **THEN** it is refused
+
+#### Scenario: Many switches
+
+- **WHEN** the third switch within 1 hour was made
+- **THEN** the queue is paused, says why, and switches nothing more until the user resumes it
+
+##### Example: The third within an hour
+
+- **GIVEN** switches at 08:00 and 08:20
+- **WHEN** a third one is made at 08:40
+- **THEN** it is carried out and the queue is paused
+
+#### Scenario: Another queue
+
+- **WHEN** a queue is stopped or has ended, and another one is set or registered
+- **THEN** the switches of the last hour still count
+
+##### Example: Stopped and set again
+
+- **GIVEN** switches at 08:00 and 08:20, and a queue that was stopped and set again at 08:21
+- **WHEN** `queue switch` runs at 08:22 and at 08:24
+- **THEN** the first is refused, and after the second the queue is paused
+
+---
+### Requirement: A queue can go on without an answer
+
+When the user set the queue to go on, a LaunchAgent SHALL start one look every 2 minutes, which ends by itself. It SHALL switch only when the account in use reached 99%, or the percentage that the user set, and only to an offered account below that percentage. 100% SHALL mean that the limit was really reached: the account shows at least 99%, and Claude Code logged the error of a request that this limit stopped. In the last hour before the 7-day reset of the account in use, its 7-day usage SHALL be a reason only when the limit was really reached. When cswap cannot be read again after the logs were searched, this look SHALL NOT switch. The LaunchAgent SHALL exist only while the queue goes on. There is one for all Claude config folders of a user, so one that belongs to another folder SHALL NOT be used, changed or removed, and going on SHALL be refused with that reason. A failed switch SHALL be tried again after 1, 2, 5 and then every 10 minutes.
+
+#### Scenario: Limit at night
+
+- **WHEN** the account in use reaches 99% and nobody answers
+- **THEN** the next look takes the next account and tells the sessions
+
+##### Example: At 99 percent
+
+- **GIVEN** the queue goes on, a is at 99%, b is full and c is at 10%
+- **WHEN** a background look runs
+- **THEN** c is in use
+
+##### Example: Below 99 percent nothing is switched
+
+- **GIVEN** the queue goes on, a is at 97%, and b expires within 1 day
+- **WHEN** a background look runs
+- **THEN** a stays in use
+
+#### Scenario: The real limit
+
+- **WHEN** the account in use may be used up, by the rule 100% or in the last hour before its reset
+- **THEN** it is left only after a request was stopped by its limit
+
+##### Example: The last hour needs a stopped request
+
+- **GIVEN** the queue goes on, and a shows 100% and resets in 50 minutes
+- **WHEN** a background look runs before and after Claude Code logged that the weekly limit of a stopped a request
+- **THEN** only the second one switches
+
+##### Example: The accounts cannot be read again
+
+- **GIVEN** a queue with the rule 100%, a at 100%, and a request of a that was stopped by its limit
+- **WHEN** cswap answers before the logs are searched and not after it, and answers again 2 minutes later
+- **THEN** the first look switches nothing, and the second one switches to b
+
+#### Scenario: A queue that waits
+
+- **WHEN** the queue does not go on without an answer, has ended, or was removed
+- **THEN** nothing of the queue is registered with launchd
+
+##### Example: Registered only while it goes on
+
+- **GIVEN** a queue that waits
+- **WHEN** it is set to go on, and then to wait again
+- **THEN** the LaunchAgent exists only in between
+
+#### Scenario: Switches that fail
+
+- **WHEN** cswap cannot switch
+- **THEN** the next attempts wait longer each time
+
+##### Example: One, two, five, ten
+
+- **GIVEN** the queue goes on and every switch fails
+- **WHEN** a background look runs every minute for half an hour
+- **THEN** attempts come at the minutes 0, 1, 3, 8, 18 and 28
+
+#### Scenario: A queue in another config folder
+
+- **WHEN** a queue in another Claude config folder goes on without an answer
+- **THEN** this queue cannot go on without an answer, and nothing here touches the job of the other one
+
+##### Example: Neither used nor removed
+
+- **GIVEN** a LaunchAgent for the config folder `/other`
+- **WHEN** `queue rules --go-on`, `queue pause`, `queue stop`, `switch-at --cancel` and a session start run here
+- **THEN** the first is refused and names `/other`, and the LaunchAgent is the same after all of them
+
+---
+### Requirement: A switch by hand pauses the queue
+
+When cswap reports another account in use than the queue holds, the queue SHALL pause and ask, and SHALL NOT switch back. When cswap reports none, nothing SHALL change. A change after a switch that has certainly failed is one by hand; only when it was not known whether the switch worked can the change be its late effect, for 10 minutes at most. When the account in use is not in the queue, the queue SHALL pause, and nothing SHALL be switched without an answer.
+
+#### Scenario: Switched by hand
+
+- **WHEN** the user switches with cswap
+- **THEN** the queue is paused, and the next break shows one line that says so
+
+##### Example: Paused and told once
+
+- **GIVEN** a is in use and the user switches to c by hand
+- **WHEN** two breaks follow
+- **THEN** the first one says that the queue is paused and why, the second one nothing
+
+#### Scenario: After a restart
+
+- **WHEN** the Mac restarts and cswap names the account that the file holds
+- **THEN** the queue goes on with its order, its asked points and the time of its last switch
+
+##### Example: Everything is in the file
+
+- **GIVEN** a queue that asked at 80%
+- **WHEN** another process reads the file and looks again
+- **THEN** it asks nothing
+
+#### Scenario: A switch that failed
+
+- **WHEN** cswap reported that a switch failed, and later its target is in use
+- **THEN** someone switched by hand, and the queue is paused
+
+##### Example: Switched by hand afterwards
+
+- **GIVEN** `queue switch b` failed, and a is still in use
+- **WHEN** the user switches to b with cswap and the queue looks
+- **THEN** the queue is paused, and the history has no switch to b
+
+#### Scenario: The account in use is not in the queue
+
+- **WHEN** a switch takes effect after its target was removed from the queue
+- **THEN** the switch is in the history, and the queue is paused
+
+##### Example: Its target was removed meanwhile
+
+- **GIVEN** a queue that goes on, a switch to b of which it is not known whether it worked, and b that was then removed
+- **WHEN** the next look sees b in use, at 99%
+- **THEN** the queue is paused because b is not in the queue, and no other switch follows
+
+---
+### Requirement: The user changes the queue at any time
+
+`queue` SHALL set the order, add, remove and move an account, set the rules, pause, resume and stop, and SHALL print the queue before and after. `--dry-run` SHALL print the same and store nothing of the queue; the usage that it reads can be recorded for the estimate. Setting an order for a queue that exists SHALL keep its rules and asked points. An account that is added without a place SHALL go to the place that its reset gives. There SHALL be one queue at a time. A queue SHALL have at least two accounts; removing one of two SHALL be refused, and the output names `queue stop`. `queue stop` SHALL say that the queue is stopped only when its file is gone. A queue set with `--once` SHALL drop an account when it is left, SHALL end at its last account, and SHALL end where another queue would pause by itself. `queue pause` SHALL pause it like any other, and `queue resume` goes on.
+
+#### Scenario: One account is added
+
+- **WHEN** the user adds an account without naming a place
+- **THEN** it goes before the first account that resets later
+
+##### Example: Placed by its reset
+
+- **GIVEN** the list a (Friday), c (Sunday)
+- **WHEN** b, which resets on Saturday, is added
+- **THEN** the list is a, b, c
+
+#### Scenario: Two accounts reset together
+
+- **WHEN** the user sets a queue with two accounts that reset within 1 hour of each other
+- **THEN** the output names both, so that the user says which one is first
+
+##### Example: Both are named
+
+- **GIVEN** b and c reset 20 minutes apart
+- **WHEN** a queue of a, b and c is set
+- **THEN** the output says that b and c reset at about the same time
+
+#### Scenario: The new order after an extra reset
+
+- **WHEN** the user agrees to the order that the queue proposed
+- **THEN** setting that order ends the question
+
+##### Example: The proposed order is set
+
+- **GIVEN** the queue asked for the order c, a, b
+- **WHEN** `queue set c a b` runs
+- **THEN** the list is c, a, b, and no question is open
+
+#### Scenario: A dry run
+
+- **WHEN** a change is made with `--dry-run`
+- **THEN** the output shows both states and nothing is stored
+
+##### Example: Nothing is written
+
+- **GIVEN** no queue
+- **WHEN** `queue set a b --dry-run` runs
+- **THEN** the output shows the queue, and the folder `.cswap` does not exist
+
+#### Scenario: Once
+
+- **WHEN** a queue that goes round once takes its last account
+- **THEN** it ends, and the next session start reports it
+
+##### Example: Two accounts, one switch
+
+- **GIVEN** a queue of a and b set with `--once`
+- **WHEN** b is taken
+- **THEN** the queue has ended and a report waits for the next session
+
+#### Scenario: Stopped
+
+- **WHEN** `queue stop` runs
+- **THEN** the queue is gone, or the output says that nothing was changed
+
+##### Example: The file cannot be removed
+
+- **GIVEN** a folder `.cswap` that cannot be written
+- **WHEN** `queue stop` runs
+- **THEN** it exits 9, says that nothing was changed, and the queue still runs
+
+---
+### Requirement: One file holds the queue
+
+The queue SHALL be stored in `.cswap/queue.json` in the Claude config folder, which `CLAUDE_CONFIG_DIR` moves. The folder SHALL be created with the first queue. Only the user of the Mac SHALL be able to read it. This protects against other users of the Mac and against broken files. Programs that run as the same user are trusted; nothing here protects against them. Writing SHALL be atomic and guarded by a lock.
+
+#### Scenario: Several processes at once
+
+- **WHEN** several processes change the queue at the same moment
+- **THEN** no change is lost and the file is always whole
+
+##### Example: Eight changes at once
+
+- **GIVEN** a queue
+- **WHEN** eight threads each add one line to it
+- **THEN** all eight are in the file
+
+#### Scenario: Who can read it
+
+- **WHEN** the first queue is set
+- **THEN** the folder has the mode 0700 and the files have the mode 0600
+
+##### Example: The modes
+
+- **GIVEN** no folder `.cswap`
+- **WHEN** a queue is stored
+- **THEN** the folder has the mode 0700, and `queue.json` has the mode 0600
+
+---
+### Requirement: A file that cannot be read stops the queue
+
+A `queue.json` that cannot be read, that has values which no change can set, or that a newer version wrote, SHALL NOT be changed and SHALL NOT lead to a switch. The user SHALL be told once at a break. Without `next-look` the wrapper starts no program, so then only the start of a session tells it; that can be more than once. `queue stop` SHALL set the file aside under another name.
+
+#### Scenario: A broken file
+
+- **WHEN** the file is cut off and several sessions reach a break
+- **THEN** one of them shows the message, and the file stays as it is
+
+##### Example: Told once
+
+- **GIVEN** a `queue.json` that is cut off
+- **WHEN** three breaks follow
+- **THEN** the first one shows the message, and the content of the file is the same
+
+##### Example: Values that no change can set
+
+- **GIVEN** a `queue.json` that asks at 5%, leaves at 0%, looks every 0 seconds, or has an account twice
+- **WHEN** it is read
+- **THEN** it counts as damaged
