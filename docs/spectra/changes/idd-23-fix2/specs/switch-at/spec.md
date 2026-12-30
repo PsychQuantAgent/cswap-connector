@@ -2,7 +2,7 @@
 
 ### Requirement: Arguments are checked before watching starts
 
-`switch-at` SHALL require `--from`, `--to` and `--at`, and SHALL accept `--until`, `--interval`, and one of `--dry-run` and `--background`. It SHALL print one line to stderr and exit 2, without switching, when an argument is missing, unknown, repeated or invalid. `--at` SHALL be from 40 to 99.9. `--interval` SHALL be from 1 to 3600 seconds and defaults to 60. `--until` SHALL be an ISO 8601 time with an offset, in the future; it defaults to the 7-day reset time of the `--from` account read at the start.
+`switch-at` SHALL require `--from`, `--to` and `--at`, and SHALL accept `--until`, `--interval`, and one of `--dry-run` and `--background`. It SHALL print one line to stderr and exit 2, without switching, when an argument is missing, unknown, repeated or invalid. `--at` SHALL be from 40 to 99.9, or 100 for the limit itself. `--interval` SHALL be from 1 to 3600 seconds and defaults to 60. `--until` SHALL be an ISO 8601 time with an offset, in the future; it defaults to the 7-day reset time of the `--from` account read at the start.
 
 #### Scenario: Invalid arguments
 
@@ -15,7 +15,7 @@
 | --- | --- |
 | `--to` equal to `--from` | same account |
 | `--to nobody@example.com` | not in `cswap list` |
-| `--at 39` or `--at 100` | outside 40 to 99.9 |
+| `--at 39` or `--at 99.95` | neither from 40 to 99.9 nor 100 |
 | `--until 2026-12-28T14:00:00` | no offset |
 | `--until` one hour ago | in the past |
 

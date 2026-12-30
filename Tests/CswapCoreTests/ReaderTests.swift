@@ -110,6 +110,7 @@ struct ReaderTests {
         }
     }
 
+    // spectra-scenario: cswap-reader / Switch invocation in another file
     @Test func `The guard catches a switch call in any other file`() throws {
         let call = #"try runner.run("cswap", ["switch", email, "--json"], timeout: 5)"#
         #expect(try Self.violations(in: call, file: Self.switchingFile) == [])

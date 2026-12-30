@@ -59,6 +59,7 @@ struct SwitchAtOptionsTests {
         #expect(options.until == start + 6 * 3600)
     }
 
+    // spectra-scenario: switch-at / Invalid arguments / rejected arguments
     @Test(arguments: [
         (["--to", to, "--at", "99"], "--from is required"),
         (["--from", from, "--at", "99"], "--to is required"),

@@ -96,6 +96,7 @@ struct SwitchAtTests {
         #expect(h.cswap.switches.isEmpty)
     }
 
+    // spectra-scenario: switch-at / Stale reading above the threshold
     @Test func `A stale reading never switches`() {
         let stale = listJSON(active: from, [Row(email: from, seven: 100, status: "unavailable"), Row(email: to, seven: 5)])
         let h = SwitchAtHarness(ScriptedCswap([.result(0, usage(98)), .result(0, stale)]))
@@ -288,6 +289,7 @@ struct SwitchAtTests {
         #expect(SwitchAtHarness(ScriptedCswap([.result(0, list("2026-12-28T11:00:00+08:00"))])).run(at: 95, dryRun: true).exit == .switched)
     }
 
+    // spectra-scenario: switch-at / Invalid arguments / rejected arguments
     @Test func `Unknown and ambiguous accounts`() {
         let h = SwitchAtHarness(ScriptedCswap([.result(0, usage(99))]))
         let unknown = h.run(to: "nobody@example.com")
