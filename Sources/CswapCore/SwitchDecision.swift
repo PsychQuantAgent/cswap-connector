@@ -60,7 +60,7 @@ public enum SwitchDecision: Equatable, Sendable {
         let account = accounts.one(to)
         let target = UsageReading(account, now: now)
         switch target {
-        case .known(let pct): return pct < min(rule.percent, LeaveRule.full) ? .switchNow : .stop(.targetUnavailable(target))
+        case .known(let pct): return pct < rule.takesBelow ? .switchNow : .stop(.targetUnavailable(target))
         case .outdated, .unknown: return account == nil ? .stop(.targetUnavailable(target)) : .waitForTarget
         }
     }

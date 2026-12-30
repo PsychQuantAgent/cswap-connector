@@ -177,11 +177,7 @@ extension Queue {
     }
 
     private mutating func setRules(askAt: Double?, leaveAt: Double?, goOn: Bool?) {
-        if let askAt {
-            // Below the new percentage, it has not been asked for that one.
-            for index in accounts.indices where (accounts[index].used7d ?? 0) < askAt { accounts[index].asked.remove(Point.first) }
-            rules.askAt = askAt
-        }
+        if let askAt { rules.askAt = askAt }
         if let leaveAt { rules.leaveAt = leaveAt }
         if let goOn { rules.goOnWithoutAnswer = goOn }
     }

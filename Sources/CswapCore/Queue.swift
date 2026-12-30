@@ -9,10 +9,11 @@ public struct Queue: Codable, Equatable, Sendable {
     enum State: String, Codable, Sendable { case running, paused, ended }
 
     struct Rules: Codable, Equatable, Sendable {
-        /// The 7-day usage of the account in use at which the user is asked first.
+        /// A 7-day usage of the account in use at which the user is asked. The others are fixed: `Queue.asksAt`.
         var askAt = 80.0
-        /// Where a queue that goes on leaves an account: 40 to 99.9, or 100 for the limit itself.
-        var leaveAt = 99.0
+        /// Where a queue that goes on leaves an account, and one that waits asks for the last time: 40 to 99.9, or 100
+        /// for the limit itself. An account that has used this much is not taken.
+        var leaveAt = 98.0
         /// The user allowed later switches without an answer.
         var goOnWithoutAnswer = false
         /// From `switch-at`: `leaveAt` was named for one switch and holds at any time, and nothing is asked.
@@ -32,7 +33,9 @@ public struct Queue: Codable, Equatable, Sendable {
         var resets5hAt: Date?
         /// False once cswap does not list the account any more.
         var known: Bool? = true
-        /// The points of this 7-day window that were asked about.
+        /// The 7-day usage at the last question about it. The percentages up to here are not asked about again.
+        var askedAt: Double?
+        /// The points before the end of this 7-day window that were asked about.
         var asked: Set<String> = []
         /// The end of the 5-hour window that was asked about.
         var asked5h: Date?
@@ -40,7 +43,7 @@ public struct Queue: Codable, Equatable, Sendable {
         init(_ id: AccountID) { self.id = id }
 
         /// `id` was the email address alone before, and is still read as that.
-        private enum CodingKeys: String, CodingKey { case id = "email", resetsAt, used7d, used5h, resets5hAt, known, asked, asked5h }
+        private enum CodingKeys: String, CodingKey { case id = "email", resetsAt, used7d, used5h, resets5hAt, known, askedAt, asked, asked5h }
     }
 
     struct Question: Codable, Equatable, Sendable {
@@ -138,8 +141,11 @@ public struct Queue: Codable, Equatable, Sendable {
 
     /// The first account that can be taken by itself.
     func next(_ now: Date) -> Entry? {
-        accounts.first { !isInUse($0) && $0.obstacle(now) == nil }
+        accounts.first { !isInUse($0) && obstacle(of: $0, now) == nil }
     }
+
+    /// Why the queue does not offer this account by itself, or nil when it does.
+    func obstacle(of entry: Entry, _ now: Date) -> String? { entry.obstacle(now, below: rules.leave.takesBelow) }
 
     mutating func markTold() {
         if stopped?.told == false { stopped?.told = true } else { newOrder?.told = true }
@@ -154,16 +160,16 @@ extension Queue.Entry {
     var used: Double? { [used7d, used5h].compactMap { $0 }.max() }
     /// The stored usage is from before the last reset, so it says nothing any more.
     func hasReset(_ now: Date) -> Bool { resetsAt.map { $0 <= now } ?? false }
-    var isFull: Bool { (used ?? 0) >= LeaveRule.full }
 
-    /// Why the queue does not offer this account by itself, or nil when it does.
-    func obstacle(_ now: Date) -> String? {
+    fileprivate func obstacle(_ now: Date, below limit: Double) -> String? {
         if known == false { return "not in cswap any more" }
         guard let used7d else { return "usage unknown" }
         if used7d >= LeaveRule.full { return "full" }
-        if let used5h, used5h >= LeaveRule.full, (resets5hAt ?? .distantFuture) > now { return "5-hour limit" }
+        let five = (resets5hAt ?? .distantFuture) > now ? used5h ?? 0 : 0
+        if five >= LeaveRule.full { return "5-hour limit" }
         if 100 - used7d < Self.leastLeft { return "less than \(Int(Self.leastLeft))% left" }
         if let resetsAt, resetsAt <= now + LeaveRule.hour { return "resets within an hour" }
+        if max(used7d, five) >= limit { return "at \(AccountsBlock.formatPercent(limit)) or more, where it would be left again" }
         return nil
     }
 }

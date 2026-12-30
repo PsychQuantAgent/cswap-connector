@@ -2,7 +2,7 @@ import Foundation
 
 /// When the account in use is left. A pure function of one reading, the logged limit errors and the time.
 struct LeaveRule: Equatable, Sendable {
-    /// From here on an account counts as full, and is never taken.
+    /// From here on an account counts as full.
     static let full = 99.0
     /// Not the percentage that is shown, which is rounded: the limit itself, so that it stopped a request.
     static let limit = 100.0
@@ -13,6 +13,9 @@ struct LeaveRule: Equatable, Sendable {
     /// The user named this percentage for one switch, so it also holds in the last hour before the weekly reset.
     /// Otherwise the quota may be used up in that hour, because what is left then is lost.
     var exact = false
+
+    /// Only an account below this is taken: from here on it is full, or would be left again at once.
+    var takesBelow: Double { min(percent, Self.full) }
 
     enum State: Equatable {
         case notMet

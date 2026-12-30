@@ -105,6 +105,7 @@ private final class QueueWorld: @unchecked Sendable {
             if !holding.contains(from) { fail("a switch from \(from), which someone took by hand") }
         }
         if !members.contains(to) { fail("a switch to \(to), which is not in the queue") }
+        if let used = h.used[to] ?? nil, let rules = h.queue?.rules, used < min(rules.leaveAt, 99) {} else { fail("a switch to \(to), which would be left again") }
         let worked = calls.compactMap(\.worked)
         if let last = worked.max(), now < last + 180 { fail("two switches within \(now.timeIntervalSince(last)) s") }
         if worked.filter({ $0 > now - 3600 }).count >= 3, !hasResumed { fail("a fourth switch within an hour") }
@@ -209,7 +210,7 @@ private final class QueueWorld: @unchecked Sendable {
         let seconds = pick([20, 60, 120, 120, 180, 180, 180, 300, 600, 3600, 8 * 3600, 3 * 86400, 17 * 86400])
         wait(Double(seconds))
         for id in h.keys {
-            if chance(50) { h.used[id] = .some(pick(id == h.active ? [50, 82, 96, 99, 99, 100] : [5, 20, 50, 50, 82, 91, 99, nil] as [Double?])) }
+            if chance(50) { h.used[id] = .some(pick(id == h.active ? [50, 82, 96, 99, 99, 100] : [5, 20, 50, 50, 82, 91, 98, 99, nil] as [Double?])) }
             if let reset = h.resets[id], let reset, reset <= h.clock {
                 h.used[id] = 0
                 let weeks = (h.clock.timeIntervalSince(reset) / Queue.week).rounded(.down) + 1
@@ -258,7 +259,7 @@ private final class QueueWorld: @unchecked Sendable {
         case 3..<5: .add(pick(h.keys), place: chance(50) ? 1 : nil)
         case 5: .remove(pick(h.keys))
         case 6..<8: .move(pick(h.keys), place: Int.random(in: 1...3, using: &random))
-        case 8..<13: .rules(askAt: nil, leaveAt: pick([60, 90, 99, 100]), goOn: chance(85))
+        case 8..<13: .rules(askAt: nil, leaveAt: pick([60, 90, 98, 100]), goOn: chance(85))
         case 13: .pause
         case 14: .stop
         default: .resume

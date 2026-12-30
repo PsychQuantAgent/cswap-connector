@@ -2,7 +2,7 @@
 
 ### Requirement: The order follows the resets
 
-The queue SHALL be a list of accounts that the user agreed to. When the 7-day window of an account resets, the account SHALL move to the end. When resets were missed, the last one of each account SHALL count. A window has reset only when the expected time has passed; a later time before that is one that differs from the expected one. Resets less than 1 hour apart SHALL count as the same. An account that is not offered SHALL keep its place. When a reset time differs by more than 1 hour from the expected one and sorting by reset gives another order, the queue SHALL ask the user and keep the present order until the user sets another one.
+The queue SHALL be a list of accounts that the user agreed to. When the 7-day window of an account resets, the account SHALL move to the end. When resets were missed, the last one of each account SHALL count. A window has reset only when the expected time has passed; a later time before that is one that differs from the expected one. Resets less than 1 hour apart SHALL count as the same. An account that is full (99%), or at the percentage at which the queue leaves an account, in either of its windows SHALL NOT be offered, because it would be left again at once. What is shown as the next account SHALL be the one that is offered and taken. An account that is not offered SHALL keep its place. When a reset time differs by more than 1 hour from the expected one and sorting by reset gives another order, the queue SHALL ask the user and keep the present order until the user sets another one.
 
 #### Scenario: A full account
 
@@ -66,21 +66,38 @@ The queue SHALL be a list of accounts that the user agreed to. When the 7-day wi
 - **WHEN** cswap reports that a now resets in 11 days
 - **THEN** the list stays a, b, c, and the user is asked about the order b, c, a
 
+#### Scenario: An account that would be left again
+
+- **WHEN** an account that is not in use is at the percentage at which the queue leaves an account
+- **THEN** it is passed over like a full one, `queue switch` refuses it, and both say why
+
+##### Example: At 98 percent of its 5 hours
+
+- **GIVEN** b at 98% of its 5 hours, which reset in 2 hours, and c
+- **WHEN** the queue looks, and again with b at 97%
+- **THEN** the next account is c at first, `queue switch b` is refused, and then b is the next one
+
+##### Example: Left at 60 percent
+
+- **GIVEN** a queue that goes on and leaves an account at 60%, a at 60%, b at 65% and c at 20%
+- **WHEN** the queue is shown and a background look runs
+- **THEN** the next account is c in both, and with 100% in place of 60% it is b
+
 ---
 ### Requirement: The queue asks for a reason and once
 
-The queue SHALL ask when the account in use reached 80% of its 7-day window, or the percentage that the user set, and once more at 95%. In the last hour before the 7-day reset of the account in use, its 7-day usage SHALL NOT be a reason. The queue SHALL ask once at 95% of the 5-hour window, when that resets in more than 1 hour. It SHALL also ask when an offered account has quota that expires before that of the account in use, once each at 2 days, 1 day and 12 hours before its reset. That question SHALL offer this account, also when another one is next. When several points have passed, also for different reasons or accounts, one question SHALL be asked. It covers all of them, and none of them is asked again. Each point SHALL count once on the whole Mac for each window. A reset SHALL NOT be a reason. Without an offered account the queue SHALL NOT ask, and the point SHALL stay open.
+The queue SHALL ask when the account in use reached one of three points of its 7-day window: 80%, or the percentage that the user set to ask at; 95%; and 98%, or the percentage at which the queue leaves an account. Points that are the same SHALL count as one, and their order SHALL be that of the percentages. A point above the percentage at which the queue leaves an account SHALL NOT be asked about, so 80% and 95% mean nothing when that is lower. At 100% there SHALL be no question, because it means the limit itself. A queue that goes on without an answer SHALL NOT ask at the percentage at which it leaves an account, because it switches there. In the last hour before the 7-day reset of the account in use, its 7-day usage SHALL NOT be a reason. The queue SHALL ask once at 95% of the 5-hour window, when that resets in more than 1 hour. It SHALL also ask when an offered account has quota that expires before that of the account in use, once each at 2 days, 1 day and 12 hours before its reset. That question SHALL offer this account, also when another one is next. When several points have passed, also for different reasons or accounts, one question SHALL be asked. It covers all of them, and none of them is asked again. Each point SHALL count once on the whole Mac for each window. A reset SHALL NOT be a reason. Without an offered account the queue SHALL NOT ask, and the point SHALL stay open.
 
 #### Scenario: The percentage is reached
 
 - **WHEN** the account in use reaches the percentage at which the queue asks
-- **THEN** one question is asked, and the next one comes at 95%
+- **THEN** one question is asked, and the next one comes at the next point
 
-##### Example: Asked at 80 and at 95
+##### Example: Asked at 80, 95 and 98
 
 - **GIVEN** a is in use and b is offered
-- **WHEN** a is at 79%, 81%, 90%, 96% and 98% in five looks
-- **THEN** questions come at 81% and at 96%
+- **WHEN** a is at 79%, 81%, 90%, 96%, 97.5%, 98%, 99% and 100% in eight looks
+- **THEN** questions come at 81%, at 96% and at 98%
 
 #### Scenario: Two points passed
 
@@ -137,6 +154,39 @@ The queue SHALL ask when the account in use reached 80% of its 7-day window, or 
 - **WHEN** it resets in 50 minutes, and in another case in 3 hours
 - **THEN** nothing is asked in the first case, and one question in the second
 
+#### Scenario: Points that coincide or are out of order
+
+- **WHEN** the user sets the percentages so that two are the same, or one is above another
+- **THEN** each different point up to the percentage at which the queue leaves an account gives one question
+
+##### Example: Each once, in rising order
+
+- **GIVEN** a queue that waits, with 80 and 98
+- **WHEN** it is set to ask at 97, 95 or 98, or to leave at 90, 95, 60, 99.5 or 100
+- **THEN** it asks at 95, 97 and 98; at 95 and 98; at 95 and 98; at 80 and 90; at 80 and 95; at 60; at 80, 95 and 99.5; and at 80 and 95
+
+#### Scenario: A queue that goes on does not ask where it switches
+
+- **WHEN** the queue goes on without an answer
+- **THEN** the last question comes before the percentage at which it switches
+
+##### Example: 80 and 95 only
+
+- **GIVEN** a queue that goes on and leaves an account at 98%, 100%, 95% or 60%
+- **WHEN** the account in use goes from 39% to 100%
+- **THEN** it asks at 80 and 95; at 80 and 95; at 80; and not at all
+
+#### Scenario: Several points passed between two breaks
+
+- **WHEN** the usage rises past several points before the next break
+- **THEN** one question is asked
+
+##### Example: One question from 79 to 98
+
+- **GIVEN** a at 79% at the last look
+- **WHEN** a is at 98% at the next one and stays there
+- **THEN** one question is asked, and no other
+
 ---
 ### Requirement: The question comes at a break
 
@@ -189,7 +239,7 @@ Without a queue, or before the next look is due, the `Stop` hook SHALL start no 
 ---
 ### Requirement: A switch needs an answer or a queue that goes on
 
-An account SHALL be switched only by `queue switch`, which Claude runs after the user agreed, or by the background look of a queue that the user set to go on without an answer. Before a switch, the program SHALL read cswap, and SHALL refuse a target that is at 99% or more or whose usage is unknown. Without an active account in that list, nothing SHALL be switched. A list that was read without the lock SHALL be used only when the queue has not changed since that read began. After it, the program SHALL read cswap again, add one line to `history.jsonl`, and tell all sessions. One switch SHALL give one line and one notice, also when the program was stopped in between.
+An account SHALL be switched only by `queue switch`, which Claude runs after the user agreed, or by the background look of a queue that the user set to go on without an answer. Before a switch, the program SHALL read cswap, and SHALL refuse a target that is at 99% or more, at the percentage at which the queue leaves an account, or whose usage is unknown. Without an active account in that list, nothing SHALL be switched. A list that was read without the lock SHALL be used only when the queue has not changed since that read began. After it, the program SHALL read cswap again, add one line to `history.jsonl`, and tell all sessions. One switch SHALL give one line and one notice, also when the program was stopped in between.
 
 #### Scenario: The user agreed
 
@@ -340,20 +390,20 @@ The program SHALL refuse a switch within 3 minutes of the last one. The time cou
 ---
 ### Requirement: A queue can go on without an answer
 
-When the user set the queue to go on, a LaunchAgent SHALL start one look every 2 minutes, which ends by itself. It SHALL switch only when the account in use reached 99%, or the percentage that the user set, and only to an offered account below that percentage. 100% SHALL mean that the limit was really reached: the account shows at least 99%, and Claude Code logged the error of a request that this limit stopped. In the last hour before the 7-day reset of the account in use, its 7-day usage SHALL be a reason only when the limit was really reached. When cswap cannot be read again after the logs were searched, this look SHALL NOT switch. The LaunchAgent SHALL exist only while the queue goes on. There is one for all Claude config folders of a user, so one that belongs to another folder SHALL NOT be used, changed or removed, and going on SHALL be refused with that reason. A failed switch SHALL be tried again after 1, 2, 5 and then every 10 minutes.
+When the user set the queue to go on, a LaunchAgent SHALL start one look every 2 minutes, which ends by itself. It SHALL switch only when the account in use reached 98%, or the percentage that the user set, and only to an offered account below that percentage. 100% SHALL mean that the limit was really reached: the account shows at least 99%, and Claude Code logged the error of a request that this limit stopped. In the last hour before the 7-day reset of the account in use, its 7-day usage SHALL be a reason only when the limit was really reached. When cswap cannot be read again after the logs were searched, this look SHALL NOT switch. The LaunchAgent SHALL exist only while the queue goes on. There is one for all Claude config folders of a user, so one that belongs to another folder SHALL NOT be used, changed or removed, and going on SHALL be refused with that reason. A failed switch SHALL be tried again after 1, 2, 5 and then every 10 minutes.
 
 #### Scenario: Limit at night
 
-- **WHEN** the account in use reaches 99% and nobody answers
+- **WHEN** the account in use reaches 98% and nobody answers
 - **THEN** the next look takes the next account and tells the sessions
 
-##### Example: At 99 percent
+##### Example: At 98 percent
 
-- **GIVEN** the queue goes on, a is at 99%, b is full and c is at 10%
+- **GIVEN** the queue goes on, a is at 98%, b is full and c is at 10%
 - **WHEN** a background look runs
 - **THEN** c is in use
 
-##### Example: Below 99 percent nothing is switched
+##### Example: Below 98 percent nothing is switched
 
 - **GIVEN** the queue goes on, a is at 97%, and b expires within 1 day
 - **WHEN** a background look runs

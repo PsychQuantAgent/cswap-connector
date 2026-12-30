@@ -47,7 +47,7 @@ struct QueueLookTests {
         var world = World([a, b, c])
         world.five[b] = (100, start + 1800)
         world.look()
-        #expect(world.queue.next(start)?.email == c && world.queue.accounts[1].obstacle(start) == "5-hour limit")
+        #expect(world.queue.next(start)?.email == c && world.queue.obstacle(of: world.queue.accounts[1], start) == "5-hour limit")
         #expect(world.queue.emails == [a, b, c])
         #expect(world.queue.next(start + 31 * 60)?.email == b)
     }
@@ -132,26 +132,76 @@ struct QueueLookTests {
 
     // MARK: - Reasons to ask
 
-    // spectra-scenario: account-queue / The percentage is reached / Asked at 80 and at 95
-    @Test func `It asks at 80 and once more at 95 percent`() {
+    /// The percentages at which a queue with these rules asks, while the week of a goes from 39% to 100%.
+    func asksAt(_ change: (inout Queue.Rules) -> Void = { _ in }) -> [Double] {
         var world = World([a, b])
-        let asked = [79.0, 81, 90, 96, 98].map { percent -> Bool in
+        change(&world.queue.rules)
+        return stride(from: 39.0, through: 100, by: 0.5).filter { percent in
             world.used[a] = percent
             return world.ask() != nil
         }
-        #expect(asked == [false, true, false, true, false])
-        #expect(world.queue.question?.to.stored == b)
     }
 
-    @Test func `The user's percentage counts, also above 95`() {
+    // spectra-scenario: account-queue / The percentage is reached / Asked at 80, 95 and 98
+    @Test func `It asks at 80, at 95 and at 98 percent, once each`() {
         var world = World([a, b])
-        world.queue.rules.askAt = 97
-        world.used[a] = 96
+        let asked = [79.0, 81, 90, 96, 97.5, 98, 99, 100].map { percent -> Bool in
+            world.used[a] = percent
+            return world.ask() != nil
+        }
+        #expect(asked == [false, true, false, true, false, true, false, false])
+        #expect(world.queue.question?.to.stored == b)
+        #expect(asksAt() == [80, 95, 98])
+    }
+
+    // spectra-scenario: account-queue / Points that coincide or are out of order / Each once, in rising order
+    @Test func `Each different point up to the percentage to leave at gives one question`() {
+        #expect(asksAt { $0.askAt = 97 } == [95, 97, 98])
+        #expect(asksAt { $0.askAt = 95 } == [95, 98])
+        #expect(asksAt { $0.askAt = 98 } == [95, 98])
+        #expect(asksAt { $0.leaveAt = 90 } == [80, 90])
+        #expect(asksAt { $0.leaveAt = 95 } == [80, 95])
+        #expect(asksAt { $0.leaveAt = 60 } == [60])
+        #expect(asksAt { $0.leaveAt = 99.5 } == [80, 95, 99.5])
+        #expect(asksAt { $0.leaveAt = 100 } == [80, 95])
+    }
+
+    // spectra-scenario: account-queue / A queue that goes on does not ask where it switches / 80 and 95 only
+    @Test func `A queue that goes on asks only before it switches`() {
+        func goesOn(_ leaveAt: Double) -> [Double] { asksAt { ($0.goOnWithoutAnswer, $0.leaveAt) = (true, leaveAt) } }
+        #expect(goesOn(98) == [80, 95] && goesOn(100) == [80, 95] && goesOn(95) == [80] && goesOn(60) == [])
+    }
+
+    // spectra-scenario: account-queue / Several points passed between two breaks / One question from 79 to 98
+    @Test func `One question covers all percentages that were passed`() {
+        var world = World([a, b], [a: 79])
         #expect(world.ask() == nil)
-        world.used[a] = 97
-        #expect(world.ask() != nil)
         world.used[a] = 98
-        #expect(world.ask() == nil)
+        #expect(world.ask() != nil && world.ask() == nil)
+    }
+
+    // spectra-scenario: account-queue / An account that would be left again / At 98 percent of its 5 hours
+    @Test func `An account that would be left again at once is passed over`() {
+        var world = World([a, b, c])
+        world.five[b] = (98, start + 2 * 3600)
+        world.look()
+        #expect(world.queue.next(start)?.email == c && world.queue.obstacle(of: world.queue.accounts[1], start) == "at 98% or more, where it would be left again")
+        #expect(world.queue.refusal(of: AccountID(b), start)?.line == "not switched: \(b) has used 98%, and the queue leaves an account at 98%")
+        world.five[b] = (97, start + 2 * 3600)
+        world.look()
+        #expect(world.queue.next(start)?.email == b && world.queue.refusal(of: AccountID(b), start) == nil)
+    }
+
+    // spectra-scenario: account-queue / An account that would be left again / Left at 60 percent
+    @Test func `With a lower percentage the shown next account is the one that is taken`() {
+        var world = World([a, b, c], [a: 60, b: 65, c: 20])
+        (world.queue.rules.leaveAt, world.queue.rules.goOnWithoutAnswer) = (60, true)
+        #expect(world.queue.next(start)?.email == c)
+        #expect(world.queue.due(accounts(queueList(active: a, world.used)), start) == .switchTo(AccountID(c), why: "\(a) had used 60%"))
+        #expect(QueueText.show(world.queue, start).contains("passed over: at 60% or more, where it would be left again"))
+        // At the limit itself, 99% is full.
+        world.queue.rules.leaveAt = 100
+        #expect(world.queue.next(start)?.email == b)
     }
 
     // spectra-scenario: account-queue / Two points passed / Only the latest point is asked
@@ -189,7 +239,7 @@ struct QueueLookTests {
         #expect(world.ask() == nil)
         world.used = [a: 90, b: nil]
         #expect(world.ask() == nil)
-        #expect(world.queue.accounts[1].obstacle(start) == "usage unknown")
+        #expect(world.queue.obstacle(of: world.queue.accounts[1], start) == "usage unknown")
     }
 
     // spectra-scenario: account-queue / Shortly before the reset / The last hour
@@ -222,7 +272,7 @@ struct QueueLookTests {
         world.resets[a] = resetOf[a]! + 7 * day
         world.used[a] = 1
         #expect(world.ask() == nil && world.queue.question == nil)
-        #expect(world.queue.accounts.first { $0.email == a }?.asked.isEmpty == true)
+        #expect(world.queue.accounts.first { $0.email == a }.map { $0.asked.isEmpty && $0.askedAt == nil } == true)
     }
 
     // MARK: - Who is in use
@@ -256,7 +306,7 @@ struct QueueLookTests {
         var queue = Queue([a, b, c], inUse: a, now: start)
         queue = queue.noting(accounts(queueList(active: a, [:], missing: [b])), start).queue
         #expect(queue.next(start)?.email == c)
-        #expect(queue.accounts[1].obstacle(start) == "not in cswap any more")
+        #expect(queue.obstacle(of: queue.accounts[1], start) == "not in cswap any more")
     }
 
     @Test func `Accounts that reset together are named as pairs, whatever their place`() {

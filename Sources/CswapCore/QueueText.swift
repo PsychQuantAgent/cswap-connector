@@ -108,17 +108,18 @@ enum QueueText {
         }
         parts.append(left(entry))
         if let reset = entry.resetsAt { parts.append("resets \(time(reset, now: now))") }
-        if let used = entry.used5h, used >= Queue.Point.secondAt, entry.resets5hAt.map({ $0 > now }) ?? true {
+        if let used = entry.used5h, used >= Queue.Point.late, entry.resets5hAt.map({ $0 > now }) ?? true {
             parts.append("5 hours \(percent(used))\(entry.resets5hAt.map { " until \(format($0, "HH:mm"))" } ?? "")")
         }
         if isNext { parts.append("<- next") }
-        if !queue.isInUse(entry), let why = entry.obstacle(now), entry.used7d != nil || entry.known == false { parts.append("passed over: \(why)") }
+        if !queue.isInUse(entry), let why = queue.obstacle(of: entry, now), entry.used7d != nil || entry.known == false { parts.append("passed over: \(why)") }
         return parts.joined(separator: "  ")
     }
 
     static func rules(_ queue: Queue) -> String {
         if queue.isSingleSwitch { return "one switch at \(queue.rules.leave.text), set up with switch-at; it asks nothing." }
-        let asks = "asks at \(percent(queue.rules.askAt))\(queue.rules.askAt < Queue.Point.secondAt ? " and at \(percent(Queue.Point.secondAt))" : ""), and 2 days, 1 day and 12 hours before other quota expires"
+        let points = queue.asksAt.map(percent), week = points.isEmpty ? "" : "at \(points.count > 1 ? points.dropLast().joined(separator: ", ") + " and " : "")\(points.last!), and "
+        let asks = "asks \(week)2 days, 1 day and 12 hours before other quota expires"
         return asks + (queue.rules.goOnWithoutAnswer
             ? "; without an answer it switches at \(queue.rules.leave.text)."
             : "; without an answer the account stays.")
@@ -128,11 +129,7 @@ enum QueueText {
     private static func nextQuestion(_ queue: Queue, _ now: Date) -> String? {
         guard !queue.isSingleSwitch, let current = queue.current else { return nil }
         var points: [String] = []
-        if !current.asked.contains(Queue.Point.first) {
-            points.append("\(queue.name(current.id)) at \(percent(queue.rules.askAt))")
-        } else if !current.asked.contains(Queue.Point.second), queue.rules.askAt < Queue.Point.secondAt {
-            points.append("\(queue.name(current.id)) at \(percent(Queue.Point.secondAt))")
-        }
+        if let point = queue.asksAt.first(where: { $0 > current.askedAt ?? 0 }) { points.append("\(queue.name(current.id)) at \(percent(point))") }
         if let limit = current.resetsAt {
             let times = queue.accounts.filter { !queue.isInUse($0) && ($0.resetsAt ?? limit) + Queue.sameReset < limit }.compactMap { entry -> (Date, String)? in
                 let point = Queue.Point.expiring.first { entry.resetsAt! - $0.hours * 3600 > now && !entry.asked.contains($0.name) }
@@ -195,7 +192,7 @@ enum QueueText {
             let listed = queue.names.listed(entry.id)
             return ["position": index + 1, "account": queue.name(entry.id), "number": some(listed?.number), "plan": some(listed?.plan), "inUse": queue.isInUse(entry), "used7d": some(entry.hasReset(now) ? nil : entry.used7d), "used5h": some(entry.used5h),
              "resets7dAt": time(entry.resetsAt), "resets5hAt": time(entry.resets5hAt),
-             "passedOver": some(queue.isInUse(entry) ? nil : entry.obstacle(now))] as [String: Any]
+             "passedOver": some(queue.isInUse(entry) ? nil : queue.obstacle(of: entry, now))] as [String: Any]
         }
         return jsonString([
             "accounts": accounts, "state": queue.state.rawValue, "why": some(queue.stopped?.text), "once": queue.once,

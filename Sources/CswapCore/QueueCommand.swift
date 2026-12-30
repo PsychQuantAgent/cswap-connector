@@ -29,9 +29,13 @@ public enum QueueCommand: Equatable, Sendable {
       set        set the order; on a queue that exists, the rules stay. --once: each
                  account is dropped when it is left, and the queue ends at the last one
       add        add an account at a place (from 1), or where its reset puts it
-      rules      --ask-at    40 to 99 percent of the week (default: 80; and again at 95)
-                 --leave-at  where a queue that goes on switches: 40 to 99.9, or 100 for
-                             the limit itself (default: 99)
+      rules      --ask-at    ask at this percentage of the week, 40 to 99 (default: 80).
+                             It also asks at 95 and at --leave-at, and never above that
+                 --leave-at  where an account is left: 40 to 99.9, or 100 for the limit
+                             itself (default: 98). A queue that goes on switches there
+                             and does not ask; one that waits asks there for the last
+                             time (not at 100). An account that has used this much is
+                             not taken
                  --go-on     switch without an answer from now on. Only when the user said so
                  --wait      switch only after an answer (default)
       switch     switch to this account now. Only after the user agreed to it

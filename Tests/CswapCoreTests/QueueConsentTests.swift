@@ -23,7 +23,7 @@ struct QueueConsentTests {
         h.set()
         let before = h.queue
         let text = try #require(question(goOn))
-        #expect(text.contains("without asking you") && text.contains("\nOrder: \(a) (in use), \(b), \(c)\n") && text.contains("at 99%?"))
+        #expect(text.contains("without asking you") && text.contains("\nOrder: \(a) (in use), \(b), \(c)\n") && text.contains("at 98%?"))
         #expect(!text.contains("% left"), "a new reading must not make the answer invalid")
         #expect(h.queue == before && !h.agent.isRegistered)
         #expect(question(goOn.merging(["leaveAt": 100]) { $1 })?.contains("at the limit?") == true)
@@ -35,7 +35,7 @@ struct QueueConsentTests {
             let emails = (0..<count).map { "account\($0)@example.com" }
             var queue = Queue(emails, inUse: emails[0], now: start)
             queue.rules.goOnWithoutAnswer = true
-            for leaveAt in [99.0, 100] {
+            for leaveAt in [98.0, 100] {
                 queue.rules.leaveAt = leaveAt
                 let lines = try #require(QueueText.agreement(from: nil, to: queue)).split(separator: "\n", omittingEmptySubsequences: false)
                 #expect(lines.count == 3 && lines.allSatisfy { !$0.isEmpty } && lines[0].count <= 76)
@@ -78,7 +78,7 @@ struct QueueConsentTests {
         #expect(!output.isError && h.queue?.rules.goOnWithoutAnswer == true)
     }
 
-    // spectra-scenario: usage-mcp-tools / A lower percentage / From 99 to 90
+    // spectra-scenario: usage-mcp-tools / A lower percentage / From 98 to 90
     @Test func `A lower percentage is asked about, a higher one is not`() {
         h.set { $0.rules.goOnWithoutAnswer = true }
         #expect(h.agent.register() == nil)
@@ -239,7 +239,7 @@ struct QueueDialogTests {
         let (output, dialog) = try goOn(kind, .action("accept"))
         #expect(!output.isError && output.texts[0].contains("switches accounts without asking"), "\(output.texts)")
         let text = try #require(dialog)
-        #expect(text.contains("Order: \(active) (in use), \(other)\n") && text.contains("99%"))
+        #expect(text.contains("Order: \(active) (in use), \(other)\n") && text.contains("98%"))
         #expect(goesOn == true)
     }
 

@@ -87,7 +87,7 @@ This SHALL work with a client of protocol revision 2026-07-28, which repeats the
 
 - **GIVEN** a queue of a and b that waits, and a client of each kind
 - **WHEN** `rules` is called with `goOnWithoutAnswer: true` and the dialog is accepted
-- **THEN** the dialog had, in three lines, the order and 99%, and the stored queue goes on
+- **THEN** the dialog had, in three lines, the order and 98%, and the stored queue goes on
 
 #### Scenario: The user says no
 
@@ -139,9 +139,9 @@ This SHALL work with a client of protocol revision 2026-07-28, which repeats the
 - **WHEN** the queue goes on without an answer and `leaveAt` is lowered
 - **THEN** the user is asked, and not when it is raised or when the queue waits
 
-##### Example: From 99 to 90
+##### Example: From 98 to 90
 
-- **GIVEN** a queue that goes on at 99%
+- **GIVEN** a queue that goes on at 98%
 - **WHEN** `rules` is called with `leaveAt: 90`, and in another try with `leaveAt: 100`
 - **THEN** only the first one asks
 

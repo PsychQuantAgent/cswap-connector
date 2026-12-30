@@ -68,8 +68,8 @@ extension Queue {
         use(attempt.to, since: now)
         switches = Set(switches.filter { $0 > now - Self.pauseAfter.time } + [now]).sorted()
         retry = RetryWait()
-        // It was taken with this usage, so only the later question is of use.
-        if let index = index(of: attempt.to), (accounts[index].used7d ?? 0) >= rules.askAt { accounts[index].asked.insert(Point.first) }
+        // It was taken with this usage, so only a later question is of use.
+        if let index = index(of: attempt.to) { accounts[index].askedAt = accounts[index].used7d ?? accounts[index].askedAt }
         if once, let index = index(of: attempt.from) { accounts.remove(at: index) }
         if once, accounts.count == 1 {
             stop("switched: \(name(attempt.to)) is now active, because \(attempt.why)", now)
@@ -218,6 +218,7 @@ extension Queue.Entry {
     fileprivate mutating func begin(_ reset: Date?) {
         resetsAt = reset
         asked = []
+        askedAt = nil
     }
 }
 

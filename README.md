@@ -37,13 +37,13 @@ Answer with your next prompt. The line does not make Claude go on. It comes once
 
 | Reason | When |
 |---|---|
-| The week of the account in use | at 80%, which you can change, and again at 95%; not in the last hour before its reset, because what is left then is lost |
+| The week of the account in use | at 80% (`--ask-at`), at 95% and at 98% (`--leave-at`), and never above `--leave-at`; not in the last hour before its reset, because what is left then is lost |
 | Its 5 hours | at 95%, when they reset in more than 1 hour |
 | Quota of another account that expires before that of the account in use | 2 days, 1 day and 12 hours before its reset |
 
-A reset alone is never a reason. An account is offered only with at least 10% of its week left, and not in the last hour before its reset. An account at its 5-hour limit is passed over until that window has reset.
+A reset alone is never a reason. An account is offered only with at least 10% of its week left, and not in the last hour before its reset. An account at its 5-hour limit is passed over until that window has reset. So is one that has used 98% (`--leave-at`) or more of either window, because it would be left again at once.
 
-**Without an answer** nothing is switched, unless you set the queue to go on (`--go-on`). When Claude is to set this, Claude Code asks you in a dialog with the order and the percentage, and only your yes there counts. It asks again when Claude is to resume such a queue, add an account, change the order or lower the percentage. Then it switches by itself at 99%, or at `--leave-at`. `--leave-at 100` means that the limit was really reached, not that 100% is shown: the account shows at least 99%, and Claude Code's session logs hold the error of a request that the limit stopped. For this, macOS starts a short look every 2 minutes, which ends by itself. It exists only while the queue goes on.
+**Without an answer** nothing is switched, unless you set the queue to go on (`--go-on`). When Claude is to set this, Claude Code asks you in a dialog with the order and the percentage, and only your yes there counts. It asks again when Claude is to resume such a queue, add an account, change the order or lower the percentage. Then it switches by itself at 98%, or at `--leave-at`, and does not ask at that point. `--leave-at 100` means that the limit was really reached, not that 100% is shown: the account shows at least 99%, and Claude Code's session logs hold the error of a request that the limit stopped; no question comes at 100%. For all of this, macOS starts a short look every 2 minutes, which ends by itself. It exists only while the queue goes on.
 
 **Switches are kept rare,** because frequent switching can get accounts flagged. There are at least 3 minutes between two switches, counted from the moment the new account was seen in use. After 3 switches within an hour the queue pauses and asks, and until the hour is over it does so again after each further switch. A failed switch is tried again after 1, 2, 5 and then every 10 minutes. If you switch by hand, the queue pauses and tells you; it never switches back. The same happens when the account in use is not in the queue. The switches of the last hour, also those of `switch-at`, count for a new queue after `queue stop`.
 

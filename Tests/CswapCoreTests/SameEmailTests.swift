@@ -23,7 +23,7 @@ struct SameEmailTests {
         #expect(line?.contains("\(home) has used 85%") == true && line?.contains("Next is \(team) with 80% left") == true)
         h.pass(minutes: 11)
         #expect(h.breakLine() == nil)
-        #expect(h.queue?.accounts.map(\.asked) == [["first"], [], []])
+        #expect(h.queue?.accounts.map(\.askedAt) == [85, nil, nil])
     }
 
     // spectra-scenario: account-identity / A switch by hand between the two / Noticed although the email address is the same
@@ -280,13 +280,13 @@ struct SameEmailTests {
     @Test func `An older file takes over the identities`() {
         h.keys = [aHome, "\(b) org-b"]
         var queue = Queue([a, b], inUse: a, now: start)
-        queue.accounts[0].asked = ["first"]
+        queue.accounts[0].askedAt = 85
         _ = h.store.withLock(waiting: 1, creating: true) { h.store.save(queue) }
         #expect(h.queue?.emails == [a, b])
         h.active = aHome
         h.subject.note(h.list)
         #expect(h.queue?.emails == [aHome, "\(b) org-b"] && h.queue?.inUse.stored == aHome)
-        #expect(h.queue?.state == .running && h.queue?.accounts[0].asked == ["first"])
+        #expect(h.queue?.state == .running && h.queue?.accounts[0].askedAt == 85)
     }
 
     // spectra-scenario: account-identity / Two accounts have it / Which one is not known

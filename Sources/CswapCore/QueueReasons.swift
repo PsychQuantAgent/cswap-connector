@@ -3,8 +3,8 @@ import Foundation
 /// The reasons to ask the user, and the one reason for which a queue that goes on switches by itself.
 extension Queue {
     enum Point {
-        static let first = "first", second = "second"
-        static let secondAt = 95.0
+        /// Asked about for each account in use, in the week and in the 5 hours.
+        static let late = 95.0
         /// Hours before the reset of an account that is not in use, and its name in `Entry.asked`.
         static let expiring: [(hours: Double, name: String)] = [(48, "2 days"), (24, "1 day"), (12, "12 hours")]
     }
@@ -13,13 +13,13 @@ extension Queue {
     /// Without an account to go to nothing is asked and nothing is marked.
     mutating func ask(_ now: Date) -> Question? {
         guard state == .running, !isSingleSwitch, let current, let next = next(now) else { return nil }
-        let usage = duePoints(of: current, now)
+        let week = isWeekDue(current, now)
         let five = isFiveHourDue(current, now)
-        let expiring = accounts.filter { !isInUse($0) && $0.obstacle(now) == nil }
+        let expiring = accounts.filter { !isInUse($0) && obstacle(of: $0, now) == nil }
             .compactMap { entry in dueExpiry(of: entry, before: current, now).map { (entry, $0) } }
 
         let text: String, to: Entry
-        if !usage.isEmpty {
+        if week {
             (text, to) = (QueueText.used(self, current, next, now), next)
         } else if five {
             (text, to) = (QueueText.usedFiveHours(self, current, next, now), next)
@@ -29,7 +29,7 @@ extension Queue {
             return nil
         }
         if let index = index(of: inUse) {
-            accounts[index].asked.formUnion(usage)
+            if week { accounts[index].askedAt = current.used7d }
             if five { accounts[index].asked5h = current.resets5hAt }
         }
         for (entry, points) in expiring { index(of: entry.id).map { accounts[$0].asked.formUnion(points) } }
@@ -38,17 +38,21 @@ extension Queue {
         return question
     }
 
+    /// The percentages of the week that are asked about, in rising order. The last one is where the account is left.
+    /// There a queue that goes on switches instead, and the limit itself is no percentage.
+    var asksAt: [Double] {
+        let last = rules.leaveAt
+        return Set([rules.askAt, Point.late, last]).filter { $0 <= last && $0 < LeaveRule.limit && !(rules.goOnWithoutAnswer && $0 == last) }.sorted()
+    }
+
     /// In its last hour the quota of a week may be used up.
-    private func duePoints(of entry: Entry, _ now: Date) -> Set<String> {
-        guard let used = entry.used7d, (entry.resetsAt ?? .distantFuture) > now + LeaveRule.hour else { return [] }
-        var passed: Set<String> = used >= rules.askAt ? [Point.first] : []
-        if used >= max(Point.secondAt, rules.askAt) { passed.insert(Point.second) }
-        let due = passed.subtracting(entry.asked)
-        return due
+    private func isWeekDue(_ entry: Entry, _ now: Date) -> Bool {
+        guard let used = entry.used7d, (entry.resetsAt ?? .distantFuture) > now + LeaveRule.hour else { return false }
+        return asksAt.contains { $0 > entry.askedAt ?? 0 && $0 <= used }
     }
 
     private func isFiveHourDue(_ entry: Entry, _ now: Date) -> Bool {
-        guard let used = entry.used5h, used >= Point.secondAt, let reset = entry.resets5hAt, reset > now + LeaveRule.hour else { return false }
+        guard let used = entry.used5h, used >= Point.late, let reset = entry.resets5hAt, reset > now + LeaveRule.hour else { return false }
         return entry.asked5h.map { abs($0.timeIntervalSince(reset)) > Self.sameReset } ?? true
     }
 
@@ -83,8 +87,7 @@ extension Queue {
             guard !retry.blocks(now), earliestSwitch(now).map({ $0 <= now }) ?? true else { return .nothing }
             let why = reason.text(name(inUse), used: used)
             if isSingleSwitch { return singleSwitch(why, list, now) }
-            let target = accounts.first { !isInUse($0) && $0.obstacle(now) == nil && ($0.used ?? 0) < rules.leaveAt }
-            return target.map { .switchTo($0.id, why: why) } ?? .nothing
+            return next(now).map { .switchTo($0.id, why: why) } ?? .nothing
         }
     }
 
@@ -93,7 +96,7 @@ extension Queue {
         guard let target = accounts.first(where: { !isInUse($0) }) else { return .nothing }
         if target.known == false { return .end("not switched: \(why), but \(name(target.id)) is no longer in cswap") }
         guard case .known(let used) = UsageReading(list.one(target.id), now: now) else { return .nothing }
-        guard used < min(rules.leaveAt, LeaveRule.full) else { return .end("not switched: \(why), but \(name(target.id)) is at \(AccountsBlock.formatPercent(used))") }
+        guard used < rules.leave.takesBelow else { return .end("not switched: \(why), but \(name(target.id)) is at \(AccountsBlock.formatPercent(used))") }
         return .switchTo(target.id, why: why)
     }
 

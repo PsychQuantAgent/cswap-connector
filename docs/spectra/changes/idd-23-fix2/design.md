@@ -30,6 +30,12 @@ A look adds the switches of the last hour from the history to those of the queue
 
 It waits, because the user named this one switch and a refusal would end it. The pause after three switches asks the user, and here the user has just said it.
 
+### One percentage decides who is left and who is taken
+
+`LeaveRule.takesBelow` is the percentage at which the queue leaves an account, or 99% when that is higher. The next account that is shown, the one in a question, the target of `queue switch` and the one that a background look takes all use it. Before, only the background look knew a lower percentage, so with 60% an account at 65% was shown as the next one and never taken.
+
+The same percentage is the last point at which a queue that waits asks. The stored usage of the last question replaces a mark for each point: a point is due when it lies above that usage and is reached. So the points can change at any time, and none is asked about twice.
+
 ### Random sequences
 
 The test has its own account of what the user agreed to and of what cswap did, and does not look at what the queue has stored to decide what is allowed. A stop of the program is a copy of its files at that moment, put back when the step has ended. A seed gives the same sequence each time and is printed with the steps on a failure.

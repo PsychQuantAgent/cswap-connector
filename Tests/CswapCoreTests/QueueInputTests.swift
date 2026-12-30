@@ -38,7 +38,7 @@ struct QueueInputTests {
     @Test func `A file with values out of range counts as damaged`() throws {
         h.set { $0.every = 60 }
         let whole = try String(contentsOf: h.store.file, encoding: .utf8)
-        for (old, new) in [(#""askAt" : 80"#, #""askAt" : 5"#), (#""leaveAt" : 99"#, #""leaveAt" : 0"#), (#""every" : 60"#, #""every" : 0"#),
+        for (old, new) in [(#""askAt" : 80"#, #""askAt" : 5"#), (#""leaveAt" : 98"#, #""leaveAt" : 0"#), (#""every" : 60"#, #""every" : 0"#),
                            ("\"email\" : \"\(c)\"", "\"email\" : \"\(b)\"")] {
             let text = whole.replacingOccurrences(of: old, with: new)
             #expect(text != whole)
@@ -98,7 +98,7 @@ struct QueueInputTests {
     @Test func `After a rate limit nothing is promised that is not due`() {
         h.set { $0.rules.goOnWithoutAnswer = true }
         let text = h.hints.afterLimit(h.reader, start)?.text
-        #expect(text?.contains("may switch to \(b) by itself at 99%") == true && text?.contains("minutes") == false)
+        #expect(text?.contains("may switch to \(b) by itself at 98%") == true && text?.contains("minutes") == false)
     }
 
     // spectra-scenario: switch-proposal / A rate limit while the queue goes on / The target of a switch in advance is full

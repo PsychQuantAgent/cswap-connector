@@ -10,24 +10,24 @@ struct QueueStepTests {
         h.set(emails) { $0.rules.goOnWithoutAnswer = true; change(&$0) }
     }
 
-    // spectra-scenario: account-queue / Limit at night / At 99 percent
-    @Test func `At 99 percent it takes the next account that is not full`() {
-        h.used = [a: 99, b: 99, c: 10]
+    // spectra-scenario: account-queue / Limit at night / At 98 percent
+    @Test func `At 98 percent it takes the next account that is not full`() {
+        h.used = [a: 98, b: 99, c: 10]
         goingOn()
         #expect(!h.subject.step())
         #expect(h.switches == [c] && h.queue?.inUse.stored == c)
         #expect(h.history.map(\.by) == [.queue] && h.notices.count == 1)
-        #expect(h.notices.first?.why == "\(a) had used 99%")
+        #expect(h.notices.first?.why == "\(a) had used 98%")
     }
 
-    // spectra-scenario: account-queue / Limit at night / Below 99 percent nothing is switched
+    // spectra-scenario: account-queue / Limit at night / Below 98 percent nothing is switched
     @Test func `Quota that expires is a question and never a switch`() {
         h.used[a] = 97
         h.resets[b] = start + 20 * 3600
         goingOn()
         #expect(!h.subject.step())
         #expect(h.switches.isEmpty)
-        #expect(h.breakLine()?.contains("Without an answer the queue switches by itself at 99%.") == true)
+        #expect(h.breakLine()?.contains("Without an answer the queue switches by itself at 98%.") == true)
     }
 
     // spectra-scenario: account-queue / No answer / The background look of a queue that waits

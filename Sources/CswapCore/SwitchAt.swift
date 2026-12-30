@@ -168,7 +168,7 @@ public struct SwitchAt {
         case .waitForTarget:
             return SwitchAtOutcome(
                 exit: .wouldWait,
-                line: "would keep waiting: \(status); it switches when the usage of \(options.to) is known and below \(AccountsBlock.formatPercent(min(options.at, LeaveRule.full)))")
+                line: "would keep waiting: \(status); it switches when the usage of \(options.to) is known and below \(AccountsBlock.formatPercent(options.leave.takesBelow))")
         case .wait, .waitForLimit:
             return SwitchAtOutcome(
                 exit: .wouldWait, line: "would keep waiting: \(status); it switches at \(options.leave.text)"

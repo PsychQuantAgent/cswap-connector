@@ -7,7 +7,7 @@ A queue of accounts that goes round: which account comes next, when the user is 
 ### Words used here
 
 - **used**: the percentage of a window that `cswap list` reports as current. A percentage that cswap marks as old, or that is from before a reset, is unknown.
-- **offered account**: an account that the queue may name by itself. Its usage is known, at least 10% of its 7-day quota is left for at least 1 more hour, and its 5-hour window, if it has one, is below 99%. An account at its 5-hour limit is offered again when that window has reset.
+- **offered account**: an account that the queue may name by itself. Its usage is known, at least 10% of its 7-day quota is left for at least 1 more hour, and both windows are below 99% and below the percentage at which the queue leaves an account. An account at its 5-hour limit is offered again when that window has reset.
 - **next account**: the first account in the list that is not in use and is an offered account.
 - **break**: the end of an answer in a session that has no background task and no scheduled task.
 - **look**: one read of cswap that brings the stored queue up to date.

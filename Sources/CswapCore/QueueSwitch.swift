@@ -249,7 +249,10 @@ extension Queue {
         if let attempt, attempt.failed == nil { return no("the switch to \(self.name(attempt.to)) from \(SwitchAt.timestamp(attempt.at)) may still be running; try again in 2 minutes", .switchFailed) }
         if entry.known == false { return no("\(name) is not in cswap any more") }
         guard let used = entry.used, entry.used7d != nil else { return no("the usage of \(name) is unknown now") }
-        guard used < LeaveRule.full else { return no("\(name) has used \(AccountsBlock.formatPercent(used))") }
+        guard used < rules.leave.takesBelow else {
+            let why = used < LeaveRule.full ? ", and the queue leaves an account at \(AccountsBlock.formatPercent(rules.leaveAt))" : ""
+            return no("\(name) has used \(AccountsBlock.formatPercent(used))\(why)")
+        }
         if let earliest = earliestSwitch(now), earliest > now { return no(QueueText.tooEarly(earliest), .switchFailed) }
         return nil
     }

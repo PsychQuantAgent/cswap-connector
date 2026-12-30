@@ -9,6 +9,7 @@ The first review of the account queue (#23) found cases in which an account coul
 - **Count of switches**: the 3 minutes begin when the switch was seen. A switch that may have worked counts too. `queue resume` and `queue stop` do not forget switches. `switch-at` in a terminal waits for the 3 minutes and writes its switch to the history. One switch gives one line and one notice, also after a crash.
 - **Pauses**: a change after a switch that has failed is one by hand. An account in use that is not in the queue pauses it.
 - **Resets and questions**: missed weeks count by the last reset of each account, and a question that is due needs no further read.
+- **Percentages**: the queue leaves an account at 98% instead of 99%, and asks at 80%, 95% and 98%. An account that would be left again at once is not taken, and not shown as the next one.
 - **launchd**: the job of another Claude config folder is never used, changed or removed. A new version keeps the interval of `switch-at`.
 - **Input**: numbers of any size, `null`, options given twice, stored values out of range, and control characters in names are handled.
 - One test runs random sequences of all of this and checks the rules after each step.
@@ -22,7 +23,7 @@ None.
 
 ### Modified Capabilities
 
-- `account-queue`: old readings, the count of switches, late and failed switches, missed resets, other config folders, damaged values
+- `account-queue`: the percentages at which it asks and leaves, old readings, the count of switches, late and failed switches, missed resets, other config folders, damaged values
 - `account-identity`: numbers that have changed, a row without an organization, an old file that was unclear once
 - `switch-at`: 3 minutes to the last switch, the history, the second read at the registration, the interval, options given twice
 - `usage-mcp-tools`: what a yes counts for, wrong input, the last switches in the JSON
@@ -32,5 +33,5 @@ None.
 ## Impact
 
 - Affected specs: `account-queue`, `account-identity`, `switch-at`, `usage-mcp-tools`, `switch-proposal`, `cswap-reader`
-- Affected code: `Queue*.swift`, `AccountNames.swift`, `AccountSwitcher.swift`, `SwitchAt*.swift`, `EndReports.swift`, `Reader.swift`, `StopFailureHook.swift`, `UsageTracker.swift`, the new `CleanText.swift`, the skill, README, CLAUDE.md, CHANGELOG
+- Affected code: `Queue*.swift`, `AccountNames.swift`, `AccountSwitcher.swift`, `SwitchAt*.swift`, `EndReports.swift`, `Reader.swift`, `StopFailureHook.swift`, `UsageTracker.swift`, `LeaveRule.swift`, the new `CleanText.swift`, the skill, README, CLAUDE.md, CHANGELOG
 - No released version has written a `queue.json`, so nothing has to be taken over

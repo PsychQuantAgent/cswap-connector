@@ -82,7 +82,7 @@ Call `cswap_queue` whenever the user asks about the queue, the order or what com
 1. Ask which accounts belong to the queue, unless the user has said so. Call `cswap_usage`, and list the user's recorded rules (see "The user's own rules").
 2. Suggest an order: the soonest weekly reset first. When two accounts reset at about the same time, ask which one is first. Keep an order that the user names.
 3. Call `cswap_queue_change` with `action: "set"`, the accounts and `dryRun: true`. The account in use must be one of them.
-4. Show the result: the order with the resets, and the rules. The queue asks at 80% of the week and again at 95%, and 2 days, 1 day and 12 hours before quota of another account expires unused. Say that it asks by default and that without an answer nothing is switched.
+4. Show the result: the order with the resets, and the rules. The queue asks at 80%, 95% and 98% of the week, once each, and 2 days, 1 day and 12 hours before quota of another account expires unused. Say that it asks by default and that without an answer nothing is switched.
 5. After the user agreed, make the same call without `dryRun`.
 
 `once: true` makes a queue that goes round once: each account is dropped when it is left, and the queue ends at its last account. Use it when the user wants to use up several accounts one time.
@@ -93,13 +93,14 @@ Call `cswap_queue` whenever the user asks about the queue, the order or what com
 |---|---|
 | Another order, or accept the new order after an extra reset | `set` with `accounts` in that order; the rules stay |
 | One more account, one less, another place | `add` (`position` is optional), `remove`, `move` with `position` |
-| To be asked earlier or later | `rules` with `askAt`, 40 to 99 |
+| To be asked earlier or later | `rules` with `askAt`, 40 to 99, in place of 80. It also asks at 95 and at `leaveAt`, and never above `leaveAt` |
+| To leave an account earlier or later | `rules` with `leaveAt`, 40 to 99.9, or 100 for the limit itself. An account that has used this much is not taken either |
 | Switches without a question | `rules` with `goOnWithoutAnswer: true`, see below |
 | No questions for now; go on again; no queue | `pause`, `resume`, `stop` |
 
 Each answer has the queue before and after. Show both. Use `dryRun: true` first when the user has not seen what a change does.
 
-**Without an answer.** Set `goOnWithoutAnswer: true` only when the user said clearly, in this conversation, that the queue may switch without asking. Tell them before: from then on the program switches by itself, on every session of this Mac, and nobody confirms these switches. Claude Code then shows them a dialog with the order and the percentage, and only a yes there sets it. While the queue is set like this, the dialog also comes for `resume`, for `add`, for another order or other accounts with `set` or `move`, and for a lower `leaveAt`, because the user agreed to these accounts in this order. After a no, nothing is changed: accept that, and do not try the command instead. When the answer says that the client shows no dialog, tell the user the command that it names, and run it only if they then ask you to. The queue leaves the account in use at 99%, or at `leaveAt`. `leaveAt: 100` means that the limit was really reached, not that 100% is shown. Before you set it, tell the user what this costs: at least one request fails before the switch, and the session it stops is told to go on 2 to 7 minutes after it. If they do not want that, stay at 99. `goOnWithoutAnswer: false` takes it back.
+**Without an answer.** Set `goOnWithoutAnswer: true` only when the user said clearly, in this conversation, that the queue may switch without asking. Tell them before: from then on the program switches by itself, on every session of this Mac, and nobody confirms these switches. Claude Code then shows them a dialog with the order and the percentage, and only a yes there sets it. While the queue is set like this, the dialog also comes for `resume`, for `add`, for another order or other accounts with `set` or `move`, and for a lower `leaveAt`, because the user agreed to these accounts in this order. After a no, nothing is changed: accept that, and do not try the command instead. When the answer says that the client shows no dialog, tell the user the command that it names, and run it only if they then ask you to. The queue leaves the account in use at 98%, or at `leaveAt`, and does not ask at that point. `leaveAt: 100` means that the limit was really reached, not that 100% is shown. Before you set it, tell the user what this costs: at least one request fails before the switch, and the session it stops is told to go on 2 to 7 minutes after it. If they do not want that, stay at 98. `goOnWithoutAnswer: false` takes it back.
 
 ### When the queue has asked
 

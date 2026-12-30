@@ -5,6 +5,7 @@ Notes for released versions are on the [releases page](https://github.com/PsychQ
 ## Unreleased
 
 - **A queue of accounts that goes round** ([#23](https://github.com/PsychQuantAgent/cswap-connector/issues/23)). The account whose week resets first comes first. At a break, one line asks when it is time to switch. Without an answer the account stays, unless you set the queue to go on.
+- The queue asks at 80%, 95% and 98% of the week, once each. The first and the last can be changed (`--ask-at`, `--leave-at`). A queue that goes on switches at 98% and does not ask there. An account that has used that much is not taken.
 - New command `queue`, and two MCP tools: `cswap_queue` shows the queue, `cswap_queue_change` does everything else except the switch. Claude Code asks you in a dialog before the queue may switch without asking, and when such a queue is resumed or gets another account or order.
 - **Two accounts with one email address are told apart** by their organization: in the queue, in `switch-at`, in the estimate and in the check after a switch. An account can be named by number, alias or email address; an email address that fits two accounts is refused with the numbers of both. A switch runs `cswap switch <number>`.
 - After a rate limit, the next account of the queue is proposed.
