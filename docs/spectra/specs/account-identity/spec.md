@@ -62,7 +62,7 @@ The program SHALL compare and store accounts by their identity: in the queue wit
 ---
 ### Requirement: A switch goes by the number and is checked by the identity
 
-To switch, the program SHALL find the identity in the account list that it has just read, run `cswap switch` with the number that the account has there, read the list again, and compare the identity of the active account. When the identity is not in the list, or is there more than once, it SHALL NOT run `cswap switch`.
+To switch, the program SHALL find the identity in the account list that it has just read, run `cswap switch` with the number that the account has there, read the list again, and compare the identity of the active account. When the organization is known, a row without one SHALL NOT count as that account. When the identity is not in the list, or is there more than once, it SHALL NOT run `cswap switch`.
 
 #### Scenario: From one to the other
 
@@ -97,6 +97,18 @@ To switch, the program SHALL find the identity in the account list that it has j
 - **WHEN** c has the number 1 now, and the user agrees to c
 - **THEN** cswap gets `switch 1`, and c is in use
 
+##### Example: Refused until it was shown again
+
+- **GIVEN** a queue that has shown b as 2 and c as 3, and a cswap in which c has 2 and b has 3 now
+- **WHEN** the user names 3, once and then again
+- **THEN** the first is refused and says that the numbers have changed, and the second one switches to b
+
+##### Example: A yes to a question
+
+- **GIVEN** a question that offered `a@example.com (account 3)`, the team account
+- **WHEN** cswap has given it another number, and the user says yes to that name
+- **THEN** the team account is in use
+
 #### Scenario: Not one account
 
 - **WHEN** cswap lists an identity twice, or not any more
@@ -108,10 +120,21 @@ To switch, the program SHALL find the identity in the account list that it has j
 - **WHEN** a switch to b is tried
 - **THEN** cswap gets no `switch`, and the error says why
 
+#### Scenario: The organization is missing
+
+- **WHEN** cswap reports the active account without its organization
+- **THEN** it is not taken for an account whose organization is known
+
+##### Example: Not taken for the target
+
+- **GIVEN** a switch to the team account of a
+- **WHEN** the active row has the email address of a and no organization
+- **THEN** the switch does not count, and the queue is paused
+
 ---
 ### Requirement: The user names an account by number, alias or email address
 
-`queue`, `cswap_queue_change` and `switch-at` SHALL take the number of an account in cswap, its alias, its email address or its shown name. The name SHALL be looked up once, and the identity SHALL be stored. An email address that fits more than one account SHALL be refused, with the number and the plan of each.
+`queue`, `cswap_queue_change` and `switch-at` SHALL take the number of an account in cswap, its alias, its email address or its shown name. The name SHALL be looked up once, first among the names that the queue has shown, and the identity SHALL be kept from then on. When cswap now has another account under that number or name, the change SHALL be refused once, and the output SHALL say that the numbers have changed. An email address that fits more than one account SHALL be refused, with the number and the plan of each.
 
 #### Scenario: An email address of two accounts
 
@@ -140,6 +163,17 @@ To switch, the program SHALL find the identity in the account list that it has j
 - **GIVEN** the personal account of a is in use and has the number 1, and its team account has the number 3
 - **WHEN** `switch-at --from 1 --to 3 --at 95` runs and the personal account reaches 95%
 - **THEN** cswap gets `switch 3`, and the output names both with their plans
+
+#### Scenario: Registered while the numbers change
+
+- **WHEN** cswap gives other numbers between the check of `switch-at` and its registration
+- **THEN** the accounts that were found stay
+
+##### Example: The accounts stay
+
+- **GIVEN** `switch-at --from 1 --to 3`, where 1 is the personal and 3 the team account of a
+- **WHEN** the two have changed places in cswap before it is registered
+- **THEN** the switch is registered from the personal to the team account
 
 ---
 ### Requirement: A name that is shown fits one account
@@ -171,7 +205,7 @@ The question, the dialog, `queue show`, the queue tools, the notice, the reports
 ---
 ### Requirement: A queue file without identities takes them over
 
-A `queue.json` that was written without `organizationUuid` SHALL take it over from the account list at the next look, for every email address that one account has. When more than one account has it, the queue SHALL pause and say why, and SHALL NOT go on until the order was set again.
+A `queue.json` that was written without `organizationUuid` SHALL take it over from the account list at the next look, for every email address that one account has. When more than one account has it, the queue SHALL pause and say why, and SHALL NOT go on until the order was set again, also when only one account has it later.
 
 #### Scenario: One account has the email address
 
@@ -194,3 +228,9 @@ A `queue.json` that was written without `organizationUuid` SHALL take it over fr
 - **GIVEN** a stored queue of a and b without `organizationUuid`
 - **WHEN** cswap reports a personal and a team account of a
 - **THEN** the queue is paused, `queue resume` is refused, and after `queue set 1 2` it can go on
+
+##### Example: Only a new order ends it
+
+- **GIVEN** a stored queue of a and b that is paused because two accounts have the email address of a
+- **WHEN** one of the two is removed from cswap
+- **THEN** `queue resume` is still refused, and it works after `queue set 1 2`

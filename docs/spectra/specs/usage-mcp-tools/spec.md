@@ -70,7 +70,7 @@ The MCP server SHALL expose `cswap_usage`, `cswap_switch_preview`, `cswap_queue`
 ---
 ### Requirement: cswap_queue shows the queue
 
-`cswap_queue` SHALL return the text of `queue show` first and the same facts as JSON after it. The JSON SHALL have the number and the plan of each account, and the time at which the usage was read. A cswap that cannot be read SHALL NOT be an error of the tool.
+`cswap_queue` SHALL return the text of `queue show` first and the same facts as JSON after it. The JSON SHALL have the number and the plan of each account, the time at which the usage was read, and the last switches. The description of the tool SHALL say that it changes no setting and switches nothing. A cswap that cannot be read SHALL NOT be an error of the tool.
 
 #### Scenario: The queue is looked at
 
@@ -83,10 +83,16 @@ The MCP server SHALL expose `cswap_usage`, `cswap_switch_preview`, `cswap_queue`
 - **WHEN** `cswap_queue` is called
 - **THEN** the first text lists both accounts with the next one, and the second is JSON with `accounts`, `rules` and `next`
 
+##### Example: The last switches
+
+- **GIVEN** a switch from a to b that was made with `queue switch`
+- **WHEN** `cswap_queue` is called
+- **THEN** `lastSwitches` in the JSON has its time, a and b
+
 ---
 ### Requirement: cswap_queue_change does what the command does
 
-`cswap_queue_change` SHALL take one of the actions `set`, `add`, `remove`, `move`, `rules`, `pause`, `resume` and `stop`, and `dryRun` for the first five. It SHALL use the code and the lock of the command, and SHALL return the queue before and after. The same call twice can change the queue twice, so the tool SHALL NOT be marked as idempotent. Input that does not fit SHALL be an error of the tool with one sentence that says what is wrong. Going on without an answer SHALL have a parameter of its own, and its description SHALL say that it is only for a user who said this clearly in the conversation. The answer SHALL say in plain words that later switches are then made without asking.
+`cswap_queue_change` SHALL take one of the actions `set`, `add`, `remove`, `move`, `rules`, `pause`, `resume` and `stop`, and `dryRun` for the first five. It SHALL use the code and the lock of the command, and SHALL return the queue before and after. The same call twice can change the queue twice, so the tool SHALL NOT be marked as idempotent. Input that does not fit, also a parameter that is `null` or a number of any size, SHALL be an error of the tool with one sentence that says what is wrong. Going on without an answer SHALL have a parameter of its own, and its description SHALL say that it is only for a user who said this clearly in the conversation. The answer SHALL say in plain words that later switches are then made without asking.
 
 #### Scenario: An account is moved
 
@@ -110,6 +116,18 @@ The MCP server SHALL expose `cswap_usage`, `cswap_switch_preview`, `cswap_queue`
 - **WHEN** `move` is called without a position
 - **THEN** `isError` is true, the text names `position`, and the order is the same
 
+##### Example: A place far outside the list
+
+- **GIVEN** a queue of three accounts
+- **WHEN** `move` is called with the smallest whole number, -1, 0, 4 and the largest whole number
+- **THEN** each answer says that the place must be from 1 to 3, and the server goes on
+
+##### Example: An empty value
+
+- **GIVEN** a queue of a, b and c
+- **WHEN** `add` is called with `position: null`, `rules` with `leaveAt: null`, or `set` with `dryRun: null`
+- **THEN** each is an error, and nothing is stored
+
 #### Scenario: Going on without an answer
 
 - **WHEN** Claude passes `goOnWithoutAnswer: true`
@@ -124,7 +142,7 @@ The MCP server SHALL expose `cswap_usage`, `cswap_switch_preview`, `cswap_queue`
 ---
 ### Requirement: The user confirms going on without an answer in a dialog
 
-When the queue after a call of `cswap_queue_change` can switch by itself, the tool SHALL ask the user in a dialog of the client. A queue can switch by itself when it is running and set to go on without an answer. No dialog is needed only when all of these hold: the queue could switch by itself before the call, the percentage at which it leaves an account is not lower, the accounts are the same or some of the same in the same order, and a queue that goes round once still does. The tool SHALL also ask when a call sets a paused queue to go on without an answer; `resume` then asks again. The dialog SHALL show the order, the account in use, the percentage, and that later switches are made without asking, in three lines. Only the user's yes there SHALL store the change. After a no, a closed dialog or no answer, nothing SHALL be changed. When the client cannot show a dialog, nothing SHALL be changed, and the answer SHALL say so and name the command with which the user can set it. No lock SHALL be held while the dialog is open. When the queue or the change is then no longer the one in the dialog, nothing SHALL be changed. A dry run SHALL NOT ask. A new order that the queue makes itself after a reset SHALL NOT count as a change.
+When the queue after a call of `cswap_queue_change` can switch by itself, the tool SHALL ask the user in a dialog of the client. A queue can switch by itself when it is running and set to go on without an answer. No dialog is needed only when all of these hold: the queue could switch by itself before the call, the percentage at which it leaves an account is not lower, the accounts are the same or some of the same in the same order, and a queue that goes round once still does. The tool SHALL also ask when a call sets a paused queue to go on without an answer; `resume` then asks again. The dialog SHALL show the order, the account in use, the percentage, and that later switches are made without asking, in three lines. Only the user's yes there SHALL store the change. After a no, a closed dialog or no answer, nothing SHALL be changed. When the client cannot show a dialog, nothing SHALL be changed, and the answer SHALL say so and name the command with which the user can set it. No lock SHALL be held while the dialog is open. The yes SHALL count only for exactly this change and for the queue as it was then: the same accounts, order, rules and state, the same account in use, and no other change in between, not even one that was taken back. Otherwise nothing SHALL be changed. New usage does not matter. A dry run SHALL NOT ask. A new order that the queue makes itself after a reset SHALL NOT count as a change.
 
 This SHALL work with a client of protocol revision 2026-07-28, which repeats the call with the answer, and with an older one, which gets a request from the server.
 
@@ -137,7 +155,7 @@ This SHALL work with a client of protocol revision 2026-07-28, which repeats the
 
 - **GIVEN** a queue of a and b that waits, and a client of each kind
 - **WHEN** `rules` is called with `goOnWithoutAnswer: true` and the dialog is accepted
-- **THEN** the dialog had, in three lines, the order and 99%, and the stored queue goes on
+- **THEN** the dialog had, in three lines, the order and 98%, and the stored queue goes on
 
 #### Scenario: The user says no
 
@@ -172,14 +190,26 @@ This SHALL work with a client of protocol revision 2026-07-28, which repeats the
 - **WHEN** c is moved before b and the dialog is accepted after that
 - **THEN** the queue has the order a, c, b and still waits
 
+##### Example: The same text, but another percentage
+
+- **GIVEN** a dialog for `leaveAt: 98.94`, which shows 98.9%
+- **WHEN** the yes comes with a call for 98.86, which has the same text
+- **THEN** nothing is changed
+
+##### Example: Changed by hand meanwhile
+
+- **GIVEN** a dialog about going on without an answer
+- **WHEN** the queue is paused and resumed, or gets another percentage, or is stopped and set again, and the dialog is accepted after that
+- **THEN** nothing is changed by the yes
+
 #### Scenario: A lower percentage
 
 - **WHEN** the queue goes on without an answer and `leaveAt` is lowered
 - **THEN** the user is asked, and not when it is raised or when the queue waits
 
-##### Example: From 99 to 90
+##### Example: From 98 to 90
 
-- **GIVEN** a queue that goes on at 99%
+- **GIVEN** a queue that goes on at 98%
 - **WHEN** `rules` is called with `leaveAt: 90`, and in another try with `leaveAt: 100`
 - **THEN** only the first one asks
 
@@ -227,3 +257,14 @@ This SHALL work with a client of protocol revision 2026-07-28, which repeats the
 - **GIVEN** a queue of a, b and c that goes on without an answer
 - **WHEN** `remove` names b, `leaveAt` is raised, and `pause` is called
 - **THEN** none of them asks
+
+#### Scenario: Only the usage or a reset changes meanwhile
+
+- **WHEN** an account resets or is used while the dialog is open, and then the user accepts
+- **THEN** the change is made
+
+##### Example: An account has reset
+
+- **GIVEN** a dialog about going on without an answer, for the order a, b, c
+- **WHEN** b resets and moves to the end, and the dialog is accepted after that
+- **THEN** the queue goes on without an answer in the order a, c, b
