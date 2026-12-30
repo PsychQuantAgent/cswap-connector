@@ -13,15 +13,19 @@ final class MCPTests {
             .appendingPathComponent(".build/debug/cswap-connector")
     }
 
-    /// Writes a fake cswap that prints `list` / `auto` fixtures; `listOverride` replaces the list output.
-    func installFakeCswap(listOverride: String? = nil, autoFixture: String = "dryrun_switch.jsonl", autoExit: Int = 0) throws {
+    var callLog: URL { dir.appendingPathComponent("calls.log") }
+
+    /// Writes a fake cswap that prints `list` / `auto` fixtures and appends
+    /// every invocation to `callLog`; the overrides replace a fixture's output.
+    func installFakeCswap(listOverride: String? = nil, autoFixture: String = "dryrun_switch.jsonl", autoOverride: String? = nil, autoExit: Int = 0) throws {
         let list = dir.appendingPathComponent("list.json")
         try (listOverride ?? Fixture.text("list_ok.json")).write(to: list, atomically: true, encoding: .utf8)
         let auto = dir.appendingPathComponent("auto.jsonl")
-        try Fixture.text(autoFixture).write(to: auto, atomically: true, encoding: .utf8)
+        try (autoOverride ?? Fixture.text(autoFixture)).write(to: auto, atomically: true, encoding: .utf8)
         let script = dir.appendingPathComponent("cswap")
         try """
         #!/bin/sh
+        echo "$*" >> "\(callLog.path)"
         case "$1" in
           list) cat "\(list.path)" ;;
           auto) cat "\(auto.path)"; exit \(autoExit) ;;
@@ -146,6 +150,16 @@ final class MCPTests {
         #expect(text.contains("cswap switch b@example.com"))
         #expect(text.contains("cswap run b@example.com"))
         #expect(text.hasSuffix("Switching happens only after the user agrees."))
+        // The only cswap call was the dry run: nothing that could switch accounts.
+        let calls = try String(contentsOf: callLog, encoding: .utf8).split(separator: "\n").map(String.init)
+        #expect(calls == [Reader.dryRunArguments.joined(separator: " ")])
+    }
+
+    @Test func `Preview failure is a tool error`() throws {
+        try installFakeCswap(autoOverride: #"{"schemaVersion":1,"error":{"message":"lock busy"}}"#, autoExit: 1)
+        let (out, isError) = try texts(exchange([call(1, "cswap_switch_preview")])[1])
+        #expect(isError)
+        #expect(out == ["cswap-connector: cswap error: lock busy"])
     }
 
     @Test(arguments: [("dryrun_noswitch.jsonl", 2, "no-switch"), ("dryrun_blocked.jsonl", 3, "blocked")])

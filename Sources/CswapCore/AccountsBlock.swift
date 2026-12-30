@@ -10,8 +10,14 @@ public struct AccountsBlock: Sendable {
         self.timeZone = timeZone
     }
 
-    public func render(_ accounts: [Account]) -> String {
-        ([Self.header] + accounts.map(line(for:))).joined(separator: "\n")
+    public func render(_ accounts: [Account]) -> String { render(accounts, estimate: nil) }
+
+    func render(_ accounts: [Account], estimate: UsageEstimate?) -> String {
+        ([Self.header] + accounts.flatMap { account in
+            // The last recorded account is another one when the usage of the active one cannot be read.
+            let shown = account.active == true && estimate?.email == account.email ? estimate : nil
+            return [line(for: account)] + (shown.map { ["    \($0.text(format))"] } ?? [])
+        }).joined(separator: "\n")
     }
 
     public func line(for account: Account) -> String {

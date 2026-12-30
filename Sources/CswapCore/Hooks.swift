@@ -23,12 +23,18 @@ public func failOpenLine(_ failure: ReaderFailure) -> String {
 
 public enum SessionContext {
     /// Returns the hook's stdout JSON. Never throws; failures become one line.
-    public static func output(reader: Reader, block: AccountsBlock = AccountsBlock()) -> String {
-        let context: String
-        switch reader.accounts() {
-        case .success(let accounts): context = block.render(accounts)
+    /// Also hands over, once, how a registered switch or plan ended.
+    public static func output(reader: Reader, block: AccountsBlock = AccountsBlock(), reports: EndReports? = nil, question: PlanQuestion? = nil, tracker: UsageTracker? = nil) -> String {
+        let (reading, estimate) = tracker?.estimate(quick: true) { reader.accounts() } ?? (reader.accounts(), nil)
+        var context: String
+        switch reading {
+        case .success(let accounts): context = block.render(accounts, estimate: estimate)
         case .failure(let failure): context = failOpenLine(failure)
         }
+        // After the read, which can take 5 s: a hook that is stopped there must not have taken a report.
+        let ended = reports?.take() ?? []
+        if !ended.isEmpty { context = ([context] + ended + [EndReports.instruction]).joined(separator: "\n\n") }
+        if let asked = question?.take() { context += "\n\n" + asked }
         return jsonString([
             "hookSpecificOutput": [
                 "hookEventName": "SessionStart",
@@ -59,6 +65,38 @@ public struct PendingStore: Sendable {
         root.appendingPathComponent("notified").appendingPathComponent(Self.safe(sessionID))
     }
 
+    /// How long a "this session was already notified" marker is kept. Longer
+    /// than any session is expected to last, so the one-notification-per-session
+    /// rule holds, while markers from ended sessions do not pile up forever.
+    public static let notifiedMaxAge: TimeInterval = 7 * 24 * 60 * 60
+
+    /// Deletes pending proposals older than `maxAge` and notified markers older
+    /// than `notifiedMaxAge`, including those of sessions that ended before
+    /// their proposal was delivered. Ages come from file modification times,
+    /// so they are measured against the wall clock, not an injected test time.
+    public func sweep(now: Date = Date()) {
+        let fm = FileManager.default
+        for (folder, limit) in [("pending", Self.maxAge), ("notified", Self.notifiedMaxAge), (StoppedSession.Store.folder, Self.notifiedMaxAge)] {
+            let dir = root.appendingPathComponent(folder)
+            guard let files = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey]) else { continue }
+            for file in files {
+                guard let modified = try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
+                      now.timeIntervalSince(modified) > limit
+                else { continue }
+                try? fm.removeItem(at: file)
+            }
+        }
+    }
+
+    /// Removes the proposal of this session if it is from before `date`.
+    func discard(_ sessionID: String, before date: Date) {
+        let url = pendingURL(sessionID)
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        guard let proposal = (try? Data(contentsOf: url)).flatMap({ try? decoder.decode(PendingProposal.self, from: $0) }), proposal.createdAt < date else { return }
+        try? FileManager.default.removeItem(at: url)
+    }
+
     /// Session ids come from Claude Code; anything outside a conservative
     /// character set is replaced so the id can never escape the directory.
     static func safe(_ id: String) -> String {
@@ -79,6 +117,7 @@ public enum StopFailureHook {
     /// `terminalSequence` JSON on the session's first switch), or "".
     public static func handle(error: String?, sessionID: String?, reader: Reader, store: PendingStore, now: Date = Date()) -> String {
         guard error == "rate_limit", let sessionID else { return "" }
+        store.sweep()
         guard case .success(.switchTo(let target, let trigger)) = reader.switchPreview() else { return "" }
 
         let proposal = PendingProposal(proposed: target, trigger: trigger, createdAt: now)
@@ -104,11 +143,20 @@ public enum StopFailureHook {
 
 public enum PendingHintHook {
     /// Handles a UserPromptSubmit event. Never runs cswap.
-    public static func handle(sessionID: String?, store: PendingStore, now: Date = Date()) -> String {
+    /// Also hands over a question of the running plan, to whichever session asks first.
+    public static func handle(sessionID: String?, store: PendingStore, question: PlanQuestion? = nil, now: Date = Date()) -> String {
+        [proposal(sessionID: sessionID, store: store, now: now), question?.take() ?? ""].filter { !$0.isEmpty }.joined(separator: "\n\n")
+    }
+
+    private static func proposal(sessionID: String?, store: PendingStore, now: Date) -> String {
         guard let sessionID else { return "" }
         let url = store.pendingURL(sessionID)
-        guard let data = try? Data(contentsOf: url) else { return "" }
+        // Read this session's proposal before sweeping, so the 30-minute check
+        // below (on the recorded time) decides about it, not the file's mtime.
+        let data = try? Data(contentsOf: url)
         try? FileManager.default.removeItem(at: url)
+        store.sweep()
+        guard let data else { return "" }
 
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
@@ -124,19 +172,37 @@ public enum PendingHintHook {
 public struct HookInput: Decodable, Sendable {
     public let sessionID: String?
     public let error: String?
+    /// The text of the API error, for StopFailure.
+    let errorDetails: String?
+    let lastAssistantMessage: String?
+    /// Set inside an agent. `sessionID` and `transcriptPath` are those of the session that started it.
+    let agentID: String?
+    let transcriptPath: String?
+    let prompt: String?
 
     enum CodingKeys: String, CodingKey {
         case sessionID = "session_id"
         case error
+        case errorDetails = "error_details"
+        case lastAssistantMessage = "last_assistant_message"
+        case agentID = "agent_id"
+        case transcriptPath = "transcript_path"
+        case prompt
     }
 
     public static func read(from data: Data) -> HookInput {
         (try? JSONDecoder().decode(HookInput.self, from: data)) ?? HookInput(sessionID: nil, error: nil)
     }
 
-    public init(sessionID: String?, error: String?) {
+    init(sessionID: String?, error: String?, errorDetails: String? = nil, lastAssistantMessage: String? = nil,
+         agentID: String? = nil, transcriptPath: String? = nil, prompt: String? = nil) {
         self.sessionID = sessionID
         self.error = error
+        self.errorDetails = errorDetails
+        self.lastAssistantMessage = lastAssistantMessage
+        self.agentID = agentID
+        self.transcriptPath = transcriptPath
+        self.prompt = prompt
     }
 }
 

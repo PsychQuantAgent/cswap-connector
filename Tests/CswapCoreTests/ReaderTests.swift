@@ -15,6 +15,9 @@ struct ReaderTests {
     @Test(arguments: [
         ("{\"schemaVersion\":2,\"accounts\":[]}", Int32(0), "unsupported cswap JSON schemaVersion 2; update cswap-connector"),
         ("{\"accounts\":[]}", Int32(0), "unsupported cswap JSON schemaVersion missing; update cswap-connector"),
+        ("{\"schemaVersion\":\"2\",\"accounts\":[]}", Int32(0), "unsupported cswap JSON schemaVersion \"2\"; update cswap-connector"),
+        ("{\"schemaVersion\":\"1\",\"accounts\":[]}", Int32(0), "unsupported cswap JSON schemaVersion \"1\"; update cswap-connector"),
+        ("{\"schemaVersion\":2.5,\"accounts\":[]}", Int32(0), "unsupported cswap JSON schemaVersion 2.5; update cswap-connector"),
         ("{\"schemaVersion\":1,\"error\":{\"message\":\"lock busy\"}}", Int32(1), "cswap error: lock busy"),
         ("not json at all", Int32(1), "cswap error: exit code 1"),
     ])
@@ -30,6 +33,19 @@ struct ReaderTests {
             Issue.record("expected schema failure")
             return
         }
+    }
+
+    @Test func `Dry-run with a non-integer schemaVersion is rejected`() {
+        let line = #"{"schemaVersion":"2","event":"switch","trigger":"at-limit","to":{"number":2,"email":"b@example.com"}}"#
+        let (r, _) = reader(auto: .result(0, line))
+        #expect(r.switchPreview() == .failure(.unsupportedSchema("\"2\"")))
+    }
+
+    @Test(arguments: [("2.5", "2.5"), ("\"2\"", "\"2\"")])
+    func `A dry run in an unsupported version is not read as no-switch`(version: String, shown: String) {
+        let line = "{\"schemaVersion\":\(version),\"event\":\"no-switch\",\"reason\":\"below-threshold\"}"
+        let (r, _) = reader(auto: .result(2, line))
+        #expect(r.switchPreview() == .failure(.unsupportedSchema(shown)))
     }
 
     // spec-example: cswap-reader / failure messages
@@ -53,6 +69,8 @@ struct ReaderTests {
         let (r, _) = reader(list: .failure(.timedOut))
         #expect(r.accounts() == .failure(.timedOut))
         #expect(ReaderFailure.timedOut.message == "cswap did not answer within 5 s")
+        // The message promises 5 s; the limit actually passed to the runner must match.
+        #expect(Reader.timeout == 5)
     }
 
     // spec-example: cswap-reader / a child that sleeps for 30 seconds
@@ -111,26 +129,21 @@ struct ReaderTests {
             ["config", "list", "--json"],
         ])
 
-        // Scan the package sources: one place calls the runner, one place starts a
-        // process, and no argument list for a state-changing command exists.
+        // Scan the package sources: no file builds an argument list for a state-changing command,
+        // apart from the one switch in `switchingFile`.
         let sources = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Sources")
         let files = FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil)!
             .compactMap { $0 as? URL }.filter { $0.pathExtension == "swift" }
-        #expect(!files.isEmpty)
-        let forbidden = try Self.stateChangingArguments()
-        var checked = 0
+        #expect(files.contains { $0.lastPathComponent == Self.switchingFile })
         for file in files {
-            let text = try String(contentsOf: file, encoding: .utf8)
-            #expect(text.firstMatch(of: forbidden) == nil, "\(file.lastPathComponent) builds a state-changing cswap argument list")
-            #expect(!text.contains("--force"), "\(file.lastPathComponent) mentions --force")
-            checked += 1
+            #expect(try Self.violations(in: String(contentsOf: file, encoding: .utf8), file: file.lastPathComponent) == [])
         }
-        #expect(checked == files.count)
-        let all = try files.map { try String(contentsOf: $0, encoding: .utf8) }.joined(separator: "\n")
-        #expect(all.components(separatedBy: "runner.run(").count - 1 == 1, "cswap is run from more than one place")
-        #expect(all.components(separatedBy: "Process()").count - 1 == 1, "a process is started from more than one place")
+        // One place each: `Reader` and the switcher run cswap, `SwitchAgent` runs launchctl.
+        let texts = try Dictionary(files.map { ($0.lastPathComponent, try String(contentsOf: $0, encoding: .utf8)) }, uniquingKeysWith: +)
+        #expect(try Self.occurrences(of: #"[Rr]unner(\(\))?\.run\("#, in: texts) == ["Reader.swift": 1, Self.switchingFile: 1, "SwitchAgent.swift": 1])
+        #expect(try Self.occurrences(of: #"Process\(\)"#, in: texts) == ["CommandRunner.swift": 1])
     }
 
     // spec-example: cswap-reader / argument lists the source guard accepts and rejects
@@ -154,19 +167,69 @@ struct ReaderTests {
         (#"["threshold": 70]"#, false),
     ])
     func `The source guard rejects state-changing argument lists`(source: String, rejected: Bool) throws {
-        let forbidden = try Self.stateChangingArguments()
-        #expect((source.firstMatch(of: forbidden) != nil) == rejected)
+        #expect(try Self.violations(in: source, file: "Reader.swift").isEmpty == !rejected)
     }
 
+    @Test func `The guard catches a switch call in any other file`() throws {
+        let call = #"try runner.run("cswap", ["switch", email, "--json"], timeout: 5)"#
+        #expect(try Self.violations(in: call, file: Self.switchingFile) == [])
+        for file in ["Reader.swift", "Tools.swift", "MCPServer.swift", "Hooks.swift", "SwitchAt.swift", "main.swift"] {
+            #expect(try Self.violations(in: call, file: file).count == 1, "\(file)")
+        }
+    }
+
+    @Test func `The switching file may do nothing but one switch`() throws {
+        let call = #"["switch", email]"#
+        #expect(try Self.violations(in: call + call, file: Self.switchingFile).count == 1)
+        for other in [#"["run", email]"#, #"["config", "set"]"#, #"["--switch-to", email]"#, #"["switch", email, "--force"]"#] {
+            #expect(try !Self.violations(in: other, file: Self.switchingFile).isEmpty, "\(other)")
+        }
+    }
+
+    @Test func `The guard keeps the switcher out of the hooks and the MCP server`() throws {
+        let use = "AccountSwitcher().switchTo(email)"
+        for file in ["Tools.swift", "MCPServer.swift", "Hooks.swift", "Reader.swift", "SwitchAgent.swift"] {
+            #expect(try Self.violations(in: use, file: file).count == 1, "\(file)")
+        }
+        #expect(try Self.violations(in: use, file: "SwitchAt.swift") == [])
+        #expect(try Self.violations(in: "SwitchAgent(label: label)", file: "Hooks.swift").count == 1)
+    }
+
+    /// The only file that may build a `cswap switch` argument list, and the files that may use its type.
+    static let switchingFile = "AccountSwitcher.swift"
+    static let agentUsers = ["SwitchAgent.swift", "main.swift"]
+    static let switcherUsers = [switchingFile, "SwitchAt.swift", "main.swift"]
+
+    /// What a source file does that could change cswap's state without being allowed to.
+    static func violations(in text: String, file: String) throws -> [String] {
+        var found: [String] = []
+        if text.firstMatch(of: try stateChangingArguments()) != nil { found.append("\(file) builds a state-changing cswap argument list") }
+        let switches = text.matches(of: try Regex(#"\["# + gap + #""switch""#)).count
+        if switches > (file == switchingFile ? 1 : 0) { found.append("\(file) builds a cswap switch argument list") }
+        if text.contains("--force") { found.append("\(file) mentions --force") }
+        if text.contains("SwitchAgent("), !agentUsers.contains(file) { found.append("\(file) uses SwitchAgent") }
+        if text.contains("AccountSwitcher"), !switcherUsers.contains(file) { found.append("\(file) uses AccountSwitcher") }
+        return found
+    }
+
+    /// White space and comments between the bracket and the command.
+    static let gap = #"(?:\s|/\*(?:[^*]|\*(?!/))*\*/|//[^\n]*\n)*"#
+
     /// Matches an array literal that starts with a cswap subcommand which can change state, e.g.
-    /// `["switch", ...]`, also with comments before or after it. `config` and `auto` are allowed
-    /// only as the exact lists `Reader` holds. A dictionary literal (`["threshold": 70]`) does not match.
+    /// `["disable", ...]`, also with comments before or after it. `switch` is counted in `violations`,
+    /// because one file may build it. `config` and `auto` are allowed only as the exact lists `Reader`
+    /// holds. A dictionary literal (`["threshold": 70]`) does not match.
     private static func stateChangingArguments() throws -> Regex<AnyRegexOutput> {
-        let gap = #"(?:\s|/\*(?:[^*]|\*(?!/))*\*/|//[^\n]*\n)*"#
-        let commands = "switch|run|rc|desktop|add|add-token|login|remove|rm|disable|enable|threshold|priority|map|unmap|alias|swap|move|unclaimed|export|import|import-usage|menubar|upgrade|update|purge|--switch-to|--switch"
+        let commands = "run|rc|desktop|add|add-token|login|remove|rm|disable|enable|threshold|priority|map|unmap|alias|swap|move|unclaimed|export|import|import-usage|menubar|upgrade|update|purge|--switch-to|--switch"
         let configList = #"\s*,\s*"list"\s*,\s*"--json"\s*\]"#
         let dryRun = #"\s*,\s*"--once"\s*,\s*"--dry-run"\s*,\s*"--json"\s*\]"#
         return try Regex(#"\["# + gap + #""(?:(?:"# + commands + #")"(?!\s*:)|config"(?!"# + configList + #")|auto"(?!"# + dryRun + "))")
+    }
+
+    /// How often `pattern` occurs in each file that has it.
+    private static func occurrences(of pattern: String, in texts: [String: String]) throws -> [String: Int] {
+        let regex = try Regex(pattern)
+        return texts.mapValues { $0.matches(of: regex).count }.filter { $0.value > 0 }
     }
 
     private func failure(_ message: String) -> ReaderFailure {

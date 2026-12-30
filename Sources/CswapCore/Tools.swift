@@ -20,18 +20,19 @@ public enum UsageTools {
     public static let names = [usageName, previewName, settingsName]
 
     public static let usageDescription =
-        "List every cswap account with its active marker, plan, and 5-hour / 7-day / per-model usage and reset times. Read-only."
+        "List every cswap account with its active marker, plan, and 5-hour / 7-day / per-model usage and reset times, and an estimate of when the active one reaches 100%. Read-only."
     public static let previewDescription =
         "Preview which account cswap's own auto-switch strategy would move to right now, without switching. Read-only; the user decides."
     public static let settingsDescription =
         "Show cswap's auto-switch settings (switch thresholds, strategy, models), each account's own threshold, and which accounts are disabled. Values are as cswap reports them; it does not say which line applies to an account or whether auto-switch is running. Read-only."
 
-    public static func usage(reader: Reader, block: AccountsBlock = AccountsBlock()) -> ToolOutput {
-        switch reader.accounts() {
+    public static func usage(reader: Reader, block: AccountsBlock = AccountsBlock(), tracker: UsageTracker? = nil) -> ToolOutput {
+        let (reading, estimate) = tracker?.estimate(quick: false) { reader.accounts() } ?? (reader.accounts(), nil)
+        switch reading {
         case .failure(let failure):
             return ToolOutput(texts: [failOpenLine(failure)], isError: true)
         case .success(let accounts):
-            return ToolOutput(texts: [block.render(accounts), accountsJSON(accounts, block: block)], isError: false)
+            return ToolOutput(texts: [block.render(accounts, estimate: estimate), accountsJSON(accounts, block: block)], isError: false)
         }
     }
 

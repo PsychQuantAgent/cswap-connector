@@ -35,6 +35,8 @@ public struct Account: Decodable, Equatable, Sendable {
     public let plan: Plan?
     public let usageStatus: String?
     public let usage: Usage?
+    /// How old `usage` is: cswap serves a reading for a few minutes before it asks again.
+    public let usageAgeSeconds: Double?
     public let lastGoodUsage: Usage?
     public let lastGoodAgeSeconds: Double?
     public let usageError: String?
@@ -48,9 +50,34 @@ public struct Account: Decodable, Equatable, Sendable {
     public var isDisabled: Bool { disabled == .bool(true) }
 }
 
+/// `schemaVersion` exactly as cswap printed it. Decoded loosely so that a value
+/// of the wrong type (for example the string "2") still reaches the version
+/// check and gets the unsupported-version message, instead of failing to decode
+/// and looking like output that was not JSON.
+enum SchemaVersionValue: Decodable, Equatable, Sendable {
+    case integer(Int)
+    /// Any other value, rendered for the message (strings keep their quotes).
+    case other(String)
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        if let value = try? container.decode(Int.self) {
+            self = .integer(value)
+        } else if let value = try? container.decode(String.self) {
+            self = .other("\"\(value)\"")
+        } else if let value = try? container.decode(Double.self) {
+            self = .other(String(value))
+        } else if let value = try? container.decode(Bool.self) {
+            self = .other(String(value))
+        } else {
+            self = .other("of an unexpected type")
+        }
+    }
+}
+
 /// Envelope shared by every cswap JSON output.
 struct Envelope: Decodable {
-    let schemaVersion: Int?
+    let schemaVersion: SchemaVersionValue?
     let error: ErrorPayload?
 }
 
@@ -63,8 +90,8 @@ struct ListPayload: Decodable {
 }
 
 /// One line of `cswap auto --once --dry-run --json`.
+/// The version is checked on the shared `Envelope`, not here.
 struct AutoEvent: Decodable {
-    let schemaVersion: Int?
     let event: String?
     let reason: String?
     let trigger: String?

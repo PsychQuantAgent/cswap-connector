@@ -24,8 +24,8 @@ public enum ReaderFailure: Error, Equatable, Sendable {
     }
 }
 
-/// The closed list of cswap calls this plugin can make. `Reader` runs a member of
-/// this list and nothing else, so no other argument list reaches cswap.
+/// The closed list of cswap calls `Reader` can make. It runs a member of this list and
+/// nothing else, so no other argument list reaches cswap from here.
 enum Invocation: CaseIterable {
     case list, dryRun, config
 
@@ -38,10 +38,10 @@ enum Invocation: CaseIterable {
     }
 }
 
-/// The only component that runs cswap. It invokes read-only commands only.
+/// Runs cswap's read-only commands. Nothing here changes cswap's state.
 public struct Reader: Sendable {
-    /// The three invocations this plugin is allowed to make. No other cswap
-    /// arguments exist anywhere in the plugin (see `ReaderTests`).
+    /// The plugin's only cswap invocations, apart from the one switch that
+    /// `switch-at` makes. `ReaderTests` scans the sources for any other.
     public static let listArguments = ["list", "--json"]
     public static let dryRunArguments = ["auto", "--once", "--dry-run", "--json"]
     public static let configArguments = ["config", "list", "--json"]
@@ -50,11 +50,15 @@ public struct Reader: Sendable {
     let runner: CommandRunner
     let executable: String
     let platformSupported: Bool
+    /// Gets every account list that was read, for the estimate. It has no way to change what the caller decides.
+    let onRead: @Sendable ([Account]) -> Void
 
-    public init(runner: CommandRunner = ProcessRunner(), executable: String = "cswap", platformSupported: Bool = Reader.isMacOS) {
+    public init(runner: CommandRunner = ProcessRunner(), executable: String = "cswap", platformSupported: Bool = Reader.isMacOS,
+                onRead: @escaping @Sendable ([Account]) -> Void = { _ in }) {
         self.runner = runner
         self.executable = executable
         self.platformSupported = platformSupported
+        self.onRead = onRead
     }
 
     public static var isMacOS: Bool {
@@ -72,6 +76,7 @@ public struct Reader: Sendable {
             guard let payload = try? JSONDecoder().decode(ListPayload.self, from: data) else {
                 return .failure(.cswapError("output had no accounts"))
             }
+            onRead(payload.accounts)
             return .success(payload.accounts)
         }
     }
@@ -144,8 +149,12 @@ public struct Reader: Sendable {
         }
     }
 
-    private func schemaFailure(_ version: Int?) -> ReaderFailure? {
-        guard let version else { return .unsupportedSchema("missing") }
-        return version == supportedSchemaVersion ? nil : .unsupportedSchema(String(version))
+    private func schemaFailure(_ version: SchemaVersionValue?) -> ReaderFailure? {
+        switch version {
+        case nil: return .unsupportedSchema("missing")
+        case .integer(supportedSchemaVersion): return nil
+        case .integer(let other): return .unsupportedSchema(String(other))
+        case .other(let rendered): return .unsupportedSchema(rendered)
+        }
     }
 }
