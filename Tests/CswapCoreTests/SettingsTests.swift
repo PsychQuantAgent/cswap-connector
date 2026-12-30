@@ -24,6 +24,9 @@ struct SettingsTests {
         (#"{"schemaVersion":2,"settings":[]}"#, Int32(0), "unsupported cswap JSON schemaVersion 2; update cswap-connector"),
         (#"{"schemaVersion":1,"error":{"message":"bad settings file"}}"#, Int32(1), "cswap error: bad settings file"),
         ("", Int32(2), "cswap error: exit code 2"),
+        // Not in the spec's table: a version that is not an integer reaches the version check here too (#4).
+        (#"{"schemaVersion":2.5,"settings":[]}"#, Int32(0), "unsupported cswap JSON schemaVersion 2.5; update cswap-connector"),
+        (#"{"schemaVersion":"1","settings":[]}"#, Int32(0), "unsupported cswap JSON schemaVersion \"1\"; update cswap-connector"),
     ])
     func `Each settings failure maps to its message`(output: String, code: Int32, message: String) {
         let (r, _) = settingsReader(.result(code, output))

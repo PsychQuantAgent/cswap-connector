@@ -71,6 +71,18 @@ extension MCPTests {
         #expect(calls == ["config list --json", "list --json"])
     }
 
+    /// `usage-estimate`: the percentages are recorded whenever the account list is read.
+    @Test func `Settings tool records the percentages it read, for the estimate`() throws {
+        try installFakeCswapForSettings()
+        let list = #"{"schemaVersion":1,"accounts":[{"number":1,"email":"a@example.com","active":true,"usageStatus":"ok","usage":{"sevenDay":{"pct":40,"resetsAt":"2099-01-01T00:00:00Z"}}}]}"#
+        try list.write(to: dir.appendingPathComponent("list.json"), atomically: true, encoding: .utf8)
+        let (_, isError) = try texts(exchange([call(1, "cswap_settings")])[1])
+        #expect(!isError)
+        let entries = UsageStore(root: dir.appendingPathComponent(".claude/plugins/data/cswap-connector")).readings().entries
+        #expect(entries.map(\.email) == ["a@example.com"])
+        #expect(entries.map(\.sevenDay?.pct) == [40])
+    }
+
     // spec-example: usage-mcp-tools / settings tool with one failing call
     @Test(arguments: [
         (MCPTests.settingsListOverride, nil, "cswap-connector: cswap error: lock busy"),

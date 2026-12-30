@@ -165,6 +165,9 @@ struct ReaderTests {
         (#"[/* command */ "config", "unset", "autoswitch.threshold"]"#, true),
         ("[ // command\n \"disable\", \"2\"]", true),
         (#"["threshold": 70]"#, false),
+        // The long and the older spellings that cswap 1.7.0 also accepts.
+        (#"["remote-control", "2"]"#, true),
+        (#"["--remove-account", "2"]"#, true),
     ])
     func `The source guard rejects state-changing argument lists`(source: String, rejected: Bool) throws {
         #expect(try Self.violations(in: source, file: "Reader.swift").isEmpty == !rejected)
@@ -220,7 +223,8 @@ struct ReaderTests {
     /// because one file may build it. `config` and `auto` are allowed only as the exact lists `Reader`
     /// holds. A dictionary literal (`["threshold": 70]`) does not match.
     private static func stateChangingArguments() throws -> Regex<AnyRegexOutput> {
-        let commands = "run|rc|desktop|add|add-token|login|remove|rm|disable|enable|threshold|priority|map|unmap|alias|swap|move|unclaimed|export|import|import-usage|menubar|upgrade|update|purge|--switch-to|--switch"
+        let commands = "run|rc|remote-control|desktop|add|add-token|login|remove|rm|disable|enable|threshold|priority|map|unmap|alias|swap|move|unclaimed|export|import|import-usage|menubar|upgrade|update|purge|--switch-to|--switch"
+            + "|--add-account|--add-token|--remove-account|--disable-account|--enable-account|--import|--import-usage|--purge|--upgrade"
         let configList = #"\s*,\s*"list"\s*,\s*"--json"\s*\]"#
         let dryRun = #"\s*,\s*"--once"\s*,\s*"--dry-run"\s*,\s*"--json"\s*\]"#
         return try Regex(#"\["# + gap + #""(?:(?:"# + commands + #")"(?!\s*:)|config"(?!"# + configList + #")|auto"(?!"# + dryRun + "))")
