@@ -73,6 +73,11 @@ final class ScriptedCswap: CommandRunner, @unchecked Sendable {
         self.onSwitch = onSwitch
     }
 
+    /// Answers `before` to every `list` until that many switches were made, and `after` from then on.
+    func lists(until count: Int, _ before: String, then after: String) {
+        onRead = { [unowned self] in lists = [.result(0, switches.count < count ? before : after)] }
+    }
+
     var switches: [[String]] { calls.filter { $0.first != "list" } }
     var reads: Int { calls.count - switches.count }
 
@@ -105,6 +110,8 @@ final class SwitchAtHarness {
     /// Claude Code's session logs. Empty until `stop`.
     let logs = FakeLogs()
     private(set) lazy var limits = LimitErrorSearch(folder: logs.folder)
+    /// The switches of the queue and of `switch-at`. Empty.
+    let store = QueueStore(folder: temporaryDirectory().appendingPathComponent(".cswap"))
 
     init(_ cswap: ScriptedCswap) {
         self.cswap = cswap
@@ -130,6 +137,7 @@ final class SwitchAtHarness {
             now: { self.clock },
             sleep: { self.sleeps.append($0); self.clock += $0 },
             log: { self.lines.append($0) },
+            store: store,
             announce: { self.notices.append($0) }
         )
     }

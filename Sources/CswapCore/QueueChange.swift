@@ -133,8 +133,6 @@ extension Queue {
             guard next.current != nil else { return no("\(name) is in use and is not in the queue; add it with `queue add \(shellWord(name))`, or switch with cswap to an account of the queue") }
             next.state = .running
             next.stopped = nil
-            // The user knows about the many switches; only the wait of 3 minutes goes on.
-            next.switches = Array(next.switches.suffix(1))
         }
         return .success(ChangedQueue(queue: next, notes: notes, change: identified))
     }

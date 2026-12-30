@@ -79,8 +79,8 @@ struct QueueSwitchTests {
         h.pass(minutes: 10)
         #expect(h.subject.answer(b).exit == .activeChanged)
         #expect(h.subject.change(.resume).exit == .switched)
-        #expect(h.subject.answer(b).exit == .switched)
-        #expect(h.queue?.state == .running)
+        #expect(h.subject.answer(b).line.contains("The queue is paused now"), "it is the fourth within an hour")
+        #expect(h.queue?.switches.count == 4)
     }
 
     // spectra-scenario: account-queue / Another queue / Stopped and set again

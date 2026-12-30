@@ -48,7 +48,12 @@ public struct QueueStore: Sendable {
 
     /// The switches that still count against frequent switching, whichever queue or `switch-at` made them.
     func recentSwitches(_ now: Date) -> [Date] {
-        lastSwitches(Queue.pauseAfter.switches).map(\.at).filter { $0 > now - Queue.pauseAfter.time }
+        lastSwitches(Queue.pauseAfter.switches).map { $0.confirmed ?? $0.at }.filter { $0 > now - Queue.pauseAfter.time }
+    }
+
+    /// The time before which nothing may switch, or nil. A switch of the queue that may still be running counts too.
+    func earliestSwitch(_ now: Date) -> Date? {
+        (recentSwitches(now) + [queue?.openAttempt(now)?.at].compactMap { $0 }).max().map { $0 + Queue.betweenSwitches }.flatMap { $0 > now ? $0 : nil }
     }
 
     // MARK: - Writing, only with the lock
@@ -90,7 +95,9 @@ public struct QueueStore: Sendable {
         try handle.synchronize()
     }
 
+    /// Writes each switch once, also when a crash made the queue find it again.
     func add(_ record: SwitchRecord) {
+        guard !lastSwitches(Queue.pauseAfter.switches).contains(where: record.isSame) else { return }
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .custom(Self.encode)
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
@@ -117,9 +124,11 @@ public struct QueueStore: Sendable {
     /// Of several processes, one gets true.
     func claimNextLook() -> Bool { unlink(nextLook.path) == 0 }
 
-    func remove() {
-        unlink(file.path)
+    /// Returns whether the queue is gone.
+    func remove() -> Bool {
+        guard unlink(file.path) == 0 || errno == ENOENT else { return false }
         setNextLook(nil)
+        return true
     }
 
     /// Returns the new name of a file that cannot be read.

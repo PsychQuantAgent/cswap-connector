@@ -94,6 +94,8 @@ public struct NoticeStore: Sendable {
     private static let lockWait: TimeInterval = 2
 
     private func put(_ notice: SwitchNotice) -> String? {
+        // After a crash the queue finds a switch again that the sessions were told about.
+        if let last = current(), abs(last.at.timeIntervalSince(notice.at)) < 1, last.toAccount == notice.toAccount, last.to == notice.to { return nil }
         let files = FileManager.default
         let name = "notice-\(UUID().uuidString)"
         let encoder = JSONEncoder()

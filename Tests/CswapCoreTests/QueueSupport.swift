@@ -121,7 +121,7 @@ final class QueueHarness: CommandRunner, @unchecked Sendable {
     var reader: Reader { Reader(runner: self, platformSupported: true) }
     var subject: QueueSwitch {
         QueueSwitch(store: store, reader: reader, switcher: AccountSwitcher(runner: self), agent: agent, old: old, reports: reports, logs: logs.folder,
-                    announce: { self.notices.append($0); return nil }, now: { self.clock })
+                    announce: { self.notices.append($0); return NoticeStore(root: self.data).write($0) }, now: { self.clock })
     }
     var hints: QueueHints { QueueHints(store: store, dataRoot: data, pluginRoot: "/plugin", now: { self.clock }) }
     func hook(isScript: Bool = false) -> QueueAskHook {

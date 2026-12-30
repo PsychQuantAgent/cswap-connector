@@ -74,7 +74,7 @@ extension Queue {
     func due(_ list: [Account], _ now: Date) -> Due {
         guard state == .running, rules.goOnWithoutAnswer else { return .nothing }
         if let until, now >= until { return .end(overdue(until)) }
-        guard attempt == nil || attempt?.failed != nil, let account = list.one(inUse), account.active == true else { return .nothing }
+        guard attempt == nil || attempt?.failed != nil, current != nil, let account = list.one(inUse), account.active == true else { return .nothing }
         let used = UsageReading(account, now: now).text
         switch rules.leave.state(account, errors: limitErrors, now) {
         case .notMet: return .nothing

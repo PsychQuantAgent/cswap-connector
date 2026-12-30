@@ -90,6 +90,8 @@ public struct SwitchAt {
     let now: () -> Date
     let sleep: (TimeInterval) -> Void
     let log: (String) -> Void
+    /// The switches that count against frequent switching. nil counts none.
+    let store: QueueStore?
     /// Gets the notice of each switch that worked.
     let announce: (SwitchNotice) -> Void
 
@@ -99,6 +101,7 @@ public struct SwitchAt {
         now: @escaping () -> Date = { Date() },
         sleep: @escaping (TimeInterval) -> Void = { Thread.sleep(forTimeInterval: $0) },
         log: @escaping (String) -> Void,
+        store: QueueStore? = nil,
         announce: @escaping (SwitchNotice) -> Void = { _ in }
     ) {
         self.reader = reader
@@ -106,6 +109,7 @@ public struct SwitchAt {
         self.now = now
         self.sleep = sleep
         self.log = log
+        self.store = store
         self.announce = announce
     }
 
@@ -158,6 +162,7 @@ public struct SwitchAt {
         case .stop(let reason):
             return stopped(reason, accounts, options, until)
         case .switchNow:
+            if let earliest = store?.earliestSwitch(now()) { return SwitchAtOutcome(exit: .wouldWait, line: "would keep waiting: \(QueueText.tooEarly(earliest))") }
             return SwitchAtOutcome(exit: .switched, line: "would switch: to \(options.to) now (\(status))")
         case .waitForTarget:
             return SwitchAtOutcome(
@@ -200,7 +205,7 @@ public struct SwitchAt {
             }
             return stopped(.untilPassed, [], options, until)
         }
-        var lastStatus = ""
+        var lastStatus = "", lastWait = ""
         var pending: Result<[Account], ReaderFailure>? = .success(firstReading)
         while true {
             let ended = now() >= until
@@ -210,10 +215,12 @@ public struct SwitchAt {
             let reading = pending ?? autoreleasepool { reader.accounts() }
             pending = nil
             if case .success(let accounts) = reading, failed.count > 0, accounts.uses(options.toID) {
+                _ = store?.withLock(waiting: QueueSwitch.wait) { failed.notice.map { record($0, options) } }
                 return switched(options, failed.reached, failed.notice)
             }
             if ended { return deadline() }
 
+            var pause = options.interval
             let decision = (try? reading.get()).map { decide($0, options, until, errors) }
             var status = statusLine(reading, options)
             // The logs can be large, so they are read only when a limit error would decide.
@@ -240,23 +247,49 @@ public struct SwitchAt {
                 case .switchNow where failed.retry.blocks(now()):
                     break
                 case .switchNow:
-                    if failed.count == 0 { log("running `cswap switch` for \(options.to)") }
-                    failed.reached = reached(options, accounts)
-                    failed.notice = SwitchNotice(
+                    let notice = SwitchNotice(
                         from: options.from, to: options.to, why: why(options, accounts, errors),
                         toUsed: used(options.toID, accounts), at: now(), limits: LimitErrors.resets(of: accounts.one(options.fromID), now: now()),
                         fromAccount: options.fromID, toAccount: options.toID)
-                    guard let error = switcher.attempt(options.toID, in: accounts, reader: reader).error else { return switched(options, failed.reached, failed.notice) }
-                    if error != failed.last { log("switch attempt failed: \(error); trying again") }
-                    failed.last = error
-                    failed.count += 1
-                    failed.retry = failed.retry.failing(at: now())
+                    switch attempt(notice, options, accounts, isFirst: failed.count == 0) {
+                    case .worked: return switched(options, reached(options, accounts), notice)
+                    case .tooEarly(let why, let earliest):
+                        if why != lastWait { log("waiting, because \(why)") }
+                        lastWait = why
+                        pause = min(pause, max(1, earliest?.timeIntervalSince(now()) ?? pause))
+                    case .failed(let error):
+                        if error != failed.last { log("switch attempt failed: \(error); trying again") }
+                        failed.last = error
+                        failed.count += 1
+                        failed.reached = reached(options, accounts)
+                        failed.notice = notice
+                        failed.retry = failed.retry.failing(at: now())
+                    }
                 case .wait, .waitForLimit, .waitForTarget:
                     break
                 }
             }
-            sleep(min(options.interval, max(0, until.timeIntervalSince(now()))))
+            sleep(min(pause, max(0, until.timeIntervalSince(now()))))
         }
+    }
+
+    private enum Attempted { case worked, failed(String), tooEarly(String, until: Date?) }
+
+    /// Switches while no queue does, and not shortly after another switch.
+    private func attempt(_ notice: SwitchNotice, _ options: SwitchAtOptions, _ accounts: [Account], isFirst: Bool) -> Attempted {
+        let body = { () -> Attempted in
+            if let earliest = store?.earliestSwitch(now()) { return .tooEarly(QueueText.tooEarly(earliest), until: earliest) }
+            if isFirst { log("running `cswap switch` for \(options.to)") }
+            if let error = switcher.attempt(options.toID, in: accounts, reader: reader).error { return .failed(error) }
+            record(notice, options)
+            return .worked
+        }
+        guard let store else { return body() }
+        return store.withLock(waiting: QueueSwitch.wait, creating: true, body) ?? .tooEarly("another process is changing the queue, or \(store.folder.path) cannot be written", until: nil)
+    }
+
+    private func record(_ notice: SwitchNotice, _ options: SwitchAtOptions) {
+        store?.add(SwitchRecord(at: notice.at, from: options.fromID, to: options.toID, why: notice.why ?? "`switch-at`", by: .switchAt, confirmed: now()))
     }
 
     private func decide(_ accounts: [Account], _ options: SwitchAtOptions, _ until: Date, _ errors: LimitErrors? = nil) -> SwitchDecision {

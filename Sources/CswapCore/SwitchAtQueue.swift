@@ -33,8 +33,7 @@ extension QueueSwitch {
             queue = advance(queue, before: nil, accounts)
             if queue.state == .ended { return SwitchAtOutcome(exit: .switched, line: "ended at once: \(queue.stopped?.text ?? "")") }
             if let error = store.queue == nil ? "the switch cannot be stored" : agent.register(every: options.interval) {
-                store.remove()
-                return no(error)
+                return no(store.remove() ? error : "\(error); it is still stored, so end it with `switch-at --cancel`")
             }
             return SwitchAtOutcome(exit: .switched, line: "registered: " + SwitchAt.announcement(options.with(interval: max(options.interval, QueueAgent.shortest)), options.until ?? now()))
         } ?? Self.busy

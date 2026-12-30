@@ -17,7 +17,7 @@ public struct QueueSwitch: Sendable {
     let now: @Sendable () -> Date
 
     init(store: QueueStore, reader: Reader, switcher: AccountSwitcher, agent: QueueAgent, old: OldRegistration, reports: EndReports,
-         logs: SessionLogFolder, announce: @escaping @Sendable (SwitchNotice) -> String?, now: @escaping @Sendable () -> Date = { Date() }) {
+         logs: SessionLogFolder, announce: @escaping @Sendable (SwitchNotice) -> String?, now: @escaping @Sendable () -> Date = { wholeSecond() }) {
         self.store = store
         self.reader = reader
         self.switcher = switcher
@@ -38,16 +38,23 @@ public struct QueueSwitch: Sendable {
             announce: { NoticeStore(root: dataRoot).write($0) })
     }
 
+    /// As the files keep it, so that a time in memory and the same one from a file are equal.
+    static func wholeSecond() -> Date { Date(timeIntervalSinceReferenceDate: Date().timeIntervalSinceReferenceDate.rounded(.down)) }
+
     // MARK: - Looking, only with the lock
 
     static let wait: TimeInterval = 10
     static let busy = SwitchAtOutcome(exit: .agentFailed, line: "another process is changing the queue; try again")
 
     /// Brings the queue up to date. A switch that turns out to have worked is written down and told, whoever finds it.
-    func look(_ queue: Queue, _ accounts: [Account], _ now: Date) -> (queue: Queue, trouble: String?) {
-        let (next, made) = queue.noting(accounts, now)
+    func look(_ stored: Queue, _ accounts: [Account], _ now: Date) -> (queue: Queue, trouble: String?) {
+        var queue = stored
+        // The history also has the switches of `switch-at`, and one that was found just before a crash.
+        queue.switches = Set(queue.switches + store.recentSwitches(now)).sorted()
+        let found = queue.attempt.flatMap { attempt in store.lastSwitches(Queue.pauseAfter.switches).first(where: SwitchRecord(attempt, confirmed: now).isSame) }
+        let (next, made) = queue.noting(accounts, now, confirmed: found?.confirmed)
         guard let made else { return (next, nil) }
-        store.add(SwitchRecord(at: made.at, from: made.from, to: made.to, why: made.why, by: made.by))
+        store.add(SwitchRecord(made, confirmed: now))
         return (next, announce(SwitchNotice(from: queue.name(made.from), to: next.name(made.to), why: made.why, toUsed: made.toUsed, at: made.at, limits: made.limits,
                                             fromAccount: made.from, toAccount: made.to)))
     }
@@ -58,13 +65,21 @@ public struct QueueSwitch: Sendable {
         // What does not depend on the usage is told at the next break.
         let time = now()
         if queue == before { store.setNextLook(queue.nextLook(time)); return nil }
-        if let error = store.save(queue) { return "the queue cannot be stored: \(error)" }
-        store.setNextLook(queue.nextLook(time))
-        if queue.state == .ended, before?.state != .ended, let stopped = queue.stopped {
-            reports.setAside()
-            reports.write("\(EndReports.heading) \(queue.title) ended at \(SwitchAt.timestamp(stopped.at)): \(stopped.text)")
+        let ends = queue.state == .ended && before?.state != .ended
+        // First, so that a crash in between loses nothing.
+        if ends { leave(queue, queue.stopped?.text ?? "", queue.stopped?.at ?? time) }
+        if let error = store.save(queue) {
+            if ends { reports.takeBack() }
+            return "the queue cannot be stored: \(error)"
         }
+        store.setNextLook(queue.nextLook(time))
         return nil
+    }
+
+    /// What stays of a queue that ends: a report if it goes round once, and a switch that may still take effect.
+    func leave(_ queue: Queue, _ why: String, _ time: Date) {
+        if queue.once { reports.add("\(EndReports.heading) \(queue.title) ended at \(SwitchAt.timestamp(time)): \(why)") }
+        if let open = queue.openAttempt(time) { store.add(SwitchRecord(unknown: open, time)) }
     }
 
     /// For a read of cswap that begins now, without the lock. Its list also brings the queue up to date, unless the queue
@@ -133,7 +148,7 @@ public struct QueueSwitch: Sendable {
         var trouble: String?
         if let after = result.accounts { (next, trouble) = look(next, after, now()) }
         if let failure = result.error, next.attempt != nil {
-            if result.isSettled { next.fail(attempt, failure, now()) }
+            if result.isSettled { next.fail(attempt, failure, now(), isSettled: true) }
             commit(next, before: started)
             return (next, SwitchAtOutcome(exit: .switchFailed, line: result.isSettled ? "not switched: \(failure)"
                 : "it is not known whether the switch to \(name) worked: \(failure). `queue show` looks again"))
@@ -231,7 +246,7 @@ extension Queue {
         guard let used = entry.used, entry.used7d != nil else { return no("the usage of \(name) is unknown now") }
         guard used < LeaveRule.full else { return no("\(name) has used \(AccountsBlock.formatPercent(used))") }
         if let earliestSwitch, earliestSwitch > now {
-            return no("the last switch was less than 3 minutes ago, and frequent switching can get accounts flagged; it is possible from \(QueueText.format(earliestSwitch.roundedUp, "HH:mm"))", .switchFailed)
+            return no(QueueText.tooEarly(earliestSwitch), .switchFailed)
         }
         return nil
     }

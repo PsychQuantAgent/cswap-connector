@@ -219,11 +219,12 @@ extension QueueSwitch {
     /// Stores the changed queue and lets launchd start looks, or not any more. Returns nil when all of it worked.
     private func store(_ next: Queue?, before: Queue?) -> Problem? {
         guard let next else {
-            if let before, before.once, before.state != .ended {
-                reports.setAside()
-                reports.write("\(EndReports.heading) \(before.title) ended at \(SwitchAt.timestamp(now())): cancelled")
+            let runs = before.flatMap { $0.state == .ended ? nil : $0 }
+            if let runs { leave(runs, "cancelled", now()) }
+            guard store.remove() else {
+                if runs?.once == true { reports.takeBack() }
+                return Problem(text: "\(store.file.path) cannot be removed", stored: false)
             }
-            store.remove()
             return !agent.isRegistered || agent.remove() ? nil : Problem(text: QueueAgent.notStopped, stored: true)
         }
         let starts = next.needsAgent && !agent.isRegistered

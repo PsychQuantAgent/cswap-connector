@@ -10,7 +10,8 @@ extension Queue {
     static let pauseAfter = (switches: 3, time: TimeInterval(3600))
 
     /// The queue after a successful read, and the attempt that turned out to have worked, if there was one.
-    func noting(_ list: [Account], _ now: Date) -> (queue: Queue, made: Attempt?) {
+    /// `confirmed`: when that was seen already, before a crash.
+    func noting(_ list: [Account], _ now: Date, confirmed: Date? = nil) -> (queue: Queue, made: Attempt?) {
         guard state != .ended else { return (self, nil) }
         var next = self, made: Attempt?
         next.nameAccounts(from: list)
@@ -18,9 +19,9 @@ extension Queue {
         // No active account means that cswap could not tell, not that someone switched.
         if let active = list.active?.id {
             if !active.isSame(as: next.inUse) {
-                if let attempt = next.attempt, list.uses(attempt.to), attempt.failed == nil || now < attempt.at + Self.lateSwitch {
+                if let attempt = next.openAttempt(now), list.uses(attempt.to) {
                     made = attempt
-                    next.confirm(attempt)
+                    next.confirm(attempt, confirmed ?? now)
                 } else {
                     next.followHand(to: active, now)
                 }
@@ -63,17 +64,19 @@ extension Queue {
     // MARK: - Which account is in use
 
     /// A switch of the queue has worked.
-    mutating func confirm(_ attempt: Attempt) {
-        use(attempt.to, since: attempt.at)
-        switches = switches.filter { $0 > attempt.at - Self.pauseAfter.time } + [attempt.at]
+    private mutating func confirm(_ attempt: Attempt, _ now: Date) {
+        use(attempt.to, since: now)
+        switches = Set(switches.filter { $0 > now - Self.pauseAfter.time } + [now]).sorted()
         retry = RetryWait()
         // It was taken with this usage, so only the later question is of use.
         if let index = index(of: attempt.to), (accounts[index].used7d ?? 0) >= rules.askAt { accounts[index].asked.insert(Point.first) }
         if once, let index = index(of: attempt.from) { accounts.remove(at: index) }
         if once, accounts.count == 1 {
-            stop("switched: \(name(attempt.to)) is now active, because \(attempt.why)", attempt.at)
+            stop("switched: \(name(attempt.to)) is now active, because \(attempt.why)", now)
+        } else if current == nil {
+            stop("\(name(attempt.to)) is in use and is not in the queue", now)
         } else if switches.count >= Self.pauseAfter.switches {
-            stop("this was switch \(switches.count) within an hour, and frequent switching can get accounts flagged", attempt.at)
+            stop("this was switch \(switches.count) within an hour, and frequent switching can get accounts flagged", now)
         }
     }
 
@@ -102,9 +105,10 @@ extension Queue {
         question = nil
     }
 
-    mutating func fail(_ attempt: Attempt, _ error: String, _ now: Date) {
+    mutating func fail(_ attempt: Attempt, _ error: String, _ now: Date, isSettled: Bool = false) {
         self.attempt = attempt
         self.attempt?.failed = error
+        self.attempt?.isSettled = isSettled
         retry = retry.failing(at: now)
     }
 

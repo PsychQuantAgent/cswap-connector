@@ -59,6 +59,13 @@ public struct Queue: Codable, Equatable, Sendable {
         let limits: LimitErrors
         /// It failed. Until then, a `cswap switch` that this process left behind may still finish.
         var failed: String?
+        /// The failure is certain, so nothing that happens later comes from this attempt.
+        var isSettled: Bool?
+    }
+
+    /// The attempt that may still take effect, or has without anyone having seen it.
+    func openAttempt(_ now: Date) -> Attempt? {
+        attempt.flatMap { $0.isSettled != true && ($0.failed == nil || now < $0.at + Self.lateSwitch) ? $0 : nil }
     }
 
     /// Something to tell the user once. Unlike a question it holds until the user does something about it.
@@ -88,7 +95,7 @@ public struct Queue: Codable, Equatable, Sendable {
     var listed: [ListedAccount]?
     /// When cswap was read last with success.
     var readAt: Date?
-    /// The switches of the last hour, and always the last one.
+    /// When the switches of the last hour were seen, and always the last one.
     var switches: [Date] = []
     var attempt: Attempt?
     var retry = RetryWait()
@@ -155,9 +162,25 @@ extension Queue.Entry {
 
 /// One line of `history.jsonl`: for the user, and for the limits on frequent switches, which outlast a queue.
 struct SwitchRecord: Codable, Equatable, Sendable {
-    enum Origin: String, Codable, Sendable { case answer, queue }
+    enum Origin: String, Codable, Sendable { case answer, queue, switchAt = "switch-at" }
+    /// When it was started. With both accounts, this tells one switch from another.
     let at: Date
     let from: AccountID, to: AccountID
     let why: String
     let by: Origin
+    /// When it was seen that the account had changed. The waits between switches begin here.
+    var confirmed: Date?
+
+    func isSame(as other: SwitchRecord) -> Bool { from == other.from && to == other.to && abs(at.timeIntervalSince(other.at)) < 1 }
+}
+
+extension SwitchRecord {
+    init(_ attempt: Queue.Attempt, confirmed: Date) {
+        self.init(at: attempt.at, from: attempt.from, to: attempt.to, why: attempt.why, by: attempt.by, confirmed: confirmed)
+    }
+
+    /// An attempt that nobody will look after any more. It counts, because it may have worked.
+    init(unknown attempt: Queue.Attempt, _ now: Date) {
+        self.init(at: attempt.at, from: attempt.from, to: attempt.to, why: attempt.why + "; it is not known whether it worked", by: attempt.by, confirmed: now)
+    }
 }

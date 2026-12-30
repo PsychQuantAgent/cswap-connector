@@ -143,6 +143,10 @@ enum QueueText {
         return points.isEmpty ? nil : points.joined(separator: ", or ")
     }
 
+    static func tooEarly(_ earliest: Date) -> String {
+        "the last switch was less than 3 minutes ago, and frequent switching can get accounts flagged; it is possible from \(format(earliest.roundedUp, "HH:mm"))"
+    }
+
     static func lastSwitches(_ records: [SwitchRecord], _ names: AccountNames, _ now: Date) -> String? {
         guard !records.isEmpty else { return nil }
         return "Last switches: " + records.map { "\(time($0.at, now: now)) \(names.name($0.from)) -> \(names.name($0.to))" }.joined(separator: "; ")
