@@ -33,7 +33,7 @@ struct QueueToolsTests {
         let output = QueueTools.show(h.subject)
         #expect(!output.isError && output.texts[0].contains("cannot be read now"))
         let json = try JSONSerialization.jsonObject(with: Data(output.texts[1].utf8)) as? [String: Any]
-        #expect(json?["usageReadAt"] as? String == SwitchAt.timestamp(start) && (json?["usageNotNewerBecause"] as? String)?.contains("cswap did not answer") == true)
+        #expect(json?["usageReadAt"] as? String == SwitchAt.timestamp(start - 600) && (json?["usageNotNewerBecause"] as? String)?.contains("cswap did not answer") == true)
         #expect((json?["accounts"] as? [[String: Any]])?.first?["used7d"] as? Double == 50)
     }
 

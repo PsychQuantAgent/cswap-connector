@@ -117,7 +117,7 @@ extension Queue {
     // MARK: - Usage and resets
 
     private mutating func update(with list: [Account], _ now: Date) {
-        var over: [(id: AccountID, at: Date)] = []
+        var over: Set<AccountID> = []
         var unexpected = false
         for index in accounts.indices {
             let account = list.one(accounts[index].id)
@@ -131,18 +131,17 @@ extension Queue {
             switch Self.compare(old, reset, now) {
             case .same: accounts[index].resetsAt = reset ?? old
             case .over(let new):
-                over.append((accounts[index].id, old))
+                over.insert(accounts[index].id)
                 accounts[index].begin(new)
             case .unexpected:
                 unexpected = true
                 accounts[index].begin(reset)
             }
         }
-        for id in over.sorted(by: { $0.at < $1.at }).map(\.id) {
-            guard let index = index(of: id) else { continue }
-            accounts.append(accounts.remove(at: index))
-            if id == inUse || id == question?.to { question = nil }
-        }
+        // By the next reset, which is a week after the last one: after a long time without a look, several can have passed.
+        let moved = Self.byReset(accounts.filter { over.contains($0.id) })
+        accounts = accounts.filter { !over.contains($0.id) } + moved
+        if moved.contains(where: { isInUse($0) || $0.id == question?.to }) { question = nil }
         if unexpected, !isSingleSwitch { compareOrder(now) }
     }
 
@@ -157,7 +156,8 @@ extension Queue {
         let shift = new.timeIntervalSince(old)
         if abs(shift) <= sameReset { return .same }
         let weeks = (shift / week).rounded()
-        return weeks >= 1 && abs(shift - weeks * week) <= sameReset ? .over(new) : .unexpected
+        // Before its time, a reset is not over, even if the new one is a week later.
+        return old <= now + LimitErrors.tolerance && weeks >= 1 && abs(shift - weeks * week) <= sameReset ? .over(new) : .unexpected
     }
 
     private mutating func compareOrder(_ now: Date) {
@@ -191,8 +191,13 @@ extension Queue {
         if untold != nil { return now }
         guard state == .running, !isSingleSwitch else { return nil }
         var copy = self
-        return copy.ask(now) == nil ? now + Self.lookEvery : now
+        if copy.ask(now) != nil { return now }
+        // After a read that failed, the wait begins now.
+        return (isFresh(now) ? readAt ?? now : now) + Self.lookEvery
     }
+
+    /// Whether the stored usage still counts for a question.
+    func isFresh(_ now: Date) -> Bool { readAt.map { now < $0 + Self.lookEvery } ?? false }
 }
 
 extension Queue.Entry {

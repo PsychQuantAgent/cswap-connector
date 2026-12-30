@@ -135,6 +135,7 @@ final class QueueHarness: CommandRunner, @unchecked Sendable {
     /// A stored queue, without a read of cswap that a test would have to count.
     func set(_ emails: [String]? = nil, _ change: (inout Queue) -> Void = { _ in }) {
         var queue = Queue(emails ?? keys, inUse: active ?? a, now: clock).noting(list, clock).queue
+        queue.readAt = clock - Queue.lookEvery
         change(&queue)
         store.withLock(waiting: 1, creating: true) {
             store.save(queue)

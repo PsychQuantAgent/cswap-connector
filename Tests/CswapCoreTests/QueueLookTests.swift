@@ -85,6 +85,31 @@ struct QueueLookTests {
         #expect(world.queue.newOrder == nil)
     }
 
+    // spectra-scenario: account-queue / A weekly reset / Missed for more than a week
+    @Test func `After missed weeks the last reset of each account counts`() {
+        var world = World()
+        world.now = start + 11.5 * day
+        world.resets = [a: start + 18 * day, b: start + 12 * day, c: start + 13 * day]
+        world.look()
+        #expect(world.queue.emails == [b, c, a])
+        #expect(world.queue.newOrder == nil)
+        // The same when cswap gives no times.
+        world = World()
+        world.now = start + 11.5 * day
+        world.resets = [a: nil, b: nil, c: nil]
+        world.look()
+        #expect(world.queue.emails == [b, c, a])
+    }
+
+    // spectra-scenario: account-queue / An extra reset / A week later before the old time has passed
+    @Test func `A reset that moves by a week before its time is not over`() {
+        var world = World()
+        world.resets[a] = resetOf[a]! + 7 * day
+        world.look()
+        #expect(world.queue.emails == [a, b, c])
+        #expect(world.queue.untold?.text.contains("the order is now \(b), \(c), \(a);") == true)
+    }
+
     // spectra-scenario: account-queue / An extra reset / The new order is only proposed
     @Test func `An extra reset proposes a new order and changes nothing`() {
         var world = World()

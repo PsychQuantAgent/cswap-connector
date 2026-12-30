@@ -57,8 +57,8 @@ public struct QueueAskHook: Sendable {
         case .queue(let queue): stored = queue
         }
         var next = stored
-        // What is waiting to be told needs no reading.
-        if next.untold == nil {
+        // What is waiting to be told needs no reading, and neither does a question right after someone else has read.
+        if next.untold == nil, !stored.isFresh(time) {
             guard case .success(let accounts) = queue.reader.accounts() else {
                 store.setNextLook(time + Queue.lookEvery)
                 return nil

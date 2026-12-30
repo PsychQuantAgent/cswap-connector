@@ -68,6 +68,23 @@ struct QueueHookTests {
         #expect(h.breakLine() == nil && h.reads == 3)
     }
 
+    // spectra-scenario: account-queue / Nothing is due / A question that another read made due
+    @Test func `A question that is due already needs no other read`() {
+        h.set()
+        h.used[a] = 81
+        h.subject.note(h.list)
+        h.readable = false
+        #expect(h.breakLine()?.contains("has used 81% of its week") == true)
+        #expect(h.reads == 0)
+        h.readable = true
+        h.used[a] = 95
+        h.pass(minutes: 9)
+        #expect(h.breakLine() == nil && h.reads == 0)
+        h.pass(minutes: 1)
+        #expect(h.breakLine()?.contains("has used 95% of its week") == true)
+        #expect(h.reads == 1)
+    }
+
     @Test func `A failed read is tried again after ten minutes and says nothing`() {
         due()
         h.readable = false
