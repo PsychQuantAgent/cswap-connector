@@ -191,7 +191,7 @@ struct SameEmailTests {
 
     @Test func `switch-at in the background between the two`() throws {
         let options = try SwitchAtOptions(from: "1", to: "3", at: 95, until: start + 3600, interval: 60, dryRun: false).resolved(in: h.list).get()
-        #expect(h.subject.register(options, h.list).line.hasPrefix("registered: will switch from \(home) to \(team)"))
+        #expect(h.subject.register(options).line.hasPrefix("registered: will switch from \(home) to \(team)"))
         #expect(h.subject.status().hasPrefix("registered: from \(home) to \(team) at 95%"))
         h.used[aHome] = 95
         h.pass(minutes: 1)

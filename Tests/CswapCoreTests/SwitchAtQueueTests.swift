@@ -7,7 +7,7 @@ struct SwitchAtQueueTests {
     let h = QueueHarness()
 
     func register(at percent: Double = 95, until: Date = start + 6 * 3600) -> SwitchAtOutcome {
-        h.subject.register(SwitchAtOptions(from: a, to: b, at: percent, until: until, interval: 60, dryRun: false), h.list)
+        h.subject.register(SwitchAtOptions(from: a, to: b, at: percent, until: until, interval: 60, dryRun: false))
     }
 
     // spectra-scenario: switch-at / Registered in the background / It ends with its switch
@@ -76,7 +76,7 @@ struct SwitchAtQueueTests {
         #expect(h.subject.cancel().line == "nothing is registered")
         #expect(h.queue?.state == .running && h.agent.isRegistered)
         let other = QueueHarness()
-        _ = other.subject.register(SwitchAtOptions(from: a, to: b, at: 95, until: start + 3600, interval: 60, dryRun: false), other.list)
+        _ = other.subject.register(SwitchAtOptions(from: a, to: b, at: 95, until: start + 3600, interval: 60, dryRun: false))
         other.launchctl.bootoutWorks = false
         #expect(other.subject.cancel().exit == .agentFailed)
     }
@@ -96,7 +96,7 @@ struct SwitchAtQueueTests {
     @Test func `It ends when it can no longer be made`() {
         func end(_ change: (QueueHarness) -> Void) -> String {
             let h = QueueHarness()
-            _ = h.subject.register(SwitchAtOptions(from: a, to: b, at: 95, until: start + 3600, interval: 60, dryRun: false), h.list)
+            _ = h.subject.register(SwitchAtOptions(from: a, to: b, at: 95, until: start + 3600, interval: 60, dryRun: false))
             change(h)
             h.pass(minutes: 2)
             h.subject.runStep()

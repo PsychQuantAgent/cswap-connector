@@ -23,6 +23,11 @@ extension Queue {
     var emails: [String] { accounts.map(\.id.stored) }
 }
 
+extension QueueSwitch {
+    /// A list that was read just now.
+    func note(_ accounts: [Account]) { updater()(accounts) }
+}
+
 /// The account list of cswap. `used` are percentages of the 7-day windows: nil is unknown, missing is 5%.
 func queueList(active: String?, _ used: [String: Double?], resets: [String: Date?] = [:], five: [String: (used: Double, reset: Date)] = [:],
                missing: Set<String> = [], keys: [String] = [a, b, c], plans: [String: String] = [:], aliases: [String: String] = [:]) -> String {
@@ -59,6 +64,8 @@ final class QueueHarness: CommandRunner, @unchecked Sendable {
     var activates: [String: String] = [:]
     var readable = true
     var behaviour: [Behaviour] = []
+    /// Runs once, in the next `cswap list`: what it answers is from before that.
+    var onRead: (() -> Void)?
     /// Runs in `cswap switch`, before it answers.
     var onSwitch: () -> Void = {}
     private(set) var switches: [String] = []
@@ -78,7 +85,10 @@ final class QueueHarness: CommandRunner, @unchecked Sendable {
         if arguments.first == "list" {
             reads += 1
             guard readable else { throw CommandFailure.timedOut }
-            return CommandResult(exitCode: 0, stdout: Data(json.utf8))
+            let list = json, meanwhile = onRead
+            onRead = nil
+            meanwhile?()
+            return CommandResult(exitCode: 0, stdout: Data(list.utf8))
         }
         precondition(arguments.first == "switch", "the queue may only list and switch")
         let number = Int(arguments[1])!, target = keys.filter { !missing.contains($0) }[number - 1]

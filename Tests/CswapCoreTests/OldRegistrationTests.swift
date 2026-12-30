@@ -26,7 +26,7 @@ struct OldRegistrationTests {
         #expect(h.subject.status() == "registered and running: a plan of 3 accounts")
         #expect(h.oldProgram.calls == [["switch-at", "--status"]])
         for outcome in [h.subject.change(.set([a, b], once: false)),
-                        h.subject.register(SwitchAtOptions(from: a, to: b, at: 95, until: start + 3600, interval: 60, dryRun: false), h.list)] {
+                        h.subject.register(SwitchAtOptions(from: a, to: b, at: 95, until: start + 3600, interval: 60, dryRun: false))] {
             #expect(outcome.exit == .agentFailed && outcome.line.contains("older version"))
         }
         #expect(h.store.read() == .none)

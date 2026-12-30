@@ -27,10 +27,11 @@ enum MCPServer {
     static func call(_ name: String, _ tracker: UsageTracker) -> CallTool.Result {
         switch name {
         case UsageTools.usageName:
-            result(UsageTools.usage(reader: Reader(onRead: { tracker.record($0); queueSwitch().note($0) }), tracker: tracker))
-        case UsageTools.previewName: result(UsageTools.preview(reader: Reader()))
-        case QueueTools.showName: result(QueueTools.show(queueSwitch()))
-        default: CallTool.Result(content: [.text("unknown tool: \(name)")], isError: true)
+            let update = queueSwitch().updater()
+            return result(UsageTools.usage(reader: Reader(onRead: { tracker.record($0); update($0) }), tracker: tracker))
+        case UsageTools.previewName: return result(UsageTools.preview(reader: Reader()))
+        case QueueTools.showName: return result(QueueTools.show(queueSwitch()))
+        default: return CallTool.Result(content: [.text("unknown tool: \(name)")], isError: true)
         }
     }
 

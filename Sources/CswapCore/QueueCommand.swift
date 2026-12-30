@@ -132,14 +132,8 @@ extension QueueSwitch {
         if stored.state != .ended, stored.readAt.map({ time.timeIntervalSince($0) > Self.fresh }) ?? true {
             switch reader.accounts() {
             case .failure(let failure): trouble = failure.message
-            case .success(let accounts):
-                // When the lock is not free, someone else brings the file up to date.
-                queue = store.withLock(waiting: 1) { () -> Queue in
-                    guard let current = store.queue else { return stored }
-                    let next = look(current, accounts, time).queue
-                    commit(next, before: current)
-                    return next
-                } ?? stored.noting(accounts, time).queue
+            // When the lock is not free, someone else brings the file up to date.
+            case .success(let accounts): queue = store.withLock(waiting: 1) { update(stored, accounts) }.flatMap { $0 } ?? store.queue ?? stored
             }
         }
         var text = QueueText.show(queue, time, trouble: trouble)

@@ -69,7 +69,7 @@ struct QueueIdentityTests {
         h.shareOneEmail(teamPlan: "Max 20x")
         let options = try SwitchAtOptions(from: "1", to: "3", at: 95, until: start + 3600, interval: 60, dryRun: false).resolved(in: h.list).get()
         h.keys = [aTeam, b, aHome]
-        #expect(h.subject.register(options, h.list).exit == .switched)
+        #expect(h.subject.register(options).exit == .switched)
         #expect(h.queue?.emails == [aHome, aTeam] && h.queue?.inUse.stored == aHome)
     }
 

@@ -35,11 +35,12 @@ public struct SwitchAt {
 
     Waits until the active account --from has used --at percent of its 5-hour or
     7-day window, whichever is higher, then runs `cswap switch` for --to and ends. A
-    5-hour window that resets within 1 hour does not count. If the usage of --to is
-    unknown, it waits until it is known. If the switch fails, it tries again after
-    1, 2, 5 and then every 10 minutes, because frequent switching can get accounts
-    flagged. The switch affects every Claude Code session on this machine. Per-model
-    windows (such as Fable) are not counted.
+    5-hour window counts only when its reset is known and more than 1 hour away. If
+    the usage of --to is unknown, it waits until it is known. If the switch fails, it
+    tries again after 1, 2, 5 and then every 10 minutes, because frequent switching
+    can get accounts flagged. For the same reason it comes at least 3 minutes after
+    the last switch that this plugin made. The switch affects every Claude Code
+    session on this machine. Per-model windows (such as Fable) are not counted.
 
     --at 100 means that the limit was reached, not the percentage that is shown: the
     account shows at least 99, and Claude Code's session logs on this Mac hold the error
@@ -120,12 +121,12 @@ public struct SwitchAt {
     }
 
     /// Checks the arguments against the account list and fixes `until`, without watching.
-    public func check(_ options: SwitchAtOptions) -> Result<(options: SwitchAtOptions, accounts: [Account]), SwitchAtOutcome> {
+    public func check(_ options: SwitchAtOptions) -> Result<SwitchAtOptions, SwitchAtOutcome> {
         prepare(options).flatMap { options, until, accounts in
             if case .stop(let reason) = decide(accounts, options, until) {
                 return .failure(stopped(reason, accounts, options, until))
             }
-            return .success((options.with(until: until), accounts))
+            return .success(options.with(until: until))
         }
     }
 

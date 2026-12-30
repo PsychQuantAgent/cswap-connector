@@ -150,7 +150,7 @@ The first run may download the plugin's binary, so give it a timeout of 3 minute
 | Option | Meaning |
 |---|---|
 | `--from` | The active account, from `cswap_usage`: its number or email address. If another account becomes active, `switch-at` stops. |
-| `--to`, `--at` | What the user named. `--at` is 40 to 99.9, compared with the higher of the 5-hour and 7-day windows (a 5-hour window that resets within an hour does not count), or 100, which means that the limit was really reached (see below). A target at 99% or more is never switched to. Per-model windows such as Fable are not counted. |
+| `--to`, `--at` | What the user named. `--at` is 40 to 99.9, compared with the higher of the 5-hour and 7-day windows (a 5-hour window counts only when its reset is known and more than an hour away), or 100, which means that the limit was really reached (see below). A target at 99% or more is never switched to. Per-model windows such as Fable are not counted. |
 | `--until` | Optional end time, ISO 8601 with an offset. The default is the 7-day reset of `--from`. |
 | `--interval` | Optional seconds between reads, 60 by default. |
 | `--background` | Lets macOS (a LaunchAgent) start a short look every `--interval` seconds, and returns. |

@@ -135,7 +135,7 @@ struct ReaderTests {
         #expect(try Self.violations(in: use, file: "SwitchAt.swift") == [])
         #expect(try Self.violations(in: use, file: "QueueSwitch.swift") == [])
         #expect(try Self.violations(in: "QueueAgent(dataRoot: root)", file: "Hooks.swift").count == 1)
-        for call in ["queue.answer(email)", "queue.runStep()", "queue.step()", "queueSwitch().run(arguments)", "queue.register(options, accounts)"] {
+        for call in ["queue.answer(email)", "queue.runStep()", "queue.step()", "queueSwitch().run(arguments)", "queue.register(options)"] {
             for file in ["MCPServer.swift", "QueueTools.swift", "QueueAskHook.swift", "Hooks.swift"] {
                 #expect(try Self.violations(in: call, file: file).count == 1, "\(call) in \(file)")
             }

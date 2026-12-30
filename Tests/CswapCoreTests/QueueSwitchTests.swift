@@ -111,7 +111,7 @@ struct QueueSwitchTests {
 
     @Test func `A switch in advance counts the switches before it, and they are forgotten after an hour`() {
         func register(_ from: String, _ to: String) -> SwitchAtOutcome {
-            h.subject.register(SwitchAtOptions(from: from, to: to, at: 95, until: h.clock + 86400, interval: 60, dryRun: false), h.list)
+            h.subject.register(SwitchAtOptions(from: from, to: to, at: 95, until: h.clock + 86400, interval: 60, dryRun: false))
         }
         h.set()
         #expect(h.subject.answer(b).exit == .switched)

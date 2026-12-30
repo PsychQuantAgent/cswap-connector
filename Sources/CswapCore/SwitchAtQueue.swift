@@ -3,15 +3,10 @@ import Foundation
 /// `switch-at --background`, `--status` and `--cancel`: one switch, stored as a queue of two accounts that goes
 /// round once, goes on without an answer and asks nothing.
 extension QueueSwitch {
-    /// `accounts` was read for these options, whose end time is set.
-    public func register(_ named: SwitchAtOptions, _ accounts: [Account]) -> SwitchAtOutcome {
+    /// The accounts and the end time of the options are set. Nothing else of the read that set them counts here.
+    public func register(_ options: SwitchAtOptions) -> SwitchAtOutcome {
         func no(_ why: String) -> SwitchAtOutcome { SwitchAtOutcome(exit: .agentFailed, line: why) }
         if old.exists { return no(OldRegistration.refusal) }
-        let options: SwitchAtOptions
-        switch named.accounts == nil ? named.resolved(in: accounts) : .success(named) {
-        case .failure(let error): return SwitchAtOutcome(exit: .badArguments, line: error.message)
-        case .success(let found): options = found
-        }
         return store.withLock(waiting: Self.wait, creating: true) { () -> SwitchAtOutcome in
             switch store.read() {
             case .unreadable(let why): return no(Self.unreadable(why).line)
@@ -19,6 +14,9 @@ extension QueueSwitch {
                 return no(queue.isSingleSwitch ? "one is already registered: \(queue.singleText); remove it with `switch-at --cancel`"
                     : "there is a queue already: \(queue.accounts.map { queue.name($0.id) }.joined(separator: ", ")); end it with `queue stop` first")
             case .queue, .none: break
+            }
+            guard case .success(let accounts) = reader.accounts() else {
+                return SwitchAtOutcome(exit: .cannotRead, line: "nothing is registered, because cswap cannot be read now")
             }
             let ids = [options.fromID, options.toID], recent = store.recentSwitches(now())
             var queue = Queue(ids, inUse: ids[0], now: now())

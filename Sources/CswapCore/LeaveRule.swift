@@ -32,18 +32,17 @@ struct LeaveRule: Equatable, Sendable {
 
     func state(_ account: Account?, errors: LimitErrors?, _ now: Date) -> State {
         guard case .known = UsageReading(account, now: now), let account, let usage = account.usage else { return .notMet }
-        func reset(within time: TimeInterval, _ path: KeyPath<Usage, UsageWindow?>) -> Bool {
-            account.window(path, now).map { $0.reset <= now + time } ?? false
-        }
-        var windows: [(used: Double, needed: Double)] = []
+        var windows: [(path: KeyPath<Usage, UsageWindow?>, used: Double, needed: Double)] = []
         if let week = usage.sevenDay?.pct {
-            windows.append((week, exact || !reset(within: Self.hour, \.sevenDay) ? percent : Self.limit))
+            let isLastHour = account.window(\.sevenDay, now).map { $0.reset <= now + Self.hour } ?? false
+            windows.append((\.sevenDay, week, exact || !isLastHour ? percent : Self.limit))
         }
-        // It is full again soon, and a switch costs every open session its whole conversation.
-        if let five = usage.fiveHour?.pct, !reset(within: Self.hour, \.fiveHour) { windows.append((five, percent)) }
+        // One that resets soon is full again soon, and a switch costs every open session its whole conversation.
+        if let five = account.window(\.fiveHour, now), let used = five.used, five.reset > now + Self.hour { windows.append((\.fiveHour, used, percent)) }
         if windows.contains(where: { $0.needed < Self.limit && $0.used >= $0.needed }) { return .met(.usage) }
-        guard windows.contains(where: { $0.needed >= Self.limit && $0.used >= Self.full }) else { return .notMet }
-        return errors?.stopped(account, now) == true ? .met(.limit) : .limitNotReached
+        let full = windows.filter { $0.needed >= Self.limit && $0.used >= Self.full }
+        guard !full.isEmpty else { return .notMet }
+        return full.contains { errors?.stopped(account, $0.path, now) == true } ? .met(.limit) : .limitNotReached
     }
 
     var text: String {

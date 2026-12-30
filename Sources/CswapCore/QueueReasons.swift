@@ -82,17 +82,17 @@ extension Queue {
         case .met(let reason):
             guard !retry.blocks(now), earliestSwitch.map({ $0 <= now }) ?? true else { return .nothing }
             let why = reason.text(name(inUse), used: used)
-            if isSingleSwitch { return singleSwitch(why, now) }
+            if isSingleSwitch { return singleSwitch(why, list, now) }
             let target = accounts.first { !isInUse($0) && $0.obstacle(now) == nil && ($0.used ?? 0) < rules.leaveAt }
             return target.map { .switchTo($0.id, why: why) } ?? .nothing
         }
     }
 
     /// The user named the one account to switch to: when it is full, there is nothing left to do.
-    private func singleSwitch(_ why: String, _ now: Date) -> Due {
+    private func singleSwitch(_ why: String, _ list: [Account], _ now: Date) -> Due {
         guard let target = accounts.first(where: { !isInUse($0) }) else { return .nothing }
         if target.known == false { return .end("not switched: \(why), but \(name(target.id)) is no longer in cswap") }
-        guard target.used7d != nil || target.used5h != nil, let used = target.used else { return .nothing }
+        guard case .known(let used) = UsageReading(list.one(target.id), now: now) else { return .nothing }
         guard used < min(rules.leaveAt, LeaveRule.full) else { return .end("not switched: \(why), but \(name(target.id)) is at \(AccountsBlock.formatPercent(used))") }
         return .switchTo(target.id, why: why)
     }

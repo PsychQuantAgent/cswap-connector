@@ -75,7 +75,7 @@ func runSwitchAt(_ arguments: [String]) -> Int32 {
     case .success(.register(let options)):
         switch switchAt.check(options) {
         case .failure(let outcome): return end(outcome, stamped: true)
-        case .success(let (options, accounts)): return end(queueSwitch().register(options, accounts))
+        case .success(let options): return end(queueSwitch().register(options))
         }
     case .success(.status): return end(SwitchAtOutcome(exit: .switched, line: queueSwitch().status(estimate: tracker.statusLine)))
     case .success(.cancel): return end(queueSwitch().cancel())
@@ -90,9 +90,10 @@ let arguments = CommandLine.arguments.dropFirst()
 switch arguments.first {
 case "session-context":
     noticeHook.sessionStarted()
+    let update = queueSwitch().updater()
     let read = { @Sendable (accounts: [Account]) in
         tracker.record(accounts)
-        queueSwitch().note(accounts)
+        update(accounts)
         noticeHook.showedAccounts(accounts, session: environment["CLAUDE_CODE_SESSION_ID"])
     }
     emit(SessionContext.output(

@@ -29,13 +29,11 @@ public struct LimitErrors: Codable, Equatable, Sendable {
         return LimitErrors(weekly: merged(weekly, other.weekly), session: merged(session, other.session))
     }
 
-    /// Whether one of them belongs to this account: it names the current reset of a window that shows at least 99%.
+    /// Whether one of them belongs to this window of the account: it names its current reset, and the window shows at least 99%.
     /// Both are needed, because two accounts can reset at the same time.
-    func stopped(_ account: Account?, _ now: Date) -> Bool {
-        [(weekly, \Usage.sevenDay), (session, \Usage.fiveHour)].contains { named, path in
-            guard let window = account?.window(path, now), let used = window.used, used >= LeaveRule.full else { return false }
-            return named.contains { abs($0.timeIntervalSince(window.reset)) <= Self.tolerance }
-        }
+    func stopped(_ account: Account?, _ path: KeyPath<Usage, UsageWindow?>, _ now: Date) -> Bool {
+        guard let window = account?.window(path, now), let used = window.used, used >= LeaveRule.full else { return false }
+        return (path == \.fiveHour ? session : weekly).contains { abs($0.timeIntervalSince(window.reset)) <= Self.tolerance }
     }
 }
 

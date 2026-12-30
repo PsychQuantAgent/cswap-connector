@@ -262,7 +262,7 @@ struct SwitchAtTests {
     @Test func `At 100 percent both accounts at 100 can still be registered, because the limit was not reached`() throws {
         let options = SwitchAtOptions(from: from, to: to, at: 100, until: nil, interval: 60, dryRun: false)
         let h = SwitchAtHarness(ScriptedCswap([.result(0, usage(100, 100))]))
-        #expect(try h.subject.check(options).get().options.until == start + 6 * 3600)
+        #expect(try h.subject.check(options).get().until == start + 6 * 3600)
     }
 
     // MARK: - Checking
@@ -271,7 +271,7 @@ struct SwitchAtTests {
         let options = SwitchAtOptions(from: from, to: to, at: 99, until: nil, interval: 60, dryRun: false)
         let h = SwitchAtHarness(ScriptedCswap([.result(0, usage(99))]))
         let checked = try #require(try? h.subject.check(options).get())
-        #expect(checked.options.until == start + 6 * 3600)
+        #expect(checked.until == start + 6 * 3600)
         #expect(h.cswap.switches.isEmpty)
 
         let changed = SwitchAtHarness(ScriptedCswap([.result(0, usage(50, active: third))]))

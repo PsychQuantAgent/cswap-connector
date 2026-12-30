@@ -67,13 +67,21 @@ public struct QueueSwitch: Sendable {
         return nil
     }
 
-    /// Any read of cswap by the plugin also brings the queue up to date, if nobody else does at this moment.
-    public func note(_ accounts: [Account]) {
-        guard store.queue != nil else { return }
-        _ = store.withLock(waiting: 0) {
-            guard let queue = store.queue, queue.state != .ended else { return }
-            commit(look(queue, accounts, now()).queue, before: queue)
+    /// For a read of cswap that begins now, without the lock. Its list also brings the queue up to date, unless the queue
+    /// changes until then: the list can be older than that change.
+    public func updater() -> @Sendable ([Account]) -> Void {
+        let seen = store.queue
+        return { accounts in
+            guard let seen else { return }
+            _ = store.withLock(waiting: 0) { _ = update(seen, accounts) }
         }
+    }
+
+    /// Returns the queue as it is stored then.
+    func update(_ seen: Queue, _ accounts: [Account]) -> Queue? {
+        guard store.queue == seen, seen.state != .ended else { return store.queue }
+        let next = look(seen, accounts, now()).queue
+        return commit(next, before: seen) == nil ? next : seen
     }
 
     // MARK: - Switching
@@ -92,6 +100,10 @@ public struct QueueSwitch: Sendable {
             }
             let time = now()
             let queue = look(stored, accounts, time).queue
+            guard accounts.active != nil else {
+                commit(queue, before: stored)
+                return Queue.no("cswap reports no active account, so it is not known which one would be left", .activeChanged)
+            }
             switch queue.target(account, shown: stored.names, time) {
             case .failure(let refusal):
                 commit(queue, before: stored)
@@ -156,10 +168,10 @@ public struct QueueSwitch: Sendable {
                 queue.limitErrors = queue.limitErrors.merging(found, now: time)
                 queue.logsReadAt = time
             }
-            // That can take seconds, in which someone can switch by hand.
-            if !queue.limitErrors.isEmpty, let again = try? reader.accounts().get() {
-                accounts = again
-                queue = look(queue, again, now()).queue
+            // That can take seconds, in which someone can switch by hand. Without a new list there is no switch in this look.
+            if !queue.limitErrors.isEmpty {
+                accounts = (try? reader.accounts().get()) ?? []
+                if !accounts.isEmpty { queue = look(queue, accounts, now()).queue }
             }
         }
         switch queue.due(accounts, now()) {
@@ -196,7 +208,7 @@ extension Queue {
         return refusal(of: id, now).map { .failure($0) } ?? .success(id)
     }
 
-    private static func no(_ why: String, _ exit: SwitchAtExit = .targetUnavailable) -> SwitchAtOutcome { SwitchAtOutcome(exit: exit, line: "not switched: \(why)") }
+    static func no(_ why: String, _ exit: SwitchAtExit = .targetUnavailable) -> SwitchAtOutcome { SwitchAtOutcome(exit: exit, line: "not switched: \(why)") }
 
     /// Why this queue makes no switch at all now, or nil.
     private var closed: SwitchAtOutcome? {
