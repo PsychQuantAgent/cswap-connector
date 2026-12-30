@@ -238,7 +238,7 @@ struct QueueHookTests {
     @Test func `After a rate limit a queue that goes on says that it switches by itself`() {
         h.used[a] = 100
         h.set { $0.rules.goOnWithoutAnswer = true }
-        #expect(h.hints.afterLimit(h.reader, start)?.text.contains("switches to \(b) by itself") == true)
+        #expect(h.hints.afterLimit(h.reader, start)?.text.contains("may switch to \(b) by itself") == true)
         h.set { $0.stop("x", start) }
         #expect(h.hints.afterLimit(h.reader, start) == nil)
     }

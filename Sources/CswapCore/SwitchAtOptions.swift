@@ -75,7 +75,7 @@ public enum SwitchAtCommand: Equatable, Sendable {
         while let name = rest.popFirst() {
             switch name {
             case "--dry-run", "--background":
-                flags.insert(name)
+                guard flags.insert(name).inserted else { return fail("\(name) is given twice") }
             case "--from", "--to", "--at", "--until", "--interval":
                 guard let value = rest.popFirst(), !value.hasPrefix("--") else { return fail("\(name) needs a value") }
                 guard values.updateValue(value, forKey: name) == nil else { return fail("\(name) is given twice") }
@@ -111,6 +111,6 @@ public enum SwitchAtCommand: Equatable, Sendable {
         guard let old = arguments.first(where: { ["--account", "--rules", "--after-reset", "--replace"].contains($0) }) else { return nil }
         let accounts = zip(arguments, arguments.dropFirst()).filter { $0.0 == "--account" && !$0.1.hasPrefix("--") }.map(\.1)
         return "\(old) was removed, because a plan is now a queue that goes round once; "
-            + "use `queue set \(accounts.isEmpty ? "<account> <account>" : accounts.joined(separator: " ")) --once`, and see `queue --help`"
+            + "use `queue set \(accounts.isEmpty ? "<account> <account>" : accounts.map(shellWord).joined(separator: " ")) --once`, and see `queue --help`"
     }
 }

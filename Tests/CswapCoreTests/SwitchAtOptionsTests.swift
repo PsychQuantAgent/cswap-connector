@@ -89,6 +89,8 @@ struct SwitchAtOptionsTests {
         (["--cancel", "--from", from], "--cancel takes no other arguments"),
         (Self.valid + ["--status"], "--status takes no other arguments"),
         (Self.valid + ["--background", "--dry-run"], "--background and --dry-run cannot be combined"),
+        // spectra-scenario: switch-at / Bad arguments / An option given twice
+        (Self.valid + ["--dry-run", "--dry-run"], "--dry-run is given twice"),
     ])
     func `Forms that do not combine`(arguments: [String], expected: String) {
         #expect(message(arguments) == expected)
@@ -99,6 +101,7 @@ struct SwitchAtOptionsTests {
     @Test func `The options of a plan name the queue command for the same accounts`() {
         let accounts = ["--account", from, "--account", to]
         #expect(message(accounts + ["--dry-run"])?.contains("`queue set a@example.com b@example.com --once`") == true)
+        #expect(message(["--account", "a b", "--account", "$(x)", "--replace"])?.contains("`queue set 'a b' '$(x)' --once`") == true)
         for option in [["--rules", "use-everything-up"], ["--after-reset", "keep"], ["--replace"]] {
             #expect(message(accounts + option)?.contains("queue set") == true, "\(option)")
         }

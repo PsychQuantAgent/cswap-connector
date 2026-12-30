@@ -160,10 +160,10 @@ public struct QueueHints: Sendable {
         guard let stored = store.queue, stored.state == .running else { return nil }
         let accounts = (try? reader.accounts().get()) ?? []
         let queue = accounts.isEmpty ? stored : stored.noting(accounts, now).queue
-        guard queue.state == .running, let id = queue.isSingleSwitch ? queue.accounts.last?.id : queue.next(now)?.id else { return nil }
+        guard queue.state == .running, let id = queue.next(now)?.id else { return nil }
         let number = accounts.one(id)?.number ?? 0, name = queue.name(id)
         let text = queue.rules.goOnWithoutAnswer
-            ? "cswap queue: a limit stopped this session. The queue switches to \(name) by itself within a few minutes, as the user has set it. Do not switch now."
+            ? "cswap queue: a limit stopped this session. The queue may switch to \(name) by itself at \(queue.rules.leave.text), as the user has set it. Do not switch now."
             : "cswap queue: a limit stopped this session. Next in the queue is \(name). Ask the user. If they agree, run \(command("queue switch \(shellWord(name))")). \(ProposalText.consentSentence)"
         return (number, name, text)
     }

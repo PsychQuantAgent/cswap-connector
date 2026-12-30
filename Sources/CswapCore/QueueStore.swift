@@ -37,7 +37,7 @@ public struct QueueStore: Sendable {
         struct Header: Decodable { let format: Int }
         guard let header = try? Self.decoder.decode(Header.self, from: data) else { return .unreadable("\(file.path) is damaged") }
         guard header.format <= Queue.currentFormat else { return .unreadable("\(file.path) was written by a newer version of the plugin") }
-        guard let queue = try? Self.decoder.decode(Queue.self, from: data), !queue.accounts.isEmpty else { return .unreadable("\(file.path) is damaged") }
+        guard let queue = try? Self.decoder.decode(Queue.self, from: data), queue.isPossible else { return .unreadable("\(file.path) is damaged") }
         return .queue(queue)
     }
 
@@ -74,7 +74,7 @@ public struct QueueStore: Sendable {
     @discardableResult
     func save(_ queue: Queue) -> String? {
         var next = queue
-        next.revision += 1
+        next.revision &+= 1
         do {
             let new = folder.appendingPathComponent("queue-\(UUID().uuidString).new")
             defer { try? FileManager.default.removeItem(at: new) }

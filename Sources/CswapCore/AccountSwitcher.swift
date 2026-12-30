@@ -29,7 +29,7 @@ public struct AccountSwitcher: Sendable {
             // --json never prompts.
             let result = try runner.run(executable, ["switch", String(number), "--json"], timeout: Self.timeout)
             if let message = (try? JSONDecoder().decode(Envelope.self, from: result.stdout))?.error?.message {
-                return Reply(error: message.split(whereSeparator: \.isNewline).joined(separator: " "))
+                return Reply(error: CleanText.line(message))
             }
             return Reply(error: result.exitCode == 0 ? nil : "exit code \(result.exitCode)")
         } catch CommandFailure.notFound {

@@ -35,6 +35,8 @@ public struct Reader: Sendable {
     let runner: CommandRunner
     let executable: String
     let platformSupported: Bool
+    /// When all reads together must have ended. nil: each has its own `timeout`.
+    private var deadline: Date?
     /// Gets every account list that was read, for the estimate. It has no way to change what the caller decides.
     let onRead: @Sendable ([Account]) -> Void
 
@@ -54,6 +56,13 @@ public struct Reader: Sendable {
         #endif
     }
 
+    /// The same reader, whose reads take no more than these seconds together.
+    func within(_ seconds: TimeInterval) -> Reader {
+        var next = self
+        next.deadline = Date() + seconds
+        return next
+    }
+
     // MARK: - cswap list
 
     public func accounts() -> Result<[Account], ReaderFailure> {
@@ -61,7 +70,7 @@ public struct Reader: Sendable {
         case .failure(let failure):
             return .failure(failure)
         case .success(let result):
-            let data = result.stdout
+            let data = CleanText.json(result.stdout)
             guard let envelope = try? JSONDecoder().decode(Envelope.self, from: data) else {
                 return .failure(result.exitCode == 0
                     ? .cswapError("output was not JSON")
@@ -92,7 +101,7 @@ public struct Reader: Sendable {
             var events: [AutoEvent] = []
             var errorMessage: String?
             for line in lines {
-                let data = Data(line.utf8)
+                let data = CleanText.json(Data(line.utf8))
                 guard let envelope = try? JSONDecoder().decode(Envelope.self, from: data) else { continue }
                 if let failure = schemaFailure(envelope.schemaVersion) { return .failure(failure) }
                 if let error = envelope.error { errorMessage = error.message }
@@ -115,8 +124,10 @@ public struct Reader: Sendable {
 
     private func invoke(_ arguments: [String]) -> Result<CommandResult, ReaderFailure> {
         guard platformSupported else { return .failure(.unsupportedPlatform) }
+        let time = min(deadline?.timeIntervalSinceNow ?? Self.timeout, Self.timeout)
+        guard time > 0 else { return .failure(.timedOut) }
         do {
-            return .success(try runner.run(executable, arguments, timeout: Self.timeout))
+            return .success(try runner.run(executable, arguments, timeout: time))
         } catch CommandFailure.notFound {
             return .failure(.cswapNotFound)
         } catch CommandFailure.timedOut {

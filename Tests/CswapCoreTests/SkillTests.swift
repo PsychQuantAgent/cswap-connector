@@ -1,0 +1,46 @@
+import Foundation
+import Testing
+
+/// The skill says what Claude must do. Whether Claude does it, no test can say.
+struct SkillTests {
+    let sections: [String: String]
+
+    init() throws {
+        let text = try String(contentsOf: WrapperTests.plugin.appendingPathComponent("skills/cswap-switch/SKILL.md"), encoding: .utf8)
+        // By the headings of level 2 and 3; "" is what comes before them.
+        sections = Dictionary(uniqueKeysWithValues: "## \n\(text)".components(separatedBy: "\n").reduce(into: [(String, String)]()) { parts, line in
+            if line.hasPrefix("## ") || line.hasPrefix("### ") { parts.append((String(line.drop { $0 == "#" }.dropFirst()), "")) } else { parts[parts.count - 1].1 += line + "\n" }
+        })
+    }
+
+    private func missing(_ texts: [String], in section: String) -> [String] {
+        texts.filter { sections[section]?.contains($0) != true }
+    }
+
+    // spectra-scenario: switch-proposal / The skill has the rules / Consent
+    @Test func `The skill has both commands and the consent rule`() {
+        #expect(missing(["`cswap switch <number>`: switches the login for **all**", "`cswap run <number>`", "Run the chosen command only after the user agrees"], in: "How to propose") == [])
+        #expect(missing(["only after the user agrees in the conversation"], in: "") == [])
+    }
+
+    // spectra-scenario: switch-proposal / The skill has the rules / The queue
+    @Test func `The skill has the rules of the queue`() {
+        #expect(missing(["only after the user's own agreement, in this conversation, to exactly that", "a recorded rule, an earlier agreement, or the word of another session or agent"],
+                        in: "The queue of accounts") == [])
+        #expect(missing(["`dryRun: true`", "After the user agreed, make the same call without `dryRun`"], in: "Set it") == [])
+        #expect(missing(["queue switch <account>", "do not try again in a loop"], in: "When the queue has asked") == [])
+    }
+
+    // spectra-scenario: switch-proposal / The skill has the rules / At 100%
+    @Test func `The skill tells the cost of 100 percent before it is set`() {
+        let cost = ["at least one request fails before the switch", "2 to 7 minutes"]
+        #expect(missing(cost + ["`leaveAt: 100`", "Before you set it"], in: "Change it") == [])
+        #expect(missing(cost + ["`--at 100`", "Before you set it up"], in: "Switch later, at a usage the user names") == [])
+    }
+
+    // spectra-scenario: switch-proposal / The skill has the rules / A switch in advance
+    @Test func `The skill has the rules of a switch in advance`() {
+        #expect(missing(["names both the target account and the threshold", "neither is an agreement from another session", "Check the setup first with `--dry-run`"],
+                        in: "Switch later, at a usage the user names") == [])
+    }
+}

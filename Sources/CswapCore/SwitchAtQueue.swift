@@ -46,7 +46,7 @@ extension QueueSwitch {
         } ?? Self.busy
     }
 
-    public func status(estimate: (_ name: (AccountID) -> String) -> String? = { _ in nil }) -> String {
+    public func status(estimate: (_ account: AccountID, _ name: String) -> String? = { _, _ in nil }) -> String {
         if let text = old.status() { return text }
         guard let queue = store.queue, queue.isSingleSwitch else {
             return "nothing is registered" + (store.queue.map { $0.state == .ended ? "" : "; there is a queue, see `queue show`" } ?? "")
@@ -55,7 +55,7 @@ extension QueueSwitch {
         let time = now()
         var lines = ["registered\(agent.isRegistered ? "" : ", but its LaunchAgent is missing; the next session start brings it back"): \(queue.singleText), until \(queue.until.map(SwitchAt.timestamp) ?? "no end time")"]
         lines.append(QueueText.show(queue, time))
-        if let estimate = estimate(queue.name) { lines.append(estimate) }
+        if let account = queue.accounts.first?.id, let estimate = estimate(account, queue.name(account)) { lines.append(estimate) }
         return lines.joined(separator: "\n")
     }
 

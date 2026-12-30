@@ -62,7 +62,7 @@ struct SwitchAtQueueTests {
     // spectra-scenario: switch-at / Nothing is registered / Shown below the switch
     @Test func `The status shows the estimate only below a registered switch`() {
         var asked = 0
-        func status() -> String { h.subject.status { _ in asked += 1; return "estimate: full at 14:00" } }
+        func status() -> String { h.subject.status { account, name in asked += 1; return account == AccountID(a) && name == a ? "estimate: full at 14:00" : nil } }
         #expect(status() == "nothing is registered" && asked == 0)
         _ = register()
         let reads = h.reads

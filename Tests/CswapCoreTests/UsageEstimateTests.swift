@@ -264,6 +264,14 @@ struct UsageEstimateTests {
         #expect(waits.all == [UsageTracker.hookWait, UsageTracker.toolWait])
     }
 
+    // spectra-scenario: switch-at / Status / The estimate of another account
+    @Test func `The status has only the estimate of its own account`() {
+        let tracker = UsageTracker(root: temporaryDirectory()) { { _ in } }
+        tracker.record(accounts(listJSON(active: from, [Row(email: from, seven: 50, sevenResets: SwitchAt.timestamp(Date() + 86400)), Row(email: to)])))
+        #expect(tracker.statusLine(AccountID(from), "x")?.hasPrefix("x: ") == true)
+        #expect(tracker.statusLine(AccountID(to), "x") == nil)
+    }
+
     final class Waits: @unchecked Sendable {
         private let lock = NSLock()
         private var seconds: [TimeInterval] = []

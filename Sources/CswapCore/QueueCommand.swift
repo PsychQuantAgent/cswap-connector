@@ -137,9 +137,10 @@ extension QueueSwitch {
             }
         }
         var text = QueueText.show(queue, time, trouble: trouble)
-        if let last = QueueText.lastSwitches(store.lastSwitches(5), queue.names, time) { text += "\n\(last)" }
+        let last = store.lastSwitches(5)
+        if let line = QueueText.lastSwitches(last, queue.names, time) { text += "\n\(line)" }
         if queue.state == .ended { text += "\n\(QueueText.howToBegin)" }
-        return (text, QueueText.json(queue, time, trouble: trouble))
+        return (text, QueueText.json(queue, time, trouble: trouble, last: last))
     }
 
     // MARK: - Changing

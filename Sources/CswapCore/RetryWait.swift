@@ -13,7 +13,7 @@ struct RetryWait: Codable, Equatable, Sendable {
 
     func failing(at date: Date) -> RetryWait {
         var next = self
-        next.failures += 1
+        next.failures = min(failures, Self.minutes.count) + 1
         return next.counting(from: date)
     }
 

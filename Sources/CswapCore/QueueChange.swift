@@ -22,7 +22,7 @@ public enum QueueChange: Equatable, Sendable {
 
     /// The command that does the same.
     var command: String {
-        func number(_ name: String, _ value: Double?) -> String { value.map { " \(name) \($0 == $0.rounded() ? String(Int($0)) : String($0))" } ?? "" }
+        func number(_ name: String, _ value: Double?) -> String { value.map { " \(name) \(Int(exactly: $0).map(String.init) ?? String($0))" } ?? "" }
         let words = switch self {
         case .set(let accounts, let once): "set \(accounts.map(shellWord).joined(separator: " "))\(once ? " --once" : "")"
         case .add(let account, let place): "add \(shellWord(account))\(place.map { " --at \($0)" } ?? "")"
@@ -114,7 +114,7 @@ extension Queue {
             case .failure(let refusal): return .failure(refusal)
             case .success(let found): index = found
             }
-            guard next.accounts.indices.contains(new - 1) else { return no("the place must be from 1 to \(next.accounts.count)") }
+            guard (1...next.accounts.count).contains(new) else { return no("the place must be from 1 to \(next.accounts.count)") }
             identified = .move(next.accounts[index].id.stored, place: new)
             next.accounts.insert(next.accounts.remove(at: index), at: new - 1)
         case .rules(let askAt, let leaveAt, let goOn):

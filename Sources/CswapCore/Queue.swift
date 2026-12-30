@@ -116,6 +116,12 @@ public struct Queue: Codable, Equatable, Sendable {
         inUseSince = now
     }
 
+    /// Whether every value is one that a change can set. The code relies on that.
+    var isPossible: Bool {
+        QueueChange.asks.contains(rules.askAt) && SwitchAtOptions.accepts(rules.leaveAt) && every.map(SwitchAtOptions.intervals.contains) ?? true
+            && !accounts.isEmpty && Set(accounts.map(\.id)).count == accounts.count
+    }
+
     var names: AccountNames { AccountNames(listed ?? []) }
     func name(_ id: AccountID) -> String { names.name(id) }
     func isInUse(_ entry: Entry) -> Bool { entry.id.isSame(as: inUse) }

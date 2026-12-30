@@ -114,13 +114,14 @@ public struct SwitchAt {
     }
 
     public func run(_ options: SwitchAtOptions, limits: LimitErrorSearch) -> SwitchAtOutcome {
+        let start = now()
         switch prepare(options) {
         case .failure(let outcome):
             return outcome
         case .success(let (options, until, accounts)):
             if options.dryRun { return dryRun(options, until, accounts) }
             log(Self.announcement(options, until))
-            return watch(options, until, firstReading: accounts, since: now(), limits)
+            return watch(options, until, firstReading: accounts, since: start, limits)
         }
     }
 
@@ -139,7 +140,7 @@ public struct SwitchAt {
     private typealias Prepared = (options: SwitchAtOptions, until: Date, accounts: [Account])
 
     private func prepare(_ named: SwitchAtOptions) -> Result<Prepared, SwitchAtOutcome> {
-        switch firstRead() {
+        switch named.dryRun ? reader.accounts() : firstRead() {
         case .failure(let failure):
             return .failure(SwitchAtOutcome(exit: .cannotRead, line: failure.message))
         case .success(let accounts):

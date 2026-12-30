@@ -37,7 +37,7 @@ public enum QueueTools {
     public static let showDescription = """
         Show the user's queue of accounts: the order, which one is in use, what is left, when each resets (local time), which comes next, an open question, \
         whether it is paused and why, the rules and the last switches. Use it whenever the user asks about the queue, the order of the accounts or what comes next, \
-        and show them the text. Changes nothing.
+        and show them the text. Changes no setting and switches nothing.
         """
     public static let changeDescription = """
         Change the user's queue of accounts. Only for a change that the user asked for in this conversation; call it with dryRun first when the user has not seen \
@@ -123,7 +123,7 @@ public enum QueueTools {
 
         var wrong: String?
         func value<T>(_ name: String, _ what: String, _ convert: (Any) -> T?) -> T? {
-            guard let raw = values[name], !(raw is NSNull) else { return nil }
+            guard let raw = values[name] else { return nil }
             let result = convert(raw)
             if result == nil, wrong == nil { wrong = "\(name) must be \(what)" }
             return result

@@ -116,10 +116,14 @@ public struct PendingProposal: Codable, Equatable, Sendable {
 }
 
 public enum StopFailureHook {
+    /// For the two reads together. Claude Code stops this hook after 8 s, and to end a cswap that hangs takes a second.
+    public static let readTime: TimeInterval = 6
+
     /// Handles a StopFailure event. Returns the stdout to print (a
     /// `terminalSequence` JSON on the session's first switch), or "".
-    public static func handle(error: String?, sessionID: String?, reader: Reader, store: PendingStore, queue: QueueHints? = nil, now: Date = Date()) -> String {
+    public static func handle(error: String?, sessionID: String?, reader: Reader, store: PendingStore, queue: QueueHints? = nil, now: Date = Date(), readTime: TimeInterval = readTime) -> String {
         guard error == "rate_limit", let sessionID else { return "" }
+        let reader = reader.within(readTime)
         store.sweep()
         let proposal: PendingProposal
         if let next = queue?.afterLimit(reader, now) {

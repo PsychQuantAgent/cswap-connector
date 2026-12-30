@@ -188,7 +188,7 @@ enum QueueText {
 
     // MARK: - JSON for the tools
 
-    static func json(_ queue: Queue, _ now: Date, trouble: String?) -> String {
+    static func json(_ queue: Queue, _ now: Date, trouble: String?, last: [SwitchRecord]) -> String {
         func some(_ value: Any?) -> Any { value ?? NSNull() }
         func time(_ date: Date?) -> Any { some(date.map(SwitchAt.timestamp)) }
         let accounts: [[String: Any]] = queue.accounts.enumerated().map { index, entry in
@@ -203,6 +203,7 @@ enum QueueText {
             "question": some(queue.question?.text), "newOrder": some(queue.newOrder?.text),
             "rules": ["askAt": queue.rules.askAt, "leaveAt": queue.rules.leaveAt, "goOnWithoutAnswer": queue.rules.goOnWithoutAnswer] as [String: Any],
             "switchesInTheLastHour": queue.switches.filter { $0 > now - 3600 }.count,
+            "lastSwitches": last.map { ["at": time($0.at), "from": queue.name($0.from), "to": queue.name($0.to)] },
         ] as [String: Any])
     }
 }

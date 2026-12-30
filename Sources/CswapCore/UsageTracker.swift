@@ -36,10 +36,10 @@ public struct UsageTracker: Sendable {
         return (result, UsageEstimate.make(store.readings(), store.log(), now: Date()))
     }
 
-    /// For `switch-at --status`: from what the watcher recorded.
-    public func statusLine(_ name: (AccountID) -> String) -> String? {
+    /// For `switch-at --status`: from what the watcher recorded. nil when another account is in use.
+    public func statusLine(_ account: AccountID, _ name: String) -> String? {
         let (_, estimate) = estimate(quick: false) {}
-        return estimate.map { "\(name($0.account)): \($0.text(AccountsBlock().format))" }
+        return estimate.flatMap { $0.account.isSame(as: account) ? "\(name): \($0.text(AccountsBlock().format))" : nil }
     }
 
     /// The body of `usage-update`.

@@ -61,7 +61,7 @@ public struct AccountsBlock: Sendable {
     }
 
     static func formatPercent(_ value: Double) -> String {
-        value.rounded() == value ? "\(Int(value))%" : String(format: "%.1f%%", value)
+        String(format: value.rounded() == value ? "%.0f%%" : "%.1f%%", value)
     }
 
     /// cswap writes ISO-8601 with up to microsecond fractions and an offset;
