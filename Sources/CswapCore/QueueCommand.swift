@@ -150,9 +150,12 @@ extension QueueSwitch {
 
     // MARK: - Changing
 
-    /// `consent` gets the text that the user has to agree to, when the change needs that, and returns why it was not agreed to.
-    /// The command asks nothing: who runs it has decided.
-    public func change(_ change: QueueChange, dryRun: Bool = false, consent: (String) -> String? = { _ in nil }) -> SwitchAtOutcome {
+    /// Gets the text that the user has to agree to, or nil when the change needs no agreement, and what it would be an
+    /// agreement to. Returns why it was not agreed to.
+    public typealias Consent = (_ text: String?, _ subject: String) -> String?
+
+    /// Without `consent` nothing is asked: who runs the command has decided.
+    public func change(_ change: QueueChange, dryRun: Bool = false, consent: Consent = { _, _ in nil }) -> SwitchAtOutcome {
         if let wrong = change.wrongNumber { return SwitchAtOutcome(exit: .badArguments, line: wrong) }
         if case .set = change, old.exists { return SwitchAtOutcome(exit: .agentFailed, line: OldRegistration.refusal) }
         // Nothing is created for a dry run or for a change to a queue that is not there.
@@ -161,7 +164,7 @@ extension QueueSwitch {
         return store.withLock(waiting: Self.wait, creating: true) { changeLocked(change, dryRun: false, consent) } ?? Self.busy
     }
 
-    private func changeLocked(_ change: QueueChange, dryRun: Bool, _ consent: (String) -> String?) -> SwitchAtOutcome {
+    private func changeLocked(_ change: QueueChange, dryRun: Bool, _ consent: Consent) -> SwitchAtOutcome {
         let time = now()
         var before: Queue?
         switch store.read() {
@@ -186,22 +189,31 @@ extension QueueSwitch {
         var current = before
         if let queue = before, !accounts.isEmpty { current = dryRun ? queue.noting(accounts, time).queue : look(queue, accounts, time).queue }
 
-        switch Queue.changing(current, change, accounts, recent: store.recentSwitches(time), time) {
+        let shown = before.flatMap { $0.state == .ended ? nil : $0.names }
+        switch Queue.changing(current, change, accounts, shown: shown, recent: store.recentSwitches(time), time) {
         case .failure(let refusal):
             if !dryRun, let current { commit(current, before: before) }
             return SwitchAtOutcome(exit: .badArguments, line: refusal.text)
-        case .success(let (next, notes)):
-            if !dryRun, let text = QueueText.agreement(from: current, to: next), let refusal = consent(text) {
+        case .success(let changed):
+            let next = changed.queue
+            if !dryRun, let refusal = consent(QueueText.agreement(from: current, to: next), Self.subject(changed.change, of: current)) {
                 return SwitchAtOutcome(exit: .badArguments, line: refusal)
             }
             let problem = dryRun ? nil : store(next, before: before)
             if let problem, !problem.stored { return SwitchAtOutcome(exit: .agentFailed, line: "nothing was changed: \(problem.text)") }
             func shown(_ queue: Queue?) -> String { queue.map { QueueText.show($0, time, trouble: trouble) } ?? "No queue." }
-            var parts = ["Before:\n\(shown(current))", "After:\n\(shown(next))"] + notes
+            var parts = ["Before:\n\(shown(current))", "After:\n\(shown(next))"] + changed.notes
             if dryRun { parts.append("This was a dry run: nothing is stored.") }
             if let problem { parts.append(problem.text) }
             return SwitchAtOutcome(exit: problem == nil ? .switched : .agentFailed, line: parts.joined(separator: "\n\n"))
         }
+    }
+
+    /// Everything that a yes to `change` depends on, with exact numbers. The usage and the resets are not part of it, and
+    /// neither is the order: the queue changes it after a reset, and when the user does, `edition` is another one.
+    private static func subject(_ change: QueueChange, of queue: Queue?) -> String {
+        guard let queue else { return "\(change)" }
+        return "\(change), \(queue.edition?.uuidString ?? "-"), \(queue.state), \(queue.once), \(queue.rules), \(queue.inUse.stored), \(queue.accounts.map(\.id.stored).sorted())"
     }
 
     struct Problem {

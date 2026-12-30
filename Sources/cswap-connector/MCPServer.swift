@@ -43,24 +43,24 @@ enum MCPServer {
     /// How long an answer to the dialog counts.
     private static let answerTime = Duration.seconds(3600)
 
-    private static func said(_ reply: CreateElicitation.Result, to text: String) -> DialogAnswer {
-        DialogAnswer(reply.action == .accept ? .yes : reply.action == .decline ? .no : .closed, to: text)
+    private static func said(_ reply: CreateElicitation.Result, about subject: String) -> DialogAnswer {
+        DialogAnswer(reply.action == .accept ? .yes : reply.action == .decline ? .no : .closed, about: subject)
     }
 
     /// Since protocol revision 2026-07-28 a server sends no requests: the client asks the user and repeats the call.
-    /// An older client gets the request during the call. The text that the user saw comes back in both.
+    /// An older client gets the request during the call. What the answer is about comes back in both.
     static func changeQueue(_ call: CallTool.Parameters, _ context: Server.HandlerContext) async -> CallTool.Result {
         let input = (try? JSONEncoder().encode(call.arguments ?? [:])) ?? Data()
         var answer: DialogAnswer?
-        if let reply = call.inputResponses?[dialog]?.elicitation, let text = call.requestState { answer = said(reply, to: text) }
+        if let reply = call.inputResponses?[dialog]?.elicitation, let subject = call.requestState { answer = said(reply, about: subject) }
 
         switch QueueTools.change(queueSwitch(), input: input, answer: answer) {
         case .done(let output): return result(output)
-        case .ask(let text):
+        case .ask(let asked):
             guard let elicitation = context.clientCapabilities?.elicitation, elicitation.form != nil || elicitation.url == nil else { break }
-            if context.isStateless { return .inputRequired(.requests([dialog: .elicitation(message: text)], requestState: text)) }
-            guard let reply = try? await context.requestElicitation(message: text),
-                  case .done(let output) = QueueTools.change(queueSwitch(), input: input, answer: said(reply, to: text)) else { break }
+            if context.isStateless { return .inputRequired(.requests([dialog: .elicitation(message: asked.text)], requestState: asked.subject)) }
+            guard let reply = try? await context.requestElicitation(message: asked.text),
+                  case .done(let output) = QueueTools.change(queueSwitch(), input: input, answer: said(reply, about: asked.subject)) else { break }
             return result(output)
         }
         return result(QueueTools.cannotAsk(input: input))

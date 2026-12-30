@@ -1,22 +1,32 @@
 import Foundation
 
-/// The user's answer in the dialog, with the text that they saw there.
+/// What the user has to agree to in a dialog.
+public struct Agreement: Equatable, Sendable {
+    /// What they see. Its numbers are rounded, so it does not tell every two changes apart.
+    public let text: String
+    /// What a yes counts for: this change of this queue.
+    public let subject: String
+}
+
+/// The user's answer in the dialog, with what it was an answer to.
 public struct DialogAnswer: Equatable, Sendable {
     public enum Reply: Sendable { case yes, no, closed }
 
     let reply: Reply
-    let text: String
+    let subject: String
 
-    public init(_ reply: Reply, to text: String) {
+    public init(_ reply: Reply, about subject: String) {
         self.reply = reply
-        self.text = text
+        self.subject = subject
     }
+
+    init(_ reply: Reply, to asked: Agreement) { self.init(reply, about: asked.subject) }
 }
 
-/// What a call of the change tool comes to: its result, or a text that the user must agree to first.
+/// What a call of the change tool comes to: its result, or what the user must agree to first.
 public enum ToolStep: Equatable, Sendable {
     case done(ToolOutput)
-    case ask(String)
+    case ask(Agreement)
 }
 
 /// The two tools for the queue. They use the code of the `queue` command, and neither can switch an account.
@@ -63,7 +73,7 @@ public enum QueueTools {
     }
 
     /// `input` is the JSON object of the arguments. After `.ask`, the same call with the user's `answer` ends it.
-    /// No lock is held in between, so the text is worked out again: only what the user saw is stored.
+    /// No lock is held in between, so the change is worked out again: only what the user said yes to is stored.
     public static func change(_ queue: QueueSwitch, input: Data, answer: DialogAnswer? = nil) -> ToolStep {
         func done(_ text: String, isError: Bool) -> ToolStep { .done(ToolOutput(texts: [text], isError: isError)) }
         switch parse(input) {
@@ -75,13 +85,13 @@ public enum QueueTools {
             case .closed: return done("The dialog was closed without an answer, so nothing was changed. \(byCommand(change))", isError: false)
             case .yes, nil: break
             }
-            var question: String?
-            let outcome = queue.change(change, dryRun: dryRun) { text in
+            var question: Agreement?
+            let outcome = queue.change(change, dryRun: dryRun) { text, subject in
                 guard let answer else {
-                    question = text
-                    return "not asked yet"
+                    question = text.map { Agreement(text: $0, subject: subject) }
+                    return question.map { _ in "not asked yet" }
                 }
-                return answer.text == text ? nil : "nothing was changed, because the queue changed while the dialog was open; show it to the user and ask again"
+                return answer.subject == subject ? nil : "nothing was changed, because the queue changed while the dialog was open; show it to the user and ask again"
             }
             return question.map { .ask($0) } ?? done(outcome.line, isError: outcome.exit != .switched)
         }

@@ -71,9 +71,13 @@ public struct Queue: Codable, Equatable, Sendable {
     var format = Queue.currentFormat
     /// Grows with every change, so that a reader can tell two states apart.
     var revision = 0
+    /// New after every change by the user, and not after one that the queue makes itself. A yes belongs to one of these.
+    var edition: UUID?
     var state = State.running
     /// Goes round once: an account that is left is dropped.
     var once = false
+    /// A stored email address fitted more than one account once. Only a new order says which one is meant.
+    var isUnclear: Bool?
     /// The end of a `switch-at`.
     var until: Date?
     var rules = Rules()

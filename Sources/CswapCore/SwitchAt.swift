@@ -208,7 +208,7 @@ public struct SwitchAt {
             // Each read creates Foundation process and pipe objects; free them now, since this can run for days.
             let reading = pending ?? autoreleasepool { reader.accounts() }
             pending = nil
-            if case .success(let accounts) = reading, failed.count > 0, accounts.one(options.toID)?.active == true {
+            if case .success(let accounts) = reading, failed.count > 0, accounts.uses(options.toID) {
                 return switched(options, failed.reached, failed.notice)
             }
             if ended { return deadline() }

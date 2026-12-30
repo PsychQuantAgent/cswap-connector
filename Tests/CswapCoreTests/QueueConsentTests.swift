@@ -10,10 +10,12 @@ struct QueueConsentTests {
         QueueTools.change(h.subject, input: Data(jsonString(input).utf8), answer: answer)
     }
 
-    /// The text of the dialog, or nil when the user is not asked.
-    func question(_ input: [String: Any]) -> String? {
-        if case .ask(let text) = change(input) { text } else { nil }
+    /// What the dialog asks, or nil when the user is not asked.
+    func asked(_ input: [String: Any]) -> Agreement? {
+        if case .ask(let asked) = change(input) { asked } else { nil }
     }
+
+    func question(_ input: [String: Any]) -> String? { asked(input)?.text }
 
     let goOn: [String: Any] = ["action": "rules", "goOnWithoutAnswer": true]
 
@@ -45,13 +47,13 @@ struct QueueConsentTests {
 
     @Test func `Only a yes to this text stores it`() throws {
         h.set()
-        let text = try #require(question(goOn))
-        for answer in [DialogAnswer(.no, to: text), DialogAnswer(.closed, to: text), DialogAnswer(.yes, to: "another text")] {
+        let asked = try #require(asked(goOn))
+        for answer in [DialogAnswer(.no, to: asked), DialogAnswer(.closed, to: asked), DialogAnswer(.yes, about: "something else")] {
             guard case .done(let output) = change(goOn, answer) else { Issue.record("asked again"); continue }
             #expect(output.texts[0].contains("nothing was changed"))
             #expect(h.queue?.rules.goOnWithoutAnswer == false && !h.agent.isRegistered)
         }
-        guard case .done(let output) = change(goOn, DialogAnswer(.yes, to: text)) else { return #expect(Bool(false)) }
+        guard case .done(let output) = change(goOn, DialogAnswer(.yes, to: asked)) else { return #expect(Bool(false)) }
         #expect(!output.isError && output.texts[0].contains("switches accounts without asking"))
         #expect(h.queue?.rules.goOnWithoutAnswer == true && h.agent.isRegistered)
     }
@@ -59,20 +61,20 @@ struct QueueConsentTests {
     // spectra-scenario: usage-mcp-tools / The queue changes while the dialog is open / Another order in between
     @Test func `Another order than the one in the dialog is not agreed to`() throws {
         h.set()
-        let text = try #require(question(goOn))
+        let asked = try #require(asked(goOn))
         #expect(h.subject.change(.move(c, place: 2)).exit == .switched)
-        guard case .done(let output) = change(goOn, DialogAnswer(.yes, to: text)) else { return #expect(Bool(false)) }
+        guard case .done(let output) = change(goOn, DialogAnswer(.yes, to: asked)) else { return #expect(Bool(false)) }
         #expect(output.isError && output.texts[0].contains("while the dialog was open"))
         #expect(h.queue?.emails == [a, c, b] && h.queue?.rules.goOnWithoutAnswer == false)
     }
 
     @Test func `A new reading while the dialog is open does not matter`() throws {
         h.set()
-        let text = try #require(question(goOn))
+        let asked = try #require(asked(goOn))
         h.used[a] = 61
         h.pass(minutes: 3)
         h.subject.note(h.list)
-        guard case .done(let output) = change(goOn, DialogAnswer(.yes, to: text)) else { return #expect(Bool(false)) }
+        guard case .done(let output) = change(goOn, DialogAnswer(.yes, to: asked)) else { return #expect(Bool(false)) }
         #expect(!output.isError && h.queue?.rules.goOnWithoutAnswer == true)
     }
 
@@ -110,11 +112,11 @@ struct QueueConsentTests {
         h.subject.note(h.list)
         #expect(h.queue?.state == .paused)
         let resume: [String: Any] = ["action": "resume"]
-        let text = try #require(question(resume))
-        #expect(text.contains("\nOrder: \(a), \(b), \(c) (in use)\n") && h.queue?.state == .paused)
-        guard case .done = change(resume, DialogAnswer(.no, to: text)) else { return #expect(Bool(false)) }
+        let asked = try #require(asked(resume))
+        #expect(asked.text.contains("\nOrder: \(a), \(b), \(c) (in use)\n") && h.queue?.state == .paused)
+        guard case .done = change(resume, DialogAnswer(.no, to: asked)) else { return #expect(Bool(false)) }
         #expect(h.queue?.state == .paused)
-        guard case .done(let output) = change(resume, DialogAnswer(.yes, to: text)) else { return #expect(Bool(false)) }
+        guard case .done(let output) = change(resume, DialogAnswer(.yes, to: asked)) else { return #expect(Bool(false)) }
         #expect(!output.isError && h.queue?.state == .running)
         #expect(QueueTools.cannotAsk(input: Data(jsonString(resume).utf8)).texts[0].contains("`queue resume`"))
     }
@@ -132,8 +134,8 @@ struct QueueConsentTests {
 
     @Test func `Going on is agreed to while the queue is paused, and once more when it is resumed`() throws {
         h.set { $0.stop("x", start) }
-        let text = try #require(question(goOn))
-        guard case .done = change(goOn, DialogAnswer(.yes, to: text)) else { return #expect(Bool(false)) }
+        let asked = try #require(asked(goOn))
+        guard case .done = change(goOn, DialogAnswer(.yes, to: asked)) else { return #expect(Bool(false)) }
         #expect(h.queue?.rules.goOnWithoutAnswer == true && h.queue?.state == .paused)
         #expect(question(["action": "move", "account": c, "position": 2]) == nil, "a paused queue switches nothing")
         #expect(question(["action": "resume"]) != nil)

@@ -8,7 +8,7 @@ extension QueueSwitch {
         func no(_ why: String) -> SwitchAtOutcome { SwitchAtOutcome(exit: .agentFailed, line: why) }
         if old.exists { return no(OldRegistration.refusal) }
         let options: SwitchAtOptions
-        switch named.resolved(in: accounts) {
+        switch named.accounts == nil ? named.resolved(in: accounts) : .success(named) {
         case .failure(let error): return SwitchAtOutcome(exit: .badArguments, line: error.message)
         case .success(let found): options = found
         }

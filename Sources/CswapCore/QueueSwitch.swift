@@ -92,7 +92,7 @@ public struct QueueSwitch: Sendable {
             }
             let time = now()
             let queue = look(stored, accounts, time).queue
-            switch queue.target(account, time) {
+            switch queue.target(account, shown: stored.names, time) {
             case .failure(let refusal):
                 commit(queue, before: stored)
                 return refusal
@@ -185,10 +185,10 @@ extension Queue {
     }
 
     /// The account that the user means, or why no switch to it is made now.
-    func target(_ text: String, _ now: Date) -> Result<AccountID, SwitchAtOutcome> {
+    func target(_ text: String, shown: AccountNames, _ now: Date) -> Result<AccountID, SwitchAtOutcome> {
         if let closed { return .failure(closed) }
         let id: AccountID
-        switch names.find(text) {
+        switch names.find(text, shown: shown) {
         case .failure(.unclear(let why)): return .failure(Self.no("\(text) \(why)", .badArguments))
         case .failure(.unknown): id = AccountID(email: text)
         case .success(let found): id = found

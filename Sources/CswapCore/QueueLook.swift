@@ -18,7 +18,7 @@ extension Queue {
         // No active account means that cswap could not tell, not that someone switched.
         if let active = list.active?.id {
             if !active.isSame(as: next.inUse) {
-                if let attempt = next.attempt, active.isSame(as: attempt.to), attempt.failed == nil || now < attempt.at + Self.lateSwitch {
+                if let attempt = next.attempt, list.uses(attempt.to), attempt.failed == nil || now < attempt.at + Self.lateSwitch {
                     made = attempt
                     next.confirm(attempt)
                 } else {
@@ -40,13 +40,16 @@ extension Queue {
         listed = list.map(ListedAccount.init) + gone.map { var old = $0; old.number = nil; return old }
     }
 
-    /// The accounts that are stored without an organization, although cswap has more than one with their email address.
-    private func unclear(in list: [Account]) -> [AccountID] {
-        (accounts.map(\.id) + [inUse]).filter { $0.organization == nil && Set(list.matching($0).map(\.id)).count > 1 }
-    }
-
-    /// A file from before has only the email addresses.
+    /// A file from before has only the email addresses. Once two accounts have one of them, it is never known again which one was meant.
     private mutating func takeOverIdentities(from list: [Account], _ now: Date) {
+        guard isUnclear != true else { return }
+        if let unclear = (accounts.map(\.id) + [inUse]).first(where: { $0.organization == nil && Set(list.matching($0).map(\.id)).count > 1 }) {
+            isUnclear = true
+            if state == .running {
+                stop("\(unclear.email) fits more than one account in cswap now, and the queue does not know which one is meant; set the order again with their numbers", now)
+            }
+            return
+        }
         func known(_ id: AccountID) -> AccountID { id.organization == nil ? list.one(id)?.id ?? id : id }
         for index in accounts.indices { accounts[index].id = known(accounts[index].id) }
         inUse = known(inUse)
@@ -55,14 +58,6 @@ extension Queue {
             self.attempt?.to = known(attempt.to)
         }
         if let question { self.question?.to = known(question.to) }
-        if state == .running, let unclear = unclear(in: list).first {
-            stop("\(unclear.email) fits more than one account in cswap now, and the queue does not know which one is meant; set the order again with their numbers", now)
-        }
-    }
-
-    /// Why the queue cannot go on before its order is set again, or nil.
-    func mustBeSetAgain(_ list: [Account]) -> String? {
-        unclear(in: list).first.map { "\($0.email) fits more than one account, so set the order again with their numbers: `queue set <number> <number> …`" }
     }
 
     // MARK: - Which account is in use

@@ -68,7 +68,7 @@ extension AccountSwitcher {
         case .failure(let failure):
             return Attempt(error: "no reading, \(failure.message)\(detail)", accounts: nil, exited: reply.exited)
         case .success(let accounts):
-            if accounts.one(to)?.active == true { return Attempt(error: nil, accounts: accounts, exited: reply.exited) }
+            if accounts.uses(to) { return Attempt(error: nil, accounts: accounts, exited: reply.exited) }
             let active = accounts.active.map { AccountNames(accounts).name($0.id) } ?? "no account"
             return Attempt(error: "\(active) is \(accounts.active?.id == before.active?.id ? "still " : "")active\(detail)", accounts: accounts, exited: reply.exited)
         }

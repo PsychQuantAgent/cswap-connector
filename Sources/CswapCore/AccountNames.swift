@@ -52,6 +52,13 @@ extension [Account] {
         let found = matching(id)
         return found.count == 1 ? found[0] : nil
     }
+
+    /// Whether this account, and no other one, is certainly in use. A row without an organization can be another account
+    /// with the same email address, so it does not count for one whose organization is known.
+    func uses(_ id: AccountID) -> Bool {
+        guard let account = one(id), account.active == true else { return false }
+        return id.organization == nil || account.organizationUuid != nil
+    }
 }
 
 /// What a name is made of. The queue keeps it, so that it can name its accounts without cswap.
@@ -94,7 +101,8 @@ struct AccountNames: Equatable {
         case unclear(String)
     }
 
-    /// `text` is a number of cswap, an alias, an email address, or a name from `name`.
+    /// `text` is a number of cswap, an alias, an email address, or a name from `name`. An alias cannot be taken for one of
+    /// the others: cswap allows no "@" in it, and not only digits.
     func find(_ text: String) -> Result<AccountID, Miss> {
         let ways: [(ListedAccount) -> Bool] = [
             { $0.number.map(String.init) == text }, { $0.alias.map { $0.lowercased() == text.lowercased() } ?? false },
@@ -113,9 +121,18 @@ struct AccountNames: Equatable {
         return .success(first.id)
     }
 
+    /// The same for a name that the user has from `shown`, the names of the last look. That is what they mean.
+    func find(_ text: String, shown: AccountNames?) -> Result<AccountID, Miss> {
+        let found = find(text)
+        guard case .success(let meant)? = shown?.find(text) else { return found }
+        guard case .success(let now) = found else { return all.contains { $0.id == meant } ? .success(meant) : found }
+        guard !now.isSame(as: meant) else { return found }
+        return .failure(.unclear("was \(shown?.name(meant) ?? meant.email) and is \(name(now)) now, because the numbers have changed; look at them again with `queue show`"))
+    }
+
     /// `label` says what was named, for the error.
-    func find(_ text: String, as label: String) -> Result<AccountID, SwitchAtArgumentError> {
-        find(text).mapError {
+    func find(_ text: String, as label: String, shown: AccountNames? = nil) -> Result<AccountID, SwitchAtArgumentError> {
+        find(text, shown: shown).mapError {
             switch $0 {
             case .unknown: SwitchAtArgumentError(message: "\(label) \(text) is not in `cswap list`")
             case .unclear(let why): SwitchAtArgumentError(message: "\(label) \(text) \(why)")

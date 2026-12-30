@@ -153,7 +153,6 @@ enum QueueText {
     // MARK: - The dialog
 
     /// What the user has to confirm, or nil when the queue can do no more by itself after the change than before.
-    /// It has no usage and no time, so the same agreement always has the same text.
     static func agreement(from before: Queue?, to after: Queue?) -> String? {
         guard let after, after.needsAgent, allowsMore(after, than: before) else { return nil }
         let leaves = after.rules.leaveAt < LeaveRule.limit ? percent(after.rules.leaveAt) : "the limit"
