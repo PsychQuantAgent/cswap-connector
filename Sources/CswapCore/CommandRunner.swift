@@ -31,7 +31,7 @@ public struct ProcessRunner: CommandRunner {
         self.searchPath = searchPath
     }
 
-    func resolve(_ executable: String) -> URL? {
+    public func resolve(_ executable: String) -> URL? {
         if executable.contains("/") {
             return FileManager.default.isExecutableFile(atPath: executable) ? URL(fileURLWithPath: executable) : nil
         }

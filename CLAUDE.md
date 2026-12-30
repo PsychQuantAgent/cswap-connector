@@ -28,3 +28,10 @@ discuss? → propose → apply ⇄ ingest → verify / review → archive
 Changes can be parked（暫存）— temporarily moved out of `docs/spectra/changes/`. Parked changes won't appear in `spectra list` but can be found with `spectra list --parked`. To restore: `spectra unpark <name>`. The `/spectra-apply` and `/spectra-ingest` skills disclose parking and restore when the named operation is already explicitly requested; respect a known refusal, otherwise ask for missing authorization.
 
 <!-- SPECTRA:END -->
+
+## Testing without switching accounts
+
+Frequent account switching can get accounts flagged.
+
+- Tests and manual checks never run a real `cswap switch`, `cswap run` or `cswap auto`. Use the fakes in `Tests/CswapCoreTests/`: `ScriptedCswap`, `PlanHarness`, or a script named `cswap` in a temporary folder that is first on `PATH`.
+- Read from the real cswap (`cswap list --json`, or `switch-at --dry-run`) only when a fake cannot answer the question, and then once, not after every change.

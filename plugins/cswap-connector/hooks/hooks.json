@@ -4,7 +4,7 @@
       {
         "matcher": "startup|resume|clear|compact|fork",
         "hooks": [
-          { "type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/bin/cswap-connector-wrapper.sh session-context", "timeout": 8 }
+          { "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/cswap-connector-wrapper.sh\" session-context", "timeout": 8 }
         ]
       }
     ],
@@ -12,14 +12,21 @@
       {
         "matcher": "rate_limit",
         "hooks": [
-          { "type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/bin/cswap-connector-wrapper.sh stop-failure", "timeout": 8 }
+          { "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/cswap-connector-wrapper.sh\" stop-failure", "timeout": 8 }
+        ]
+      }
+    ],
+    "PostToolBatch": [
+      {
+        "hooks": [
+          { "type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/bin/cswap-connector-wrapper.sh", "args": ["switch-notice"], "timeout": 5 }
         ]
       }
     ],
     "UserPromptSubmit": [
       {
         "hooks": [
-          { "type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/bin/cswap-connector-wrapper.sh pending-hint", "timeout": 5 }
+          { "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/cswap-connector-wrapper.sh\" pending-hint", "timeout": 5 }
         ]
       }
     ]
