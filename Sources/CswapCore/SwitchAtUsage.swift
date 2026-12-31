@@ -12,7 +12,8 @@ extension SwitchAt {
     tries again after 1, 2, 5 and then every 10 minutes, because frequent switching
     can get accounts flagged. For the same reason it comes at least 3 minutes after
     the last switch that this plugin made, also when it is not known whether that one
-    worked. The switch affects every Claude Code session on this machine. Per-model windows (such as Fable) are not counted.
+    worked. The switch affects every Claude Code session on this machine. Per-model
+    windows (such as Fable) are not counted.
 
     --at 100 means that the limit was reached, not the percentage that is shown: the
     account shows at least 99, and Claude Code's session logs on this Mac hold the error
