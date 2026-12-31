@@ -10,8 +10,9 @@ extension Queue {
                         recent: [Date], _ now: Date) -> Result<Queue?, QueueRefusal> {
         func no(_ text: String) -> Result<Queue?, QueueRefusal> { .failure(QueueRefusal(text: text)) }
         let running = undoable(current)
-        guard running?.edition == last.edition else {
-            guard running == nil else { return no("a session with an older version of the plugin has changed the queue since then, so the last change cannot be taken back") }
+        // The second one: the program was stopped after it had stored the limits, and before the queue.
+        guard running?.edition == last.edition || running != nil && running?.edition == last.queue?.edition else {
+            guard running == nil else { return no("the queue has changed since the last change that can be taken back, for example by a session with an older version of the plugin") }
             // The limits have outlived the queue.
             return last.accounts == limits ? no("the queue has ended since then; set a new one with `queue set`") : .success(current)
         }

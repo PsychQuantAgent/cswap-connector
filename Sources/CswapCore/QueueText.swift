@@ -69,14 +69,32 @@ enum QueueText {
     /// After a sentence that says how much was used. `limit` is nil when it was not reached.
     static func ownLimit(_ limit: Double?) -> String { limit.map { ", and its own limit is \(percent($0))" } ?? "" }
 
-    /// The limits while there is no queue, or nil.
-    static func limits(_ limits: [AccountLimits.Entry], _ now: Date) -> String? {
-        let each = limits.compactMap { $0.current(nil, now) }.map { entry -> String in
+    /// The limits of accounts that no line of the queue shows.
+    static func outside(_ queue: Queue?, _ limits: [AccountLimits.Entry]) -> [AccountLimits.Entry] {
+        guard let queue, queue.state != .ended else { return limits }
+        return limits.filter { limit in !queue.accounts.contains { $0.id == limit.account || limit.account.organization == nil && $0.id.isSame(as: limit.account) } }
+    }
+
+    /// `accounts` is empty when cswap was not read. Then the names are those of the queue, or from when a limit was set.
+    static func limits(_ limits: [AccountLimits.Entry], _ accounts: [Account], outside queue: Queue?, _ now: Date) -> String? {
+        let isLive = queue.map { $0.state != .ended } ?? false, names = accounts.isEmpty && isLive ? queue?.names ?? AccountNames([ListedAccount]()) : AccountNames(accounts)
+        let each = limits.compactMap { $0.current(accounts.one($0.account)?.weeklyReset(now), now) }.map { entry -> String in
             let skip = entry.isSkipped ? entry.until.map { "skipped until \(time($0, now: now))" } : nil
             let texts = [entry.always?.text, entry.week.map { "\($0.text) this week" }, skip].compactMap(\.self)
-            return "\(entry.name ?? entry.account.email) \(texts.joined(separator: ", "))"
+            return "\(names.listed(entry.account) == nil ? entry.name ?? entry.account.email : names.name(entry.account)) \(texts.joined(separator: ", "))"
         }
-        return each.isEmpty ? nil : "Limits of single accounts, which stay: \(each.joined(separator: "; "))."
+        let what = isLive ? "Limits of accounts outside the queue" : "Limits of single accounts, which stay"
+        return each.isEmpty ? nil : "\(what): \(each.joined(separator: "; "))."
+    }
+
+    /// The account in use has reached its own limit, and there is nothing to ask.
+    static func stuck(_ queue: Queue, _ entry: Queue.Entry, _ limit: Double, _ now: Date) -> String {
+        "\(queue.name(entry.id)) has used \(percent(entry.used7d ?? 0)) of its week\(ownLimit(limit)). \(noOther(queue, now)) It stays in use. You can name one of them all the same, or change a limit."
+    }
+
+    static func noOther(_ queue: Queue, _ now: Date) -> String {
+        let each = queue.accounts.filter { !queue.isInUse($0) }.map { "\(queue.name($0.id)) (\(queue.obstacle(of: $0, now) ?? "free"))" }
+        return "No other account of the queue is offered now: \(each.joined(separator: ", "))."
     }
 
     // MARK: - Reasons, each a sentence for the question
@@ -203,10 +221,13 @@ enum QueueText {
     private static func nextQuestion(_ queue: Queue, _ now: Date) -> String? {
         guard !queue.isSingleSwitch, let current = queue.current else { return nil }
         var points: [String] = []
-        if let point = queue.asksAt(current, now).first(where: { $0 > current.askedAt ?? 0 }) { points.append("\(queue.name(current.id)) at \(percent(point))") }
+        if let point = queue.asksAt(current, now).first(where: { $0 > current.askedAt ?? 0 }) { points.append("\(queue.name(current.id)) \(current.used7d ?? 0 >= point && queue.next(now) == nil ? "as soon as another account is offered" : "at \(percent(point))")") }
         if let limit = current.resetsAt {
-            let times = queue.accounts.filter { !queue.isInUse($0) && queue.skippedUntil($0, now) == nil && ($0.resetsAt ?? limit) + Queue.sameReset < limit }.compactMap { entry -> (Date, String)? in
-                let point = Queue.Point.expiring.first { entry.resetsAt! - $0.hours * 3600 > now && !entry.asked.contains($0.name) }
+            let times = queue.accounts.filter { !queue.isInUse($0) && ($0.resetsAt ?? limit) + Queue.sameReset < limit }.compactMap { entry -> (Date, String)? in
+                let point = Queue.Point.expiring.first { point in
+                    let then = entry.resetsAt! - point.hours * 3600
+                    return then > now && !entry.asked.contains(point.name) && !queue.isKeptBack(entry, then)
+                }
                 return point.map { (entry.resetsAt! - $0.hours * 3600, "\(queue.name(entry.id)) \($0.name) before its reset (\(time(entry.resetsAt! - $0.hours * 3600, now: now)))") }
             }
             if let first = times.min(by: { $0.0 < $1.0 }) { points.append(first.1) }
@@ -235,10 +256,11 @@ enum QueueText {
         let limits = after.accounts.map { limitInDialog($0, after, now) }, hasLimits = after.hasOwnLimits
         let question = hasLimits ? "Let the queue switch accounts without asking you, at \(leaves) or the limits below?" : "Let the queue switch accounts on this Mac without asking you, at \(leaves)?"
         if let (entry, old) = onlyLimit(from: before, to: after, now) {
+            let others = zip(zip(shortNames(after, if: true), after.accounts), limits).filter { $0.0.1.id != entry.id }.compactMap { one, limit in limit.map { "\(one.0) \($0)" } }
             return """
                 \(question)
                 \(after.name(entry.id)): \(limitInDialog(entry, after, now) ?? "no limit of its own"). Before: \(old ?? "no limit of its own")
-                The order and the rest stay. This holds until you change it.
+                \(others.isEmpty ? "The order and the rest stay." : "The rest stays: \(others.joined(separator: ", ")).") This holds until you change it.
                 """
         }
         let names = zip(shortNames(after, if: limits.contains { $0 != nil }), zip(after.accounts, limits)).map { name, account in
@@ -269,13 +291,14 @@ enum QueueText {
         return [own.isSkipped ? "skipped" : nil, limit].compactMap(\.self).joined(separator: " ")
     }
 
-    /// With the limits there is no room for whole addresses, so only what tells the accounts apart.
+    /// With the limits there is no room for whole addresses, so only what tells an account from the others of cswap.
     private static func shortNames(_ queue: Queue, if isLong: Bool) -> [String] {
-        let whole = queue.accounts.map { queue.name($0.id) }
-        let short = whole.map { name in name.split(separator: "@", maxSplits: 1).first.map { String($0) + name.drop { $0 != " " } } ?? name }
-        // Also among the accounts that are not in the queue, so that it is clear which one is meant.
+        func local(_ email: String) -> Substring { email.prefix { $0 != "@" } }
         let all = Set(queue.names.all.map(\.id.email) + queue.accounts.map(\.id.email))
-        return isLong && Set(all.map { $0.prefix { $0 != "@" } }).count == all.count ? short : whole
+        return queue.accounts.map { entry in
+            let whole = queue.name(entry.id), part = local(entry.id.email)
+            return isLong && all.filter { local($0) == part }.count == 1 ? String(part) + whole.dropFirst(entry.id.email.count) : whole
+        }
     }
 
     /// `after` is set to go on without an answer. Both come from the same look, so what the queue itself has moved
@@ -304,7 +327,7 @@ enum QueueText {
 
     // MARK: - JSON for the tools
 
-    static func json(_ queue: Queue, _ now: Date, trouble: String?, last: [SwitchRecord]) -> String {
+    static func json(_ queue: Queue, _ now: Date, trouble: String?, last: [SwitchRecord], otherLimits: String? = nil) -> String {
         func some(_ value: Any?) -> Any { value ?? NSNull() }
         func time(_ date: Date?) -> Any { some(date.map(SwitchAt.timestamp)) }
         let accounts: [[String: Any]] = queue.accounts.enumerated().map { index, entry in
@@ -317,7 +340,7 @@ enum QueueText {
         return jsonString([
             "accounts": accounts, "state": queue.state.rawValue, "why": some(queue.stopped?.text), "once": queue.once,
             "inUse": queue.name(queue.inUse), "next": some(queue.next(now).flatMap { $0.hasReset(now) ? nil : queue.name($0.id) }), "usageReadAt": time(queue.readAt), "usageNotNewerBecause": some(trouble),
-            "question": some(queue.question?.text), "newOrder": some(queue.newOrder?.text),
+            "otherLimits": some(otherLimits), "question": some(queue.question?.text), "newOrder": some(queue.newOrder?.text),
             "rules": ["askAt": queue.rules.askAt, "leaveAt": queue.rules.leaveAt, "goOnWithoutAnswer": queue.rules.goOnWithoutAnswer] as [String: Any],
             "switchesInTheLastHour": queue.switches.filter { $0 > now - 3600 }.count,
             "lastSwitches": last.map { ["at": time($0.at), "from": queue.name($0.from), "to": queue.name($0.to)] },

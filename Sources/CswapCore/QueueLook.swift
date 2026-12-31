@@ -197,7 +197,7 @@ extension Queue {
         // After a read that failed, the wait begins now, whatever the old usage would ask.
         guard isFresh(now), let readAt else { return now + Self.lookEvery }
         var copy = self
-        return copy.ask(now) != nil ? now : readAt + Self.lookEvery
+        return copy.ask(now) != nil || copy.tellStuck(now) != nil ? now : readAt + Self.lookEvery
     }
 
     /// Whether the stored usage still counts for a question.
@@ -223,6 +223,7 @@ extension Queue.Entry {
         resetsAt = reset
         asked = []
         askedAt = nil
+        toldAt = nil
     }
 }
 

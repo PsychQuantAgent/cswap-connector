@@ -155,13 +155,13 @@ extension QueueSwitch {
         func only(_ text: String, _ state: String) -> (text: String, json: String) { (text, jsonString(["state": state, "text": text])) }
         let stored: Queue
         switch store.read() {
-        case .none: return only(QueueText.howToBegin + (limitsText.map { "\n\($0)" } ?? "") + (old.refusal().map { "\n\(QueueText.capitalized($0))." } ?? ""), "none")
+        case .none: return only(QueueText.howToBegin + (otherLimits(nil).map { "\n\($0)" } ?? "") + (old.refusal().map { "\n\(QueueText.capitalized($0))." } ?? ""), "none")
         case .unreadable(let why): return only(Self.unreadable(why).line, "unreadable")
         case .queue(let queue): stored = queue
         }
         let time = now()
         var queue = stored, trouble: String?
-        if stored.state != .ended, store.isOpen(stored, time) || stored.readAt.map({ time.timeIntervalSince($0) > Self.fresh }) ?? true {
+        if stored.state != .ended, store.isOpen(stored, time) || stored.isStoredForOlder || stored.readAt.map({ time.timeIntervalSince($0) > Self.fresh }) ?? true {
             switch reader.accounts() {
             case .failure(let failure): trouble = failure.message
             // When the lock is not free, someone else brings the file up to date.
@@ -169,13 +169,24 @@ extension QueueSwitch {
             }
         }
         var text = QueueText.show(queue, time, trouble: trouble)
+        let other = otherLimits(queue)
+        if let other { text += "\n\(other)" }
+        if queue.needsAgent, !agent.isRegistered { text += "\nIt does not switch by itself now, because its LaunchAgent is missing. The next session start brings it back." }
         let last = store.lastSwitches(5)
         if let line = QueueText.lastSwitches(last, queue.names, time) { text += "\n\(line)" }
         if queue.state == .ended { text += "\n\(QueueText.howToBegin)" }
-        return (text, QueueText.json(queue, time, trouble: trouble, last: last))
+        return (text, QueueText.json(queue, time, trouble: trouble, last: last, otherLimits: other))
     }
 
-    private var limitsText: String? { (try? store.readLimits().get()).flatMap { QueueText.limits($0.accounts, now()) } }
+    /// The limits that the lines of the queue do not show: of accounts outside it, or all when there is none.
+    /// Without a queue only cswap knows how the accounts are called now, and whether their week is over.
+    private func otherLimits(_ queue: Queue?) -> String? {
+        let other = QueueText.outside(queue, (try? store.readLimits().get().accounts) ?? [])
+        guard !other.isEmpty else { return nil }
+        // A queue has the names from its last look, and one that has ended looks no more.
+        let isLive = queue.map { $0.state != .ended } ?? false
+        return QueueText.limits(other, isLive ? [] : (try? reader.accounts().get()) ?? [], outside: queue, now())
+    }
 
     // MARK: - Changing
 
@@ -235,7 +246,8 @@ extension QueueSwitch {
             if !dryRun { (problem, noUndo) = store(changed, current: current, before: before, limits, time) }
             if let problem, !problem.stored { return SwitchAtOutcome(exit: .agentFailed, line: "nothing was changed: \(problem.text)") }
             func shown(_ queue: Queue?, _ limits: [AccountLimits.Entry]) -> String {
-                queue.map { QueueText.show($0, time, trouble: trouble) } ?? (["No queue."] + [QueueText.limits(limits, time)].compactMap(\.self)).joined(separator: "\n")
+                ([queue.map { QueueText.show($0, time, trouble: trouble) } ?? "No queue."]
+                    + [QueueText.limits(QueueText.outside(queue, limits), accounts, outside: queue, time)].compactMap(\.self)).joined(separator: "\n")
             }
             var parts = ["Before:\n\(shown(current, limits.accounts))", "After:\n\(shown(next, changed.limits))"] + changed.notes + [noUndo].compactMap(\.self)
             if dryRun { parts.append("This was a dry run: nothing is stored.") }
@@ -250,9 +262,9 @@ extension QueueSwitch {
         var change = "\(changed.change), \(limits.accounts)"
         switch changed.change {
         case .undo: change += ", \(limits.last?.id.uuidString ?? "-")"
-        // The week that is meant. cswap can report its end some seconds apart.
+        // The week that is meant, by its number. cswap can report its end some seconds apart.
         case .limit(let account, .some, week: true):
-            change += ", \(changed.limits.of(AccountID(stored: account))?.until.map { Int(($0.timeIntervalSinceReferenceDate / Queue.sameReset).rounded()) } ?? 0)"
+            change += ", \(changed.limits.of(AccountID(stored: account))?.until.map { Int($0.timeIntervalSinceReferenceDate / Queue.week) } ?? 0)"
         default: break
         }
         guard let queue else { return change }
@@ -290,7 +302,7 @@ extension QueueSwitch {
         let problem = next == nil && before == nil ? nil : store(next, before: before)
         guard problem?.stored == false else {
             // The report of its end is not true any more.
-            if changed.change == .undo, old == nil, new?.once == true { reports.takeBack() }
+            if changed.change == .undo, old == nil, let new, new.once { reports.takeBack(about: new.title) }
             return (problem, noUndo)
         }
         if isNew, noUndo == nil, let error = store.save(limits), let problem {

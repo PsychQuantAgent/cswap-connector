@@ -29,6 +29,10 @@ public struct EndReports: Sendable {
 
     /// The run goes on, because its end could not be stored.
     func takeBack() { unlink(url.path) }
+    /// Only the report about this run, and not one of a later run.
+    func takeBack(about title: String) {
+        if let text = try? String(contentsOf: url, encoding: .utf8), text.contains(" \(title) ") { takeBack() }
+    }
 
     /// Keeps the first report of a run: one that is started again after its end knows less.
     func write(_ text: String) {

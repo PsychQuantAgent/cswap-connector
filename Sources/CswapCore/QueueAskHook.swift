@@ -24,7 +24,7 @@ public struct QueueAskHook: Sendable {
             sessions: WorkingSessions(), isScript: environment["CLAUDE_CODE_ENTRYPOINT"]?.hasPrefix("sdk") == true)
     }
 
-    private enum Line { case question(Queue.Question, goesOnAt: String?), notice(QueueHints.Topic, at: Date, String), unreadable(String) }
+    private enum Line { case question(Queue.Question, goesOnAt: String?), said(String), notice(QueueHints.Topic, at: Date, String), unreadable(String) }
 
     /// Returns the output of the hook, or "".
     public func handle(_ input: HookInput) -> String {
@@ -36,6 +36,8 @@ public struct QueueAskHook: Sendable {
         case .question(let question, let rule):
             hints.showed(.question, question.at, in: session)
             text = QueueText.line(question.text, working: sessions.count(without: session), asking: true, goesOnAt: rule)
+        case .said(let what):
+            text = QueueText.line(what, working: nil, asking: false)
         case .notice(let topic, let at, let notice):
             hints.showed(topic, at, in: session)
             text = QueueText.line(notice, working: nil, asking: false)
@@ -72,7 +74,7 @@ public struct QueueAskHook: Sendable {
             next.markTold()
         } else {
             let rule = next.rules.goOnWithoutAnswer ? next.leavesAt(time) : nil
-            line = next.ask(time).map { .question($0, goesOnAt: rule) }
+            line = next.ask(time).map { .question($0, goesOnAt: rule) } ?? next.tellStuck(time).map { .said($0) }
         }
         return queue.commit(next, before: stored) == nil ? line : nil
     }
@@ -164,16 +166,22 @@ public struct QueueHints: Sendable {
     }
 
     /// StopFailure: the next account of the queue, or nil when cswap's own choice is to be proposed.
-    func afterLimit(_ reader: Reader, _ now: Date) -> (number: Int, name: String, text: String)? {
+    func afterLimit(_ reader: Reader, _ now: Date) -> (number: Int, name: String, text: String, isProposal: Bool)? {
         guard let stored = store.queue, stored.state == .running else { return nil }
         let accounts = (try? reader.accounts().get()) ?? []
         let queue = accounts.isEmpty ? stored : stored.noting(accounts, now, line: store.line(of: stored.attempt)).queue
-        guard queue.state == .running, let id = queue.next(now)?.id else { return nil }
+        guard queue.state == .running else { return nil }
+        guard let id = queue.next(now)?.id else {
+            // cswap does not know what the user has set for single accounts, so its own choice could be one that they keep back.
+            guard !queue.isSingleSwitch, queue.accounts.contains(where: { !queue.isInUse($0) && queue.isKeptBack($0, now) }) else { return nil }
+            let text = "cswap queue: a limit stopped this session. \(QueueText.noOther(queue, now)) Tell the user. \(ProposalText.consentSentence) If they name one of these accounts all the same, run \(command("queue switch <account>")). \(ProposalText.ownWords)"
+            return (0, queue.name(queue.inUse), text, false)
+        }
         let number = accounts.one(id)?.number ?? 0, name = queue.name(id)
         let text = queue.rules.goOnWithoutAnswer
             ? "cswap queue: a limit stopped this session. The queue may switch to \(name) by itself at \(queue.leavesAt(now)), as the user has set it. Do not switch now."
             : "cswap queue: a limit stopped this session. Next in the queue is \(name). Ask the user. If they agree, run \(command("queue switch \(shellWord(name))")). \(ProposalText.consentSentence) \(ProposalText.ownWords)"
-        return (number, name, text)
+        return (number, name, text, true)
     }
 }
 

@@ -410,13 +410,15 @@ struct AccountLimitTests {
     // MARK: - An open question
 
     // spectra-scenario: account-limits / An open question / Another account instead
-    @Test(arguments: ["limit b 40", "skip b"])
+    @Test(arguments: ["limit b 40", "skip b", "rules --leave-at 40"])
     func `A question does not go on offering an account that may not be used`(change: String) {
         h.set()
         h.used[a] = 81
         #expect(looked()?.contains("Next is \(b)") == true)
         run(change)
         #expect(h.queue?.question == nil)
+        // What was settled does not come back with it.
+        #expect(h.queue?.current?.asked5h == nil)
         #expect(looked()?.contains("Next is \(c)") == true && looked() == nil)
     }
 
@@ -432,7 +434,84 @@ struct AccountLimitTests {
         #expect(look(at: 61) == b && h.history.last?.why == "\(a) had used 61%")
     }
 
+    // MARK: - No other account
+
+    // spectra-scenario: account-limits / No other account is offered / Said once, and asked later
+    @Test func `At its limit without another account, the user is told once`() {
+        h.set()
+        for line in ["limit a 60", "limit b 40", "skip c"] { run(line) }
+        h.used[a] = 61
+        let line = looked()
+        #expect(line?.contains("\(a) has used 61% of its week, and its own limit is 60%. No other account of the queue is offered now: \(b) (at its limit of 40%), \(c) (skipped until") == true)
+        #expect(line?.contains("Switch now?") == false && h.queue?.question == nil)
+        h.used[a] = 70
+        #expect(looked() == nil && run("show").line.contains("Next question: \(a) as soon as another account is offered"))
+        run("limit b --none")
+        #expect(looked()?.contains("Next is \(b)") == true)
+    }
+
+    @Test func `Without a limit of its own nothing new is said`() {
+        h.set()
+        run("skip b")
+        run("skip c")
+        h.used[a] = 98.5
+        #expect(looked() == nil)
+    }
+
+    // spectra-scenario: account-limits / No other account is offered / A rate limit
+    @Test func `After a rate limit no account is proposed that the user keeps back`() throws {
+        h.set([a, b])
+        run("skip b")
+        h.used[a] = 100
+        let told = try #require(h.hints.afterLimit(h.reader, h.clock))
+        #expect(!told.isProposal && told.text.contains("\(b) (skipped until") && !told.text.contains("cswap switch"))
+        run("limit b --none --this-week")
+        h.used[b] = 100
+        // Full accounts are left to cswap, as before.
+        #expect(h.hints.afterLimit(h.reader, h.clock) == nil)
+    }
+
+    @Test func `The hook writes that note and no notification`() throws {
+        h.set([a, b])
+        run("skip b")
+        h.used[a] = 100
+        let store = PendingStore(root: h.data)
+        #expect(StopFailureHook.handle(error: "rate_limit", sessionID: "s1", reader: h.reader, store: store, queue: h.hints, now: h.clock) == "")
+        #expect(try String(contentsOf: store.pendingURL("s1"), encoding: .utf8).contains("skipped until"))
+    }
+
+    @Test func `The next question names only what will be asked`() {
+        h.used[b] = 60
+        h.resets[a] = start + 6 * day
+        h.set([a, b])
+        run("limit b 60")
+        #expect(!run("show").line.contains("before its reset"))
+        run("limit b 60 --last-day 80")
+        #expect(run("show").line.contains("\(b) 1 day before its reset"))
+    }
+
     // MARK: - After a queue has ended
+
+    // spectra-scenario: account-limits / The queue has ended / Shown after it
+    @Test func `The limits are shown after a queue has ended`() {
+        run("set a b --once")
+        #expect(h.subject.answer(b).exit == .switched && h.queue?.state == .ended)
+        #expect(run("limit c 85").line.contains("After:\nQueue: ended") && run("show").line.contains("Limits of single accounts, which stay: \(c) 85%."))
+        #expect(h.subject.show().json.contains("85%"))
+    }
+
+    @Test func `Without a queue the week and the names are those of now`() {
+        run("limit b 100 --this-week")
+        h.resets[b] = resetOf[b]! + 2 * day
+        #expect(!run("show").line.contains("this week"))
+    }
+
+    @Test func `A limit of an account that cswap has lost can be removed`() {
+        run("limit b 85")
+        h.missing = [b]
+        #expect(run("limit b 60").exit == .badArguments)
+        #expect(run("limit b --none").exit == .switched && (try? h.store.readLimits().get().accounts) == [])
+    }
 
     // spectra-scenario: account-limits / The queue has ended / A limit for this week after it
     @Test func `The list of an ended queue says nothing about a new limit`() {
@@ -461,7 +540,7 @@ struct AccountLimitTests {
     @Test func `What is not in the line of an account is said another way`() {
         h.used[b] = .some(nil)
         h.set([a, b])
-        #expect(run("limit c 85").line.contains("\(c) is not in the queue. Its limit is 85%."))
+        #expect(run("limit c 85").line.contains("Limits of accounts outside the queue: \(c) 85%."))
         #expect(run("skip b").line.contains("passed over: skipped until"))
         #expect(run("stop").line.contains("\(b) skipped until"))
     }
@@ -580,6 +659,24 @@ struct AccountLimitTests {
         #expect(outcome.exit == .switched && outcome.line.contains("`queue undo` cannot take this back"))
         #expect(look(at: 99) == a)
         #expect(run("limit a 90").exit == .agentFailed)
+    }
+
+    // spectra-scenario: account-limits / A version without limits / Its background job
+    @Test func `The job of an older version is replaced for a switch in advance too`() throws {
+        h.program = "/data/versions/0.8.0/cswap-connector"
+        #expect(h.subject.register(SwitchAtOptions(from: a, to: b, at: 95, until: start + day, interval: 60, dryRun: false)).exit == .switched)
+        h.program = "/data/versions/0.9.0/cswap-connector"
+        run("limit b 45")
+        #expect(try String(contentsOf: h.agent.plistURL, encoding: .utf8).contains("/data/versions/0.9.0/"))
+        h.used[b] = 46
+        #expect(look(at: 96) == a && h.switches.isEmpty)
+    }
+
+    @Test func `A lost job is said`() {
+        goOn("limit b 85")
+        #expect(!run("show").line.contains("LaunchAgent is missing"))
+        #expect(h.agent.remove())
+        #expect(run("show").line.contains("LaunchAgent is missing"))
     }
 
     /// An older version has set the queue and its job.

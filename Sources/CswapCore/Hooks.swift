@@ -126,8 +126,8 @@ public enum StopFailureHook {
         guard error == "rate_limit", let sessionID else { return "" }
         let reader = reader.within(readTime)
         store.sweep()
-        let proposal: PendingProposal
-        if let next = queue?.afterLimit(reader, now) {
+        let proposal: PendingProposal, own = queue?.afterLimit(reader, now)
+        if let next = own {
             proposal = PendingProposal(proposed: AccountRef(number: next.number, email: next.name), trigger: "queue", createdAt: now, text: next.text)
         } else {
             guard case .success(.switchTo(let target, let trigger)) = reader.switchPreview() else { return "" }
@@ -144,6 +144,8 @@ public enum StopFailureHook {
             return ""
         }
 
+        // There is no account to name in a notification.
+        guard own?.isProposal != false else { return "" }
         let marker = store.notifiedURL(sessionID)
         guard !fm.fileExists(atPath: marker.path) else { return "" }
         try? fm.createDirectory(at: marker.deletingLastPathComponent(), withIntermediateDirectories: true)

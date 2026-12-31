@@ -41,19 +41,22 @@ public struct Queue: Codable, Equatable, Sendable {
         var asked: Set<String> = []
         /// The end of the 5-hour window that was asked about.
         var asked5h: Date?
+        /// The limit of its own at which the user was told that no other account can be taken.
+        var toldAt: Double?
 
         init(_ id: AccountID) { self.id = id }
 
         /// `id` was the email address alone before, and is still read as that.
-        private enum CodingKeys: String, CodingKey { case id = "email", resetsAt, used7d, used5h, resets5hAt, known, askedAt, asked, asked5h }
+        private enum CodingKeys: String, CodingKey { case id = "email", resetsAt, used7d, used5h, resets5hAt, known, askedAt, asked, asked5h, toldAt }
     }
 
     struct Question: Codable, Equatable, Sendable {
         let at: Date
         var to: AccountID
         let text: String
-        /// Only about quota of `to` that expires, not about the account in use.
-        var isExpiry: Bool?
+        /// What it is about. nil in a file from before.
+        var about: About?
+        enum About: String, Codable, Sendable { case week, fiveHours, expiry }
     }
 
     /// Stored before `cswap switch` runs: after a crash, the queue must know its own switch from one by hand.
@@ -173,9 +176,22 @@ public struct Queue: Codable, Equatable, Sendable {
         return own.until
     }
 
+    /// Whether it is not offered because of what the user has set for it.
+    func isKeptBack(_ entry: Entry, _ now: Date) -> Bool {
+        guard skippedUntil(entry, now) == nil else { return true }
+        guard let own = ownLimit(entry, now)?.percent(reset: entry.resetsAt, now), own < LeaveRule.limit, let used = entry.used7d else { return false }
+        return own - used < Entry.leastLeft
+    }
+
     /// Whether a version that knows no limits would treat one of the accounts in another way. It can go on with a
     /// `switch-at`, and has to: otherwise its `--cancel` would not find the switch.
     var needsLimits: Bool { !isSingleSwitch && accounts.contains { limitsThen($0) != nil } }
+
+    /// It is stored in the form that a version without limits reads, although it has some by now.
+    var isStoredForOlder: Bool { needsLimits && format != Self.currentFormat }
+
+    /// Whether the limit of one of its accounts counts for what it does, also for the target of a `switch-at`.
+    var usesLimits: Bool { accounts.contains { limitsThen($0) != nil } }
 
     /// Whether a text about where accounts are left has to name their limits.
     var hasOwnLimits: Bool { !isSingleSwitch && accounts.contains { entry in limitsThen(entry).map { $0.always != nil || $0.week != nil } ?? false } }

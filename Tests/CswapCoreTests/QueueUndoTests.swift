@@ -132,6 +132,33 @@ struct QueueUndoTests {
         #expect(h.subject.step() && h.active == a && !h.agent.isRegistered && (try? h.store.readLimits().get().accounts) == [])
     }
 
+    // spectra-scenario: account-limits / It cannot be taken back / A switch in advance since then
+    @Test(arguments: [true, false])
+    func `A queue from before a switch in advance does not come back`(byStop: Bool) {
+        run("set a b c")
+        run("rules --go-on")
+        run("stop")
+        #expect(h.subject.register(SwitchAtOptions(from: a, to: b, at: 95, until: start + 3600, interval: 60, dryRun: false)).exit == .switched)
+        if byStop { run("stop") } else { _ = h.subject.cancel() }
+        #expect(run("undo").line.contains("there is no change to take back") && h.queue?.needsAgent != true)
+    }
+
+    /// The limits are stored, and the queue is not yet.
+    @Test func `After a stop between the two files, undo takes the limits back`() throws {
+        run("set a b c")
+        let queue = try Data(contentsOf: h.store.file)
+        run("limit b 60")
+        try queue.write(to: h.store.file)
+        #expect(run("undo").exit == .switched && h.queue?.limits == [] && h.queue?.emails == [a, b, c])
+    }
+
+    @Test func `Undo leaves the report of a later run alone`() {
+        run("set a b c --once")
+        run("stop")
+        h.reports.add("\(EndReports.heading) another run ended")
+        #expect(run("undo").exit == .switched && h.reports.hasCurrent)
+    }
+
     /// Without the record that this version keeps.
     func byOlderVersion(_ line: String) throws {
         let record = try? Data(contentsOf: h.store.limitsFile)

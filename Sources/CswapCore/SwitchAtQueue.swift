@@ -42,6 +42,8 @@ extension QueueSwitch {
             // The first look here, so that it is known at once whether the switch was due already.
             queue = advance(queue, before: nil, accounts)
             if queue.state == .ended { return SwitchAtOutcome(exit: .switched, line: "ended at once: \(queue.stopped?.text ?? "")") }
+            // The last change is this one now, and `switch-at --cancel` takes it back.
+            if var limits = try? store.readLimits().get(), limits.last != nil { limits.last = nil; _ = store.save(limits) }
             // The file of an ended queue can still be there.
             guard store.queue?.edition == queue.edition else { return SwitchAtOutcome(exit: .agentFailed, line: "nothing is registered, because the switch cannot be stored") }
             if let error = agent.register(every: options.interval) {

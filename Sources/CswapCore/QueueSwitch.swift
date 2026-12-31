@@ -67,7 +67,9 @@ public struct QueueSwitch: Sendable {
     func commit(_ queue: Queue, before: Queue?) -> String? {
         // What does not depend on the usage is told at the next break.
         let time = now()
-        if queue == before {
+        // A program that knows no limits would switch without them, or take the job away because it cannot read the queue.
+        defer { if queue.needsAgent, queue.usesLimits { agent.refresh(every: queue.every) } }
+        if queue == before, !queue.isStoredForOlder {
             // A look that has failed does not move the time of the next one, unless that has come.
             let next = queue.nextLook(time)
             if next == nil || store.isDue(time) || !store.hasNextLook { store.setNextLook(next) }
@@ -80,8 +82,6 @@ public struct QueueSwitch: Sendable {
             if ends { reports.takeBack() }
             return "the queue cannot be stored: \(error)"
         }
-        // A program that knows no limits would take the job away, because it cannot read the queue any more.
-        if queue.needsAgent, queue.needsLimits, before?.format != Queue.currentFormat { agent.refresh(every: queue.every) }
         store.setNextLook(queue.nextLook(time))
         return nil
     }

@@ -33,6 +33,8 @@ public enum QueueChange: Equatable, Sendable {
         }
     }
 
+    var isRules: Bool { if case .rules = self { true } else { false } }
+
     /// About whether the queue runs, and not about what is in it.
     var isState: Bool { [.pause, .resume, .stop].contains(self) }
 
@@ -103,7 +105,7 @@ extension Queue {
             new.queue?.edition = UUID()
             new.queue?.limits = new.limits
             new.queue?.askAgain(after: queue, now)
-            if change == .undo || new.limits != limits.accounts { new.queue?.dropQuestion(now) }
+            if change == .undo || new.limits != limits.accounts || change.isRules { new.queue?.dropQuestion(now) }
             return new
         }
     }
@@ -121,7 +123,10 @@ extension Queue {
         func no(_ text: String) -> Result<ChangedQueue, QueueRefusal> { .failure(QueueRefusal(text: text)) }
         let id: AccountID, names = AccountNames(accounts)
         switch names.find(text, as: "the account", shown: shown) {
-        case .failure(let error): return no(error.message)
+        case .failure(let error):
+            // cswap can have lost it since.
+            guard limit == nil, case .failure(.unknown) = names.find(text), let old = limits.first(where: { $0.name == text || $0.account.email == text }) else { return no(error.message) }
+            id = old.account
         case .success(let found): id = found
         }
         let name = names.name(id), known = accounts.one(id)?.weeklyReset(now)
@@ -139,11 +144,7 @@ extension Queue {
             guard limit != nil || entry.always != nil else { return no("\(name) has no limit of its own") }
             entry.always = limit
         }
-        // Nothing else shows it.
-        let isOutside = queue.map { $0.state != .ended && $0.index(of: id) == nil } ?? false
-        let isNow = [entry.always?.text, entry.week.map { "\($0.text) this week" }].compactMap(\.self).joined(separator: ", ")
-        return .success(ChangedQueue(queue: queue, limits: limits.replacing(id, with: entry.current(reset, now)),
-                                     notes: isOutside ? ["\(name) is not in the queue. Its limit is \(isNow.isEmpty ? "removed" : isNow)."] : [], change: .limit(id.stored, limit, week: week)))
+        return .success(ChangedQueue(queue: queue, limits: limits.replacing(id, with: entry.current(reset, now)), change: .limit(id.stored, limit, week: week)))
     }
 
     /// cswap reports no reset before an account is used again after the last one.
@@ -173,9 +174,12 @@ extension Queue {
     private mutating func dropQuestion(_ now: Date) {
         guard let question, let index = index(of: question.to), obstacle(of: accounts[index], now) != nil else { return }
         self.question = nil
-        guard question.isExpiry != true, let index = self.index(of: inUse) else { return }
-        accounts[index].askedAt = nil
-        accounts[index].asked5h = nil
+        guard let index = self.index(of: inUse) else { return }
+        switch question.about {
+        case .week: accounts[index].askedAt = nil
+        case .fiveHours: accounts[index].asked5h = nil
+        case .expiry, nil: break
+        }
     }
 
     private static func changed(_ queue: Queue?, _ change: QueueChange, _ accounts: [Account], _ shown: AccountNames?, _ recent: [Date], _ now: Date) -> Result<ChangedQueue, QueueRefusal> {
