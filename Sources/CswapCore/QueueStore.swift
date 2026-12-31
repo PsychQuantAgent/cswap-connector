@@ -23,6 +23,8 @@ public struct QueueStore: Sendable {
     }
 
     var file: URL { folder.appendingPathComponent("queue.json") }
+    /// What the user has set for single accounts, and what the last change replaced. It stays when the queue ends.
+    var limitsFile: URL { folder.appendingPathComponent("limits.json") }
     var history: URL { folder.appendingPathComponent("history.jsonl") }
     var nextLook: URL { folder.appendingPathComponent("next-look") }
     private var lock: URL { folder.appendingPathComponent("lock") }
@@ -30,15 +32,34 @@ public struct QueueStore: Sendable {
     // MARK: - Reading
 
     /// Needs no lock, because the file is only ever replaced as a whole.
+    /// A queue without the limits that the user has set would switch at another percentage, so both have to be readable.
     public func read() -> Content {
-        guard let data = try? Data(contentsOf: file) else {
-            return FileManager.default.fileExists(atPath: file.path) ? .unreadable("\(file.path) cannot be opened") : .none
+        switch (readQueue(), readLimits()) {
+        case (.failure(let error), _), (_, .failure(let error)): return .unreadable(error.why)
+        case (.success(nil), _): return .none
+        case (.success(var queue?), .success(let limits)):
+            queue.limits = limits.accounts
+            return .queue(queue)
         }
-        struct Header: Decodable { let format: Int }
-        guard let header = try? Self.decoder.decode(Header.self, from: data) else { return .unreadable("\(file.path) is damaged") }
-        guard header.format <= Queue.currentFormat else { return .unreadable("\(file.path) was written by a newer version of the plugin") }
-        guard let queue = try? Self.decoder.decode(Queue.self, from: data), queue.isPossible else { return .unreadable("\(file.path) is damaged") }
-        return .queue(queue)
+    }
+
+    struct Unreadable: Error, Equatable { let why: String }
+    private struct Header: Decodable { let format: Int }
+
+    func readLimits() -> Result<AccountLimits, Unreadable> {
+        read(limitsFile, upTo: AccountLimits.currentFormat, isPossible: \.isPossible).map { $0 ?? AccountLimits() }
+    }
+
+    private func readQueue() -> Result<Queue?, Unreadable> { read(file, upTo: Queue.currentFormat, isPossible: \.isPossible) }
+
+    /// nil when there is no such file.
+    private func read<Value: Decodable>(_ file: URL, upTo newest: Int, isPossible: (Value) -> Bool) -> Result<Value?, Unreadable> {
+        func no(_ why: String) -> Result<Value?, Unreadable> { .failure(Unreadable(why: "\(file.path) \(why)")) }
+        guard let data = try? Data(contentsOf: file) else { return FileManager.default.fileExists(atPath: file.path) ? no("cannot be opened") : .success(nil) }
+        guard let header = try? Self.decoder.decode(Header.self, from: data) else { return no("is damaged") }
+        guard header.format <= newest else { return no("was written by a newer version of the plugin") }
+        guard let value = try? Self.decoder.decode(Value.self, from: data), isPossible(value) else { return no("is damaged") }
+        return .success(value)
     }
 
     var queue: Queue? {
@@ -83,7 +104,13 @@ public struct QueueStore: Sendable {
     func save(_ queue: Queue) -> String? {
         var next = queue
         next.revision &+= 1
+        next.format = next.needsLimits ? Queue.currentFormat : Queue.formatWithoutLimits
         do { return try replace(file, with: Self.encoder.encode(next)) } catch { return error.localizedDescription }
+    }
+
+    /// Returns nil, or why the limits are as before.
+    func save(_ limits: AccountLimits) -> String? {
+        do { return try replace(limitsFile, with: Self.encoder.encode(limits)) } catch { return error.localizedDescription }
     }
 
     /// As a whole, so that a reader or a crash never meets half of it. Returns nil, or why it is as before.
@@ -156,12 +183,18 @@ public struct QueueStore: Sendable {
         return true
     }
 
-    /// Returns the new name of a file that cannot be read.
-    func setAside(_ now: Date) -> URL? {
+    /// Returns the new names of the files that cannot be read, or nil when one of them keeps its name.
+    func setAside(_ now: Date) -> [URL]? {
         let stamp = SwitchAt.timestamp(now).filter(\.isNumber).prefix(14)
-        let aside = folder.appendingPathComponent("queue-unreadable-\(stamp).json")
+        var files: [URL] = []
+        if case .failure = readQueue() { files.append(file) }
+        if case .failure = readLimits() { files.append(limitsFile) }
         setNextLook(nil)
-        return rename(file.path, aside.path) == 0 ? aside : nil
+        let moved = files.compactMap { file -> URL? in
+            let aside = folder.appendingPathComponent("\(file.deletingPathExtension().lastPathComponent)-unreadable-\(stamp).json")
+            return rename(file.path, aside.path) == 0 ? aside : nil
+        }
+        return moved.count == files.count ? moved : nil
     }
 
     // MARK: - Format

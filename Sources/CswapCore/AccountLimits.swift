@@ -1,0 +1,123 @@
+import Foundation
+
+/// How far one account may be used, by the time that is left before its weekly reset. Percentages of the 7-day window.
+public struct AccountLimit: Codable, Equatable, Sendable {
+    static let day: TimeInterval = 86400
+    static let possible = 10.0...99.9
+
+    /// Until 24 hours before the reset.
+    let usual: Double
+    let lastDay: Double
+    let lastHour: Double
+
+    /// A step that is not named is the one before it. In the last hour, what is left would be lost, so there it may be used up.
+    init(_ usual: Double, lastDay: Double? = nil, lastHour: Double? = nil) {
+        self.usual = usual
+        self.lastDay = lastDay ?? usual
+        self.lastHour = lastHour ?? LeaveRule.limit
+    }
+
+    /// The step that holds now. After the reset, or when it is not known, it is the usual one.
+    func percent(reset: Date?, _ now: Date) -> Double {
+        guard let reset, reset > now else { return usual }
+        return reset <= now + LeaveRule.hour ? lastHour : reset <= now + Self.day ? lastDay : usual
+    }
+
+    /// The steps that are still to come and are higher than the one before.
+    func rises(reset: Date?, _ now: Date) -> [(at: Date, to: Double)] {
+        guard let reset, reset > now else { return [] }
+        return [(reset - Self.day, usual, lastDay), (reset - LeaveRule.hour, lastDay, lastHour)].filter { $0.0 > now && $0.2 > $0.1 }.map { (at: $0.0, to: $0.2) }
+    }
+
+    /// Why this limit is not possible, or nil.
+    var wrong: String? {
+        let steps = [usual, lastDay, lastHour]
+        guard steps.allSatisfy({ Self.possible.contains($0) || $0 == LeaveRule.limit }) else { return "a limit must be 10 to 99.9, or 100 for the limit of the account itself" }
+        return usual <= lastDay && lastDay <= lastHour ? nil : "a limit cannot be lower on the last day or in the last hour than before it"
+    }
+
+    /// "85%", or "85/95/100%" for its three steps.
+    var text: String {
+        let steps = [usual, lastDay, lastHour].map { String(QueueText.percent($0).dropLast()) }
+        // The last hour is used up without being named, so that alone is not worth a word.
+        return usual == lastDay && (lastHour == usual || lastHour == LeaveRule.limit) ? "\(steps[0])%" : "\(steps.joined(separator: "/"))%"
+    }
+}
+
+/// What the user has set for single accounts. It belongs to them and not to the queue, which can end.
+struct AccountLimits: Codable, Equatable, Sendable {
+    static let currentFormat = 1
+
+    struct Entry: Codable, Equatable, Sendable {
+        let account: AccountID
+        /// For good.
+        var always: AccountLimit?
+        /// For one week, in place of `always`.
+        var week: AccountLimit?
+        /// Until its reset the queue does not offer it.
+        var isSkipped = false
+        /// The weekly reset at which `week` and `isSkipped` end.
+        var until: Date?
+
+        /// A later reset than the one that was known means that the week is over, by an extra reset.
+        func isThisWeek(_ reset: Date?, _ now: Date) -> Bool {
+            guard let until, until > now else { return false }
+            return reset.map { $0 <= until + Queue.sameReset } ?? true
+        }
+
+        /// Without what has ended. nil when nothing is left.
+        func current(_ reset: Date?, _ now: Date) -> Entry? {
+            var left = self
+            if !isThisWeek(reset, now) { left.week = nil; left.isSkipped = false; left.until = nil }
+            return left.always == nil && left.week == nil && !left.isSkipped ? nil : left
+        }
+    }
+
+    /// What the last change of the user has replaced.
+    struct Last: Codable, Equatable, Sendable {
+        let at: Date
+        /// The command that did it.
+        let command: String
+        /// nil when there was no queue.
+        let queue: Queue?
+        let accounts: [Entry]
+        /// The accounts of the queue right after the change.
+        let after: [AccountID]
+        /// The change was about whether the queue runs.
+        let isState: Bool
+    }
+
+    var format = AccountLimits.currentFormat
+    var accounts: [Entry] = []
+    var last: Last?
+
+    var isPossible: Bool {
+        accounts.allSatisfy { entry in [entry.always, entry.week].allSatisfy { $0?.wrong == nil } && (entry.until != nil || entry.week == nil && !entry.isSkipped) }
+            && last.map { AccountLimits(accounts: $0.accounts).isPossible && $0.queue?.isPossible != false } ?? true
+    }
+}
+
+extension [AccountLimits.Entry] {
+    func of(_ id: AccountID) -> AccountLimits.Entry? { first { $0.account == id } ?? first { $0.account.isSame(as: id) } }
+
+    /// With `entry` in place of the one for this account, or without it.
+    func replacing(_ id: AccountID, with entry: AccountLimits.Entry?) -> Self {
+        let old = of(id)
+        return filter { $0 != old } + [entry].compactMap(\.self)
+    }
+
+    /// The limit of this account now, or nil when it has none.
+    func limit(of id: AccountID, reset: Date?, _ now: Date) -> AccountLimit? {
+        of(id)?.current(reset, now).flatMap { $0.week ?? $0.always }
+    }
+    /// The limit of this account when its week has reached it.
+    func reached(by account: Account?, _ now: Date) -> Double? {
+        guard let account, let used = account.usage?.sevenDay?.pct else { return nil }
+        let reset = account.weeklyReset(now)
+        return limit(of: account.id, reset: reset, now)?.percent(reset: reset, now).orNil { used >= $0 }
+    }
+}
+
+private extension Double {
+    func orNil(_ holds: (Double) -> Bool) -> Double? { holds(self) ? self : nil }
+}

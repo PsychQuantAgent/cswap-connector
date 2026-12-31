@@ -4,7 +4,9 @@ import Foundation
 /// It is stored after every look, so a restart or a crash loses nothing.
 public struct Queue: Codable, Equatable, Sendable {
     /// Raise it when an older version must not touch the file any more.
-    static let currentFormat = 1
+    static let currentFormat = 2
+    /// Without a limit for one of its accounts, a version that knows no limits can use it too.
+    static let formatWithoutLimits = 1
 
     enum State: String, Codable, Sendable { case running, paused, ended }
 
@@ -72,7 +74,7 @@ public struct Queue: Codable, Equatable, Sendable {
         var told = false
     }
 
-    var format = Queue.currentFormat
+    var format = Queue.formatWithoutLimits
     /// Grows with every change, so that a reader can tell two states apart.
     var revision = 0
     /// New after every change by the user, and not after one that the queue makes itself. A yes belongs to one of these.
@@ -106,6 +108,13 @@ public struct Queue: Codable, Equatable, Sendable {
     /// The reset times changed, and another order would follow them.
     var newOrder: Notice?
     var question: Question?
+    /// From `limits.json`, and stored only there.
+    var limits: [AccountLimits.Entry] = []
+
+    private enum CodingKeys: String, CodingKey {
+        case format, revision, edition, state, once, isUnclear, until, every, rules, inUse, inUseSince, accounts, listed, readAt
+        case switches, attempt, retry, limitErrors, logsReadAt, stopped, newOrder, question
+    }
 
     init(_ ids: [AccountID], inUse: AccountID, now: Date) {
         accounts = ids.map(Entry.init)
@@ -141,7 +150,29 @@ public struct Queue: Codable, Equatable, Sendable {
     }
 
     /// Why the queue does not offer this account by itself, or nil when it does.
-    func obstacle(of entry: Entry, _ now: Date) -> String? { entry.obstacle(now, below: rules.leave.takesBelow) }
+    func obstacle(of entry: Entry, _ now: Date) -> String? {
+        entry.obstacle(now, leave(entry, now), skippedUntil: skippedUntil(entry, now), hasLimit: ownLimit(entry, now) != nil)
+    }
+
+    // MARK: - Limits of single accounts
+
+    /// When this account is left, asked about for the last time, and not offered. The only place that says so.
+    /// A switch from `switch-at` keeps the percentage that was named for it.
+    func leave(_ entry: Entry, _ now: Date) -> LeaveRule {
+        guard !isSingleSwitch, let own = ownLimit(entry, now) else { return rules.leave }
+        return LeaveRule(percent: own.percent(reset: entry.resetsAt, now), exact: true, fiveHours: rules.leaveAt)
+    }
+
+    func ownLimit(_ entry: Entry, _ now: Date) -> AccountLimit? { limits.limit(of: entry.id, reset: entry.resetsAt, now) }
+
+    /// It says only whether the account is offered. While it is in use, its limit holds.
+    func skippedUntil(_ entry: Entry, _ now: Date) -> Date? {
+        guard !isInUse(entry), let own = limits.of(entry.id)?.current(entry.resetsAt, now), own.isSkipped else { return nil }
+        return own.until
+    }
+
+    /// Whether a version that knows no limits would treat one of the accounts in another way.
+    var needsLimits: Bool { accounts.contains { limits.of($0.id) != nil } }
 
     mutating func markTold() {
         if stopped?.told == false { stopped?.told = true } else { newOrder?.told = true }
@@ -157,15 +188,19 @@ extension Queue.Entry {
     /// The stored usage is from before the last reset, so it says nothing any more.
     func hasReset(_ now: Date) -> Bool { resetsAt.map { $0 <= now } ?? false }
 
-    fileprivate func obstacle(_ now: Date, below limit: Double) -> String? {
+    fileprivate func obstacle(_ now: Date, _ rule: LeaveRule, skippedUntil: Date?, hasLimit: Bool) -> String? {
         if known == false { return "not in cswap any more" }
+        if let skippedUntil { return "skipped until \(QueueText.time(skippedUntil, now: now))" }
         guard let used7d else { return "usage unknown" }
         if used7d >= LeaveRule.full { return "full" }
         let five = (resets5hAt ?? .distantFuture) > now ? used5h ?? 0 : 0
         if five >= LeaveRule.full { return "5-hour limit" }
         if 100 - used7d < Self.leastLeft { return "less than \(Int(Self.leastLeft))% left" }
         if let resetsAt, resetsAt <= now + LeaveRule.hour { return "resets within an hour" }
-        if max(used7d, five) >= limit { return "at \(AccountsBlock.formatPercent(limit)) or more, where it would be left again" }
+        if hasLimit, used7d >= rule.percent { return "at its limit of \(AccountsBlock.formatPercent(rule.percent))" }
+        if hasLimit, rule.percent - used7d < Self.leastLeft { return "less than \(Int(Self.leastLeft))% may still be used, up to its limit of \(AccountsBlock.formatPercent(rule.percent))" }
+        if used7d >= rule.takesBelow { return "at \(AccountsBlock.formatPercent(rule.takesBelow)) or more, where it would be left again" }
+        if five >= rule.takesFiveHoursBelow { return "at \(AccountsBlock.formatPercent(rule.takesFiveHoursBelow)) or more, where it would be left again" }
         return nil
     }
 }

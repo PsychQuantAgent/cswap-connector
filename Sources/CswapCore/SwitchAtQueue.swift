@@ -37,6 +37,7 @@ extension QueueSwitch {
             queue.rules.leaveAt = options.at
             queue.rules.goOnWithoutAnswer = true
             queue.rules.exact = true
+            queue.limits = (try? store.readLimits().get().accounts) ?? []
 
             // The first look here, so that it is known at once whether the switch was due already.
             queue = advance(queue, before: nil, accounts)

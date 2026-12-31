@@ -89,6 +89,9 @@ public struct SwitchAt {
     private func prepare(_ named: SwitchAtOptions) -> Result<Prepared, SwitchAtOutcome> {
         // The user knows the numbers that the queue has shown, and this read can change them.
         let shown = store.queue?.shown
+        if case .failure(let error) = store.readLimits() {
+            return .failure(SwitchAtOutcome(exit: .cannotRead, line: "nothing is switched, because \(error.why); `queue stop` sets that file aside"))
+        }
         switch named.dryRun ? reader.accounts() : firstRead() {
         case .failure(let failure):
             return .failure(SwitchAtOutcome(exit: .cannotRead, line: failure.message))
@@ -276,8 +279,11 @@ public struct SwitchAt {
                                  limits: LimitErrors.resets(of: accounts.one(options.fromID), now: time), fromAccount: options.fromID, toAccount: options.toID))
     }
 
+    /// What the user has set for single accounts.
+    private var limits: [AccountLimits.Entry] { (try? store.readLimits().get().accounts) ?? [] }
+
     private func decide(_ accounts: [Account], _ options: SwitchAtOptions, _ until: Date, _ errors: LimitErrors? = nil) -> SwitchDecision {
-        SwitchDecision.decide(accounts: accounts, from: options.fromID, to: options.toID, at: options.leave, errors: errors, until: until, now: now())
+        SwitchDecision.decide(accounts: accounts, from: options.fromID, to: options.toID, at: options.leave, limits: limits, errors: errors, until: until, now: now())
     }
 
     /// Why this account is left now, for running sessions.
@@ -304,7 +310,7 @@ public struct SwitchAt {
         case .targetUnavailable(let target):
             return SwitchAtOutcome(
                 exit: .targetUnavailable,
-                line: "not switched: \(options.from) reached \(reached(options, accounts)), but \(options.to) is at \(target.text)")
+                line: "not switched: \(options.from) reached \(reached(options, accounts)), but \(options.to) is at \(target.text)\(QueueText.ownLimit(limits.reached(by: accounts.one(options.toID), now())))")
         }
     }
 

@@ -96,6 +96,29 @@ struct QueueToolsTests {
 
     // MARK: - The server
 
+    // spectra-scenario: usage-mcp-tools / A limit, a skip and the way back / All three
+    @Test func `A limit, a skip and undo switch nothing`() {
+        h.set()
+        #expect(!change(["action": "limit", "account": b, "limitAt": 85, "lastDayAt": 95]).isError)
+        #expect(h.queue?.limits.of(AccountID(b))?.always == AccountLimit(85, lastDay: 95))
+        let (text, isError) = change(["action": "skip", "account": c])
+        #expect(!isError && text.components(separatedBy: "After:").last?.contains("skipped until") == true)
+        #expect(!change(["action": "undo"]).isError)
+        #expect(h.queue?.limits.of(AccountID(c)) == nil && h.queue?.limits.of(AccountID(b)) != nil && h.switches.isEmpty)
+    }
+
+    // spectra-scenario: usage-mcp-tools / A limit, a skip and the way back / A limit without a number
+    @Test func `A limit needs a percentage or its removal`() {
+        h.set([a, b])
+        for input in [["action": "limit", "account": b], ["action": "limit", "account": b, "limitAt": 85, "noLimit": true],
+                      ["action": "limit", "account": b, "noLimit": true, "lastDayAt": 90], ["action": "limit", "account": b, "noLimit": false]] as [[String: Any]] {
+            let (text, isError) = change(input)
+            #expect(isError && text.contains("limitAt"))
+        }
+        #expect(change(["action": "skip", "account": b, "limitAt": 80]).text.contains("limitAt does not belong to the action skip"))
+        #expect(h.queue?.limits.isEmpty == true)
+    }
+
     // spectra-scenario: usage-mcp-tools / The list of tools / Five tools and their hints
     @Test func `The server has five tools, and one of them changes something`() throws {
         let server = MCPTests()

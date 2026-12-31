@@ -174,7 +174,7 @@ public struct QueueSwitch: Sendable {
         let error = commit(next, before: started)
         guard next.inUse == id else { return (next, SwitchAtOutcome(exit: .switchFailed, line: "not switched to \(name): \(next.name(next.inUse)) is in use now")) }
         var lines = ["switched: \(name) is in use now; all running sessions go on with it"]
-        if let stopped = next.stopped, !stopped.told, next.state == .paused { lines.append("The queue is paused now, because \(stopped.text). To go on, \(QueueText.howTo("resume", "`queue resume`", next.rules)).") }
+        if let stopped = next.stopped, !stopped.told, next.state == .paused { lines.append("The queue is paused now, because \(stopped.text). To go on, \(QueueText.howTo("resume", "`queue resume`", next)).") }
         if next.state == .ended { lines.append("The queue has gone round once and has ended.") }
         lines += [trouble.map { "Running sessions are not told about it: \($0)." }, (error ?? result.trouble.map { "the history could not be completed: \($0)" }).map { "But \($0)." }].compactMap { $0 }
         return (next, SwitchAtOutcome(exit: .switched, line: lines.joined(separator: "\n")))
@@ -247,7 +247,7 @@ extension Queue {
     private var closed: SwitchAtOutcome? {
         func no(_ why: String) -> SwitchAtOutcome { Self.no(why, .activeChanged) }
         guard state != .ended else { return no("the queue has ended; set a new one with `queue set`") }
-        guard state == .running else { return no("the queue is paused, because \(stopped?.text ?? "it was stopped"); to go on, \(QueueText.howTo("resume", "`queue resume`", rules))") }
+        guard state == .running else { return no("the queue is paused, because \(stopped?.text ?? "it was stopped"); to go on, \(QueueText.howTo("resume", "`queue resume`", self))") }
         guard !isSingleSwitch else { return no("a switch from `switch-at` is waiting; end it with `switch-at --cancel` first") }
         return nil
     }
@@ -264,8 +264,10 @@ extension Queue {
         guard let used = entry.used, entry.used7d != nil else { return no("the usage of \(name) is unknown now") }
         guard used < LeaveRule.full else { return no("\(name) has used \(AccountsBlock.formatPercent(used))") }
         // Below that the user's own choice counts, unless the queue would undo it by itself.
-        guard !rules.goOnWithoutAnswer || used < rules.leave.takesBelow else {
-            return no("\(name) has used \(AccountsBlock.formatPercent(used)), and the queue would leave it again by itself, because it leaves an account at \(AccountsBlock.formatPercent(rules.leaveAt))")
+        let rule = leave(entry, now)
+        guard !rules.goOnWithoutAnswer || (entry.used7d ?? 0) < rule.takesBelow && (entry.used5h ?? 0) < rule.takesFiveHoursBelow else {
+            return no("\(name) has used \(AccountsBlock.formatPercent(used)), and the queue would leave it again by itself, because it leaves "
+                + (ownLimit(entry, now) == nil ? "an account at \(AccountsBlock.formatPercent(rules.leaveAt))" : "this account at \(AccountsBlock.formatPercent(rule.percent)) of its week and \(AccountsBlock.formatPercent(rules.leaveAt)) of its 5 hours"))
         }
         if let earliest = earliestSwitch, earliest > now { return no(QueueText.tooEarly(earliest), .switchFailed) }
         return nil

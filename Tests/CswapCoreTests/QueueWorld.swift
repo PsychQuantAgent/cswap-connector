@@ -36,7 +36,14 @@ final class QueueWorld: @unchecked Sendable {
     var steps: [String] = []
     var broken: String?
 
+    /// The limits of one account, as the user has set them.
+    struct Limits { var always: AccountLimit?, week: AccountLimit?, isSkipped = false, until: Date? }
+    /// Everything that `undo` brings back.
+    struct Agreed { let members: Set<String>, goesOn: Bool, isPaused: Bool, limits: [String: Limits], hadQueue: Bool }
+
     // What the user has agreed to.
+    var limits: [String: Limits] = [:]
+    var prior: (agreed: Agreed, isState: Bool)?
     var members: Set<String> = []
     var goesOn = false, isPaused = false
     /// The accounts that can be in use without anyone having switched by hand since the last agreement.
@@ -135,19 +142,34 @@ final class QueueWorld: @unchecked Sendable {
         case .launchd:
             if !goesOn || isPaused { fail("a switch to \(to) without an answer, which the user did not allow") }
             if !holding.contains(from) { fail("a switch from \(from), which someone took by hand") }
+            if let cap = cap(from), let used = h.used[from] ?? nil, used < min(cap, 99) { fail("left \(from) at \(used)%, below its limit of \(cap)%") }
+            if thisWeek(to)?.isSkipped == true { fail("a switch to \(to), which the user has skipped") }
         case .switchAt(let start, let target):
             byQueue = false
             if from != start || to != target { fail("`switch-at` from \(start) to \(target) has switched from \(from) to \(to)") }
         }
         if byQueue, !members.contains(to) { fail("a switch to \(to), which is not in the queue") }
         // What the user names is taken up to 99%, unless the queue would leave it again by itself.
-        if let used = h.used[to] ?? nil, used < (goesOn && byQueue ? min(h.queue!.rules.leaveAt, 99) : 99) {} else { fail("a switch to \(to), which is full or would be left again") }
+        if let used = h.used[to] ?? nil, used < (goesOn && byQueue ? min(cap(to) ?? h.queue!.rules.leaveAt, 99) : 99) {} else { fail("a switch to \(to), which is full or would be left again") }
         // One of which nobody knows whether it worked counts from its start.
         func time(_ call: Call) -> Date { isCertain(call) ? call.worked ?? call.at : call.at }
         if let last = calls.filter({ !$0.isKnown }).map(time).max(), now < last + 180 { fail("two switches within \(now.timeIntervalSince(last)) s") }
         if byQueue, calls.filter({ $0.worked != nil && time($0) > now - 3600 }).count >= 3, !hasResumed { fail("a fourth switch within an hour") }
         calls.append(Call(at: now, from: from, to: to, byQueue: byQueue, behaviour: h.behaviour.first ?? .works))
         if byQueue { holding.formUnion([from, to]) }
+    }
+
+    /// The limits that hold now. Without a known reset the queue goes on with the one that it expects, so nothing is said then.
+    func thisWeek(_ account: String) -> Limits? {
+        guard let reset = h.resets[account] ?? nil, var own = limits[account] else { return nil }
+        if let until = own.until, until <= h.clock || reset > until + 3600 { (own.week, own.isSkipped) = (nil, false) }
+        return own
+    }
+
+    func cap(_ account: String) -> Double? {
+        guard let own = thisWeek(account), let limit = own.week ?? own.always, let reset = h.resets[account] ?? nil else { return nil }
+        let hours = reset.timeIntervalSince(h.clock) / 3600
+        return hours <= 0 || hours > 24 ? limit.usual : hours > 1 ? limit.lastDay : limit.lastHour
     }
 
     /// The last call has worked, now or some time ago.
