@@ -869,7 +869,7 @@ When it is known that a switch worked, and cswap then has another account in use
 ---
 ### Requirement: Showing the queue is always possible
 
-`queue show` SHALL print the accounts in order, each with its number in cswap unless its shown name has it already, which one is in use, what is left, the reset in local time, the next account, an open question, whether the queue is paused and why, the rules and the last switches. It SHALL say when the usage was read. Usage that is stored and at most 5 minutes old SHALL be shown without reading cswap. Older usage SHALL be read again once, and so SHALL newer usage while it is not known whether a switch worked. When that fails, the stored usage SHALL be shown with its time and the reason, and the exit code SHALL still be 0. Without a queue, it SHALL say so and how to set one.
+`queue show` SHALL print the accounts in order, each with its number in cswap unless its shown name has it already, which one is in use, what is left, the reset in local time, the next account, an open question, whether the queue is paused and why, the rules and the last switches. It SHALL say when the usage was read. Usage that is stored and at most 5 minutes old SHALL be shown without reading cswap. Older usage SHALL be read again once, and so SHALL newer usage while it is not known whether a switch worked. When that fails, the stored usage SHALL be shown with its time and the reason, and the exit code SHALL still be 0. When a queue that goes on without an answer runs and has lost its LaunchAgent, it SHALL say that; for a paused queue the pause is the reason. Without a queue, it SHALL say so and how to set one.
 
 #### Scenario: cswap does not answer
 
@@ -925,6 +925,17 @@ When it is known that a switch worked, and cswap then has another account in use
 - **GIVEN** `cswap switch b` worked, and cswap could not be read after it
 - **WHEN** `queue show` runs in the same minute
 - **THEN** it names b as the account in use
+
+#### Scenario: The LaunchAgent is gone
+
+- **WHEN** a queue that goes on without an answer has no LaunchAgent
+- **THEN** a running one says so, and a paused one does not
+
+##### Example: Paused and resumed
+
+- **GIVEN** a paused queue that goes on, without its LaunchAgent
+- **WHEN** it is shown, resumed, and shown again after the LaunchAgent was lost once more
+- **THEN** only the second answer names the LaunchAgent
 
 ---
 ### Requirement: One file holds the queue
