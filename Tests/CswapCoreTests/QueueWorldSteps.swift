@@ -251,7 +251,7 @@ extension QueueWorld {
         case .rules(_, _, let goOn): goesOn = goOn ?? goesOn
         case .limit(let account, let limit, let week):
             var own = limits[account] ?? Limits()
-            if week { (own.week, own.isSkipped, own.until) = (limit, false, h.queue?.limits.of(AccountID(stored: account))?.until ?? h.resets[account] ?? nil) } else { own.always = limit }
+            if week { (own.week, own.isSkipped, own.until) = (limit, limit != nil && thisWeek(account)?.isSkipped == true, h.queue?.limits.of(AccountID(stored: account))?.until ?? h.resets[account] ?? nil) } else { own.always = limit }
             limits[account] = own
         case .skip(let account):
             var own = limits[account] ?? Limits()

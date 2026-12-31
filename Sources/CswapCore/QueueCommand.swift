@@ -227,7 +227,7 @@ extension QueueSwitch {
             return SwitchAtOutcome(exit: .badArguments, line: refusal.text)
         case .success(let changed):
             let next = changed.queue
-            if !dryRun, let refusal = consent(QueueText.agreement(from: current, to: next, time), Self.subject(changed.change, of: current)) {
+            if !dryRun, let refusal = consent(QueueText.agreement(from: current, to: next, time), Self.subject(changed.change, of: current, limits)) {
                 return SwitchAtOutcome(exit: .badArguments, line: refusal)
             }
             let problem = dryRun ? nil : store(changed, current: current, before: before, limits, time)
@@ -244,9 +244,10 @@ extension QueueSwitch {
 
     /// Everything that a yes to `change` depends on, with exact numbers. The usage and the resets are not part of it, and
     /// neither is the order: the queue changes it after a reset, and when the user does, `edition` is another one.
-    private static func subject(_ change: QueueChange, of queue: Queue?) -> String {
-        guard let queue else { return "\(change)" }
-        return "\(change), \(queue.edition?.uuidString ?? "-"), \(queue.state), \(queue.once), \(queue.rules), \(queue.inUse.stored), \(queue.accounts.map(\.id.stored).sorted()), \(queue.limits)"
+    private static func subject(_ change: QueueChange, of queue: Queue?, _ limits: AccountLimits) -> String {
+        let change = "\(change)\(change == .undo ? " of \(limits.last?.id.uuidString ?? "-")" : ""), \(limits.accounts)"
+        guard let queue else { return change }
+        return "\(change), \(queue.edition?.uuidString ?? "-"), \(queue.state), \(queue.once), \(queue.rules), \(queue.inUse.stored), \(queue.accounts.map(\.id.stored).sorted())"
     }
 
     struct Problem {
@@ -263,7 +264,7 @@ extension QueueSwitch {
         same?.edition = current?.edition
         let isNew = same != current || changed.limits != limits.accounts
         if isNew {
-            let last = AccountLimits.Last(at: now, command: changed.change.command, queue: current.flatMap { $0.state == .ended ? nil : $0 }, accounts: limits.accounts,
+            let last = AccountLimits.Last(id: UUID(), at: now, command: changed.change.command, queue: current.flatMap { $0.state == .ended ? nil : $0 }, accounts: limits.accounts,
                                           after: next?.accounts.map(\.id) ?? [], isState: changed.change == .undo ? limits.last?.isState == true : changed.change.isState)
             if let error = store.save(AccountLimits(accounts: changed.limits, last: last)) { return Problem(text: "\(store.limitsFile.path) cannot be written: \(error)", stored: false) }
         }

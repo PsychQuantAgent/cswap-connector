@@ -15,7 +15,7 @@ enum QueueText {
     }
 
     /// Where the queue leaves its accounts.
-    private static func leaves(_ queue: Queue) -> String { queue.rules.leave.text + (queue.needsLimits ? ", or at the limit that an account has of its own" : "") }
+    private static func leaves(_ queue: Queue) -> String { queue.rules.leave.text + (queue.hasOwnLimits ? ", or at the limit that an account has of its own" : "") }
 
     /// For Claude: how an agreement is carried out. One that lets the queue switch by itself goes through the dialog of the tool.
     static func howTo(_ action: String, _ command: String, _ queue: Queue) -> String {
@@ -194,7 +194,7 @@ enum QueueText {
         let asks = "asks \(week)2 days, 1 day and 12 hours before other quota expires"
         return asks + (queue.rules.goOnWithoutAnswer
             ? "; without an answer it switches at \(leaves(queue))."
-            : "; without an answer the account stays." + (queue.needsLimits ? " An account with a limit of its own is asked about there for the last time." : ""))
+            : "; without an answer the account stays." + (queue.hasOwnLimits ? " An account with a limit of its own is asked about there for the last time." : ""))
     }
 
     /// What will be asked next, as far as the times and percentages say.
@@ -245,7 +245,9 @@ enum QueueText {
 
     private static func limitInDialog(_ entry: Queue.Entry, _ queue: Queue, _ now: Date) -> String? {
         guard let own = queue.limits.of(entry.id)?.current(entry.resetsAt, now) else { return nil }
-        return [own.isSkipped ? "skipped" : nil, own.week.map { "\($0.text) this week" }, own.week == nil ? own.always?.text : nil].compactMap(\.self).joined(separator: " ")
+        // After this week the lasting one holds, and no dialog comes then.
+        let limit = own.week.map { "\($0.text) this week, then \(own.always?.text ?? percent(queue.rules.leaveAt))" } ?? own.always?.text
+        return [own.isSkipped ? "skipped" : nil, limit].compactMap(\.self).joined(separator: " ")
     }
 
     /// With the limits there is no room for whole addresses, so only what tells the accounts apart.

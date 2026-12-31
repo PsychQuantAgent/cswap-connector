@@ -174,6 +174,9 @@ public struct Queue: Codable, Equatable, Sendable {
     /// Whether a version that knows no limits would treat one of the accounts in another way.
     var needsLimits: Bool { accounts.contains { limits.of($0.id) != nil } }
 
+    /// Whether the text about where accounts are left has to name them.
+    var hasOwnLimits: Bool { accounts.contains { entry in limits.of(entry.id).map { $0.always != nil || $0.week != nil } ?? false } }
+
     mutating func markTold() {
         if stopped?.told == false { stopped?.told = true } else { newOrder?.told = true }
     }

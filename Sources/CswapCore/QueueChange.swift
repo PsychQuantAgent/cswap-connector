@@ -98,7 +98,15 @@ extension Queue {
             default: changed(queue, change, accounts, shown, recent, now).map { var new = $0; new.limits = limits.accounts; return new }
             }
         }
-        return changed.map { var new = $0; new.queue?.edition = UUID(); new.queue?.limits = new.limits; return new }
+        return changed.map { var new = $0; new.queue?.edition = UUID(); new.queue?.limits = new.limits; new.queue?.askAgain(after: queue, now); return new }
+    }
+
+    /// When the account in use is left at a lower percentage than before, and was asked about above it already, it would
+    /// never be asked about there.
+    private mutating func askAgain(after before: Queue?, _ now: Date) {
+        guard let index = index(of: inUse), let old = before?.current, let asked = accounts[index].askedAt else { return }
+        let percent = leave(accounts[index], now).percent
+        if percent < before!.leave(old, now).percent, asked >= percent { accounts[index].askedAt = nil }
     }
 
     /// The account that the user means, whether it is in the queue or not.
@@ -120,7 +128,9 @@ extension Queue {
         if week {
             guard limit != nil || entry.week != nil || entry.isSkipped else { return no("\(name) has no limit for this week, and it is not skipped") }
             guard limit == nil || reset != nil else { return no("it is not known when the week of \(name) ends, so a limit for this week is not possible; set one for good") }
-            (entry.week, entry.isSkipped, entry.until) = (limit, false, limit.flatMap { _ in reset })
+            // Without one, the skip ends too. With one it stays: the limit is for when the user names the account.
+            if limit == nil { entry.isSkipped = false }
+            (entry.week, entry.until) = (limit, limit.flatMap { _ in reset })
         } else {
             guard limit != nil || entry.always != nil else { return no("\(name) has no limit of its own") }
             entry.always = limit
@@ -128,9 +138,6 @@ extension Queue {
         var next = queue
         let new = limits.replacing(id, with: entry.current(reset, now))
         next?.limits = new
-        // Asked about at a higher percentage before, it would never be asked about at this one.
-        if let queue = next, let index = queue.index(of: id), queue.isInUse(queue.accounts[index]), let asked = queue.accounts[index].askedAt,
-           asked >= queue.leave(queue.accounts[index], now).percent { next?.accounts[index].askedAt = nil }
         return .success(ChangedQueue(queue: next, limits: new, change: .limit(id.stored, limit, week: week)))
     }
 

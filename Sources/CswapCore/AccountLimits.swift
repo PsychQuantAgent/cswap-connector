@@ -75,6 +75,8 @@ struct AccountLimits: Codable, Equatable, Sendable {
 
     /// What the last change of the user has replaced.
     struct Last: Codable, Equatable, Sendable {
+        /// A yes to taking this change back counts for no other one.
+        let id: UUID
         let at: Date
         /// The command that did it.
         let command: String

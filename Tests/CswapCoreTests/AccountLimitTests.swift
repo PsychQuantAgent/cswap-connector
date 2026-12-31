@@ -131,6 +131,29 @@ struct AccountLimitTests {
         #expect(looked()?.contains("its own limit is 60%") == true && looked() == nil)
     }
 
+    // spectra-scenario: account-limits / The limit becomes lower / Taken back to 60 percent
+    @Test func `A limit that undo makes lower is asked about at once`() {
+        h.set()
+        run("limit a 60")
+        run("limit a 85")
+        h.used[a] = 81
+        #expect(looked() != nil && looked() == nil)
+        run("undo")
+        #expect(looked()?.contains("its own limit is 60%") == true && looked() == nil)
+        // Another change does not ask again.
+        run("limit b 70")
+        #expect(looked() == nil)
+    }
+
+    // spectra-scenario: account-limits / The limit becomes lower / The percentage of the queue
+    @Test func `A lower percentage of the queue is asked about at once`() {
+        h.set()
+        h.used[a] = 81
+        #expect(looked() != nil && looked() == nil)
+        run("rules --leave-at 60")
+        #expect(looked() != nil && looked() == nil)
+    }
+
     // MARK: - Offered again
 
     // spectra-scenario: account-limits / Passed over and offered again / 85 percent, and 95 on the last day
@@ -156,7 +179,7 @@ struct AccountLimitTests {
 
     // spectra-scenario: account-limits / Quota that has become free expires / Ten percent for the last day
     @Test func `Quota that has become free is asked about`() {
-        h.resets = [a: start + 5 * day, b: start + 30 * hour]
+        h.resets = [a: start + 4 * day, b: start + 30 * hour]
         h.used[b] = 85
         h.set()
         run("limit b 85 --last-day 95")
@@ -271,6 +294,16 @@ struct AccountLimitTests {
         #expect(looked() == nil)
     }
 
+    // spectra-scenario: account-limits / The user names it / A limit for the week it is skipped in
+    @Test func `A limit for this week leaves the skip`() {
+        h.set()
+        run("skip b")
+        #expect(run("show").line.contains("limit that an account has of its own") == false)
+        run("limit b 60 --this-week")
+        #expect(h.queue?.skippedUntil(h.queue!.accounts[1], h.clock) != nil && h.queue?.next(h.clock)?.id == AccountID(c))
+        #expect(h.queue?.leave(h.queue!.accounts[1], h.clock).percent == 60)
+    }
+
     @Test func `The skip can be ended`() {
         h.set()
         run("skip b")
@@ -309,6 +342,25 @@ struct AccountLimitTests {
         #expect(h.queue?.rules.goOnWithoutAnswer == false && !h.agent.isRegistered)
         guard case .done = ask(["action": "undo"], DialogAnswer(.yes, to: agreement)) else { return #expect(Bool(false)) }
         #expect(h.queue?.rules.goOnWithoutAnswer == true && h.agent.isRegistered)
+    }
+
+    // spectra-scenario: account-limits / A limit in a queue that goes on / A yes for another change
+    @Test func `A yes to undo counts only for the change that was shown`() throws {
+        goOn()
+        run("stop")
+        let agreement = try #require(asked(["action": "undo"]))
+        run("undo")
+        run("rules --leave-at 60")
+        run("stop")
+        guard case .done(let output) = ask(["action": "undo"], DialogAnswer(.yes, to: agreement)) else { return #expect(Bool(false)) }
+        #expect(output.isError && output.texts[0].contains("nothing was changed") && h.store.read() == .none && !h.agent.isRegistered)
+    }
+
+    // spectra-scenario: account-limits / A limit in a queue that goes on / This week and after it
+    @Test func `The dialog shows the lasting limit next to that of this week`() throws {
+        goOn("limit b 100 --this-week")
+        #expect(try #require(asked(["action": "limit", "account": b, "limitAt": 10])).text.contains("b 100% this week, then 10%"))
+        #expect(try #require(asked(["action": "limit", "account": c, "limitAt": 90, "onlyThisWeek": true])).text.contains("c 90% this week, then 98%"))
     }
 
     @Test func `A queue that waits needs no dialog`() {

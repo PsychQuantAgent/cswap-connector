@@ -12,7 +12,7 @@ How far each account may be used, how an account is left out for one round, and 
 
 ### Requirement: An account can have a limit of its own
 
-The user SHALL be able to give an account a limit from 10% to 99.9%, or 100%. Without a step for the last 24 hours, the usual one SHALL hold there; without one for the last hour, the account may be used up in it. A later step SHALL NOT be lower than an earlier one. For this account the step that holds now SHALL take the place of the leaving percentage for the 7-day window, wherever a requirement names that percentage. For the 5-hour window the leaving percentage SHALL stay. When the end of the 7-day window is not known, the usual step SHALL hold. An account without a limit SHALL be treated as before.
+The user SHALL be able to give an account a limit from 10% to 99.9%, or 100%. Without a step for the last 24 hours, the usual one SHALL hold there; without one for the last hour, the account may be used up in it. A later step SHALL NOT be lower than an earlier one. For this account the step that holds now SHALL take the place of the leaving percentage for the 7-day window, wherever a requirement names that percentage. For the 5-hour window the leaving percentage SHALL stay. When the end of the 7-day window is not known, the usual step SHALL hold. When a change of the user makes this percentage lower for the account in use, and the queue has asked at a higher one already, it SHALL ask again. An account without a limit SHALL be treated as before.
 
 #### Scenario: The queue asks at the limit
 
@@ -24,6 +24,23 @@ The user SHALL be able to give an account a limit from 10% to 99.9%, or 100%. Wi
 - **GIVEN** a has a limit of 85%
 - **WHEN** a is at 79%, 81%, 86%, 96% and 99% in five looks
 - **THEN** questions come at 81% and at 86%, and the second one names the limit
+
+#### Scenario: The limit becomes lower
+
+- **WHEN** a change lowers the percentage below the last question
+- **THEN** the queue asks once more
+
+##### Example: Taken back to 60 percent
+
+- **GIVEN** a with a limit of 60% that was changed to 85%, and a question at 81%
+- **WHEN** `undo` runs, and two breaks come
+- **THEN** one question comes, and it names 60%
+
+##### Example: The percentage of the queue
+
+- **GIVEN** a without a limit, and a question at 81%
+- **WHEN** the leaving percentage is set to 60%, and two breaks come
+- **THEN** one question comes
 
 #### Scenario: A queue that goes on
 
@@ -166,7 +183,7 @@ The user SHALL be able to set a limit for this week only. It SHALL take the plac
 ---
 ### Requirement: An account can be skipped for one round
 
-The user SHALL be able to skip an account of the queue. Until its weekly reset it SHALL NOT be offered and SHALL NOT be a reason for a question. It SHALL keep its place and its limits, and SHALL come back by itself after the reset. The account in use SHALL NOT be skipped. When the user names a skipped account for a switch, the switch SHALL be made, and its limit SHALL hold while it is in use. Removing its limit for this week SHALL end the skip.
+The user SHALL be able to skip an account of the queue. Until its weekly reset it SHALL NOT be offered and SHALL NOT be a reason for a question. It SHALL keep its place and its limits, and SHALL come back by itself after the reset. The account in use SHALL NOT be skipped. When the user names a skipped account for a switch, the switch SHALL be made, and its limit SHALL hold while it is in use. A limit that is set for a skipped account SHALL NOT end the skip. Removing its limit for this week SHALL end the skip.
 
 #### Scenario: Skipped until the reset
 
@@ -200,6 +217,12 @@ The user SHALL be able to skip an account of the queue. Until its weekly reset i
 - **GIVEN** b at 40%, skipped
 - **WHEN** the user switches to b, and a break comes 11 minutes later
 - **THEN** b is in use, and nothing is asked
+
+##### Example: A limit for the week it is skipped in
+
+- **GIVEN** b, skipped
+- **WHEN** b gets a limit of 60% for this week
+- **THEN** b is still skipped, and its limit is 60%
 
 ---
 ### Requirement: The last change can be taken back
@@ -265,7 +288,7 @@ The user SHALL be able to skip an account of the queue. Until its weekly reset i
 ---
 ### Requirement: More freedom needs the dialog
 
-While a queue goes on without an answer, a new, changed or removed limit of one of its accounts, an ended skip, and an `undo` that brings back such a queue or lets it do more SHALL need the user's yes in the dialog, as other changes do. The dialog SHALL show the limits. A skip SHALL NOT need it. While the queue waits for answers, nothing of this needs the dialog.
+While a queue goes on without an answer, a new, changed or removed limit of one of its accounts, an ended skip, and an `undo` that brings back such a queue or lets it do more SHALL need the user's yes in the dialog, as other changes do. The dialog SHALL show the limits, and with one for this week also what holds after it. A yes to `undo` SHALL count only for the change that would be taken back when the dialog was shown. A skip SHALL NOT need it. While the queue waits for answers, nothing of this needs the dialog.
 
 #### Scenario: A limit in a queue that goes on
 
@@ -277,6 +300,18 @@ While a queue goes on without an answer, a new, changed or removed limit of one 
 - **GIVEN** a queue that goes on
 - **WHEN** Claude sets a limit of 85% for b, and skips c
 - **THEN** the dialog comes for the first with "b" and "85%", and the second is done without it
+
+##### Example: This week and after it
+
+- **GIVEN** a queue that goes on, and b with 100% for this week
+- **WHEN** Claude sets a lasting limit of 10% for b
+- **THEN** the dialog shows "100% this week, then 10%"
+
+##### Example: A yes for another change
+
+- **GIVEN** a queue that goes on and was stopped, and a dialog for `undo`
+- **WHEN** the user takes the stop back, sets the leaving percentage to 60% and stops the queue again before the yes
+- **THEN** the yes changes nothing
 
 ##### Example: Back to going on
 
