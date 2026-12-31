@@ -62,6 +62,78 @@ struct QueueReadingTests {
         #expect(h.switches == [b])
     }
 
+    // MARK: - How often, and once more
+
+    // spectra-scenario: account-queue / cswap fails while a question is due / Half an hour of breaks
+    @Test func `While cswap fails the hooks read it three times in half an hour`() {
+        h.used[a] = 81
+        h.set { $0.rules.goOnWithoutAnswer = true; $0.readAt = start - 3600 }
+        h.readable = false
+        var reads = 0
+        for _ in 0..<15 {
+            let before = h.reads
+            #expect(h.breakLine() == nil)
+            reads += h.reads - before
+            _ = h.subject.step()
+            h.pass(minutes: 2)
+        }
+        #expect(reads == 3)
+    }
+
+    // spectra-scenario: account-queue / A switch has an open result / Due at once
+    @Test func `After a switch with an open result the next break reads once`() {
+        h.set()
+        h.onMoment = { if $0 == .switched { h.readable = false } }
+        #expect(h.subject.answer(b).line.hasPrefix("it is not known whether"))
+        h.readable = true
+        let before = h.reads
+        #expect(h.breakLine() == nil && h.reads == before + 1)
+        #expect(h.queue?.inUse.stored == b && h.queue?.state == .running)
+        #expect(h.breakLine() == nil && h.reads == before + 1)
+    }
+
+    // spectra-scenario: account-queue / The result of a switch is open / Named at once
+    @Test func `The queue is read again for an open result, however fresh it is`() {
+        h.set()
+        h.onMoment = { if $0 == .switched { h.readable = false } }
+        _ = h.subject.answer(b)
+        h.readable = true
+        #expect(h.subject.show().text.contains("> 2. \(b)"))
+        let before = h.reads
+        _ = h.subject.show()
+        #expect(h.reads == before)
+    }
+
+    /// Fails the first `count` reads from now on.
+    func failing(_ count: Int, _ h: QueueHarness) {
+        let last = h.reads + count
+        h.onMoment = { if $0 == .listing { h.readable = h.reads > last } }
+    }
+
+    // spectra-scenario: account-queue / The first read fails / One slow answer
+    @Test func `The user's switch tries the first read twice`() {
+        h.set()
+        failing(1, h)
+        #expect(h.subject.answer(b).exit == .switched && h.switches == [b])
+        h.pass(minutes: 4)
+        failing(2, h)
+        let outcome = h.subject.answer(c)
+        #expect(outcome.exit == .cannotRead && outcome.line.contains("the same yes can be given again") && h.switches == [b])
+    }
+
+    // spectra-scenario: account-queue / The first read of a change fails / One slow answer to a change
+    @Test func `A change that needs the accounts tries the first read twice`() {
+        failing(1, h)
+        #expect(h.subject.run(["set", a, b]).exit == .switched)
+        for change in [["set", b, a], ["add", c], ["resume"]] {
+            failing(2, h)
+            let before = h.queue, outcome = h.subject.run(change)
+            #expect(outcome.exit == .cannotRead && outcome.line.contains("the same yes can be given again") && h.queue == before)
+            failing(1, h)
+            #expect(h.subject.run(change).exit == .switched)
+        }
+    }
+
     // MARK: - The rule
 
     func state(_ percent: Double, _ row: Row, _ errors: LimitErrors? = nil) -> LeaveRule.State {

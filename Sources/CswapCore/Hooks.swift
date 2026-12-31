@@ -155,8 +155,8 @@ public enum StopFailureHook {
 public enum PendingHintHook {
     /// Handles a UserPromptSubmit event. Never runs cswap.
     /// Also hands over the question that this session showed.
-    public static func handle(sessionID: String?, store: PendingStore, queue: QueueHints? = nil, now: Date = Date()) -> String {
-        [proposal(sessionID: sessionID, store: store, now: now), queue?.forPrompt(sessionID) ?? ""].filter { !$0.isEmpty }.joined(separator: "\n\n")
+    public static func handle(sessionID: String?, prompt: String? = nil, store: PendingStore, queue: QueueHints? = nil, now: Date = Date()) -> String {
+        [proposal(sessionID: sessionID, store: store, now: now), queue?.forPrompt(sessionID, prompt: prompt) ?? ""].filter { !$0.isEmpty }.joined(separator: "\n\n")
     }
 
     private static func proposal(sessionID: String?, store: PendingStore, now: Date) -> String {
@@ -189,7 +189,7 @@ public struct HookInput: Decodable, Sendable {
     /// Set inside an agent. `sessionID` and `transcriptPath` are those of the session that started it.
     let agentID: String?
     let transcriptPath: String?
-    let prompt: String?
+    public let prompt: String?
     /// For Stop: how many of each still run or wait. nil when Claude Code does not say.
     let backgroundTasks: Int?
     let sessionCrons: Int?

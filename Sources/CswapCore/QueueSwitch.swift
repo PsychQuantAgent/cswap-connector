@@ -71,7 +71,12 @@ public struct QueueSwitch: Sendable {
     func commit(_ queue: Queue, before: Queue?) -> String? {
         // What does not depend on the usage is told at the next break.
         let time = now()
-        if queue == before { store.setNextLook(queue.nextLook(time)); return nil }
+        if queue == before {
+            // A look that has failed does not move the time of the next one, unless that has come.
+            let next = queue.nextLook(time)
+            if next == nil || store.isDue(time) || !store.hasNextLook { store.setNextLook(next) }
+            return nil
+        }
         let ends = queue.state == .ended && before?.state != .ended
         // First, so that a crash in between loses nothing.
         if ends { leave(queue, queue.stopped?.text ?? "", queue.stopped?.at ?? time) }
@@ -122,8 +127,8 @@ public struct QueueSwitch: Sendable {
             case .unreadable(let why): return Self.unreadable(why)
             case .queue(let queue): stored = queue
             }
-            guard case .success(let accounts) = reader.accounts() else {
-                return SwitchAtOutcome(exit: .cannotRead, line: "nothing was switched, because cswap cannot be read now")
+            guard case .success(let accounts) = reader.accountsTwice() else {
+                return SwitchAtOutcome(exit: .cannotRead, line: "nothing was switched, because cswap cannot be read now; \(QueueText.sameYes)")
             }
             let time = now()
             let queue = look(stored, accounts, time).queue
@@ -154,6 +159,9 @@ public struct QueueSwitch: Sendable {
         next.attempt = attempt
         // Without this on disk, a crash would make the queue take its own switch for one by hand.
         if let error = commit(next, before: before) { return (queue, SwitchAtOutcome(exit: .agentFailed, line: "nothing was switched: \(error)")) }
+        // The result is looked for at the next break, also after a crash.
+        func lookAtOnce() { if !next.isSingleSwitch { store.setNextLook(now()) } }
+        lookAtOnce()
 
         let result = switcher.attempt(id, in: accounts, reader: reader)
         let started = next
@@ -163,13 +171,14 @@ public struct QueueSwitch: Sendable {
         if let failure = result.error, next.attempt != nil {
             if result.isSettled { next.fail(attempt, failure, now(), isSettled: true) }
             commit(next, before: started)
+            if !result.isSettled { lookAtOnce() }
             return (next, SwitchAtOutcome(exit: .switchFailed, line: result.isSettled ? "not switched: \(failure)"
                 : "it is not known whether the switch to \(name) worked: \(failure). `queue show` looks again"))
         }
         let error = commit(next, before: started)
         guard next.inUse == id else { return (next, SwitchAtOutcome(exit: .switchFailed, line: "not switched to \(name): \(next.name(next.inUse)) is in use now")) }
         var lines = ["switched: \(name) is in use now; all running sessions go on with it"]
-        if let stopped = next.stopped, !stopped.told, next.state == .paused { lines.append("The queue is paused now, because \(stopped.text). `queue resume` goes on.") }
+        if let stopped = next.stopped, !stopped.told, next.state == .paused { lines.append("The queue is paused now, because \(stopped.text). To go on, \(QueueText.howTo("resume", "`queue resume`", next.rules)).") }
         if next.state == .ended { lines.append("The queue has gone round once and has ended.") }
         lines += [trouble.map { "Running sessions are not told about it: \($0)." }, error.map { "But \($0)." }].compactMap { $0 }
         return (next, SwitchAtOutcome(exit: .switched, line: lines.joined(separator: "\n")))
@@ -242,7 +251,7 @@ extension Queue {
     private var closed: SwitchAtOutcome? {
         func no(_ why: String) -> SwitchAtOutcome { Self.no(why, .activeChanged) }
         guard state != .ended else { return no("the queue has ended; set a new one with `queue set`") }
-        guard state == .running else { return no("the queue is paused, because \(stopped?.text ?? "it was stopped"); `queue resume` goes on") }
+        guard state == .running else { return no("the queue is paused, because \(stopped?.text ?? "it was stopped"); to go on, \(QueueText.howTo("resume", "`queue resume`", rules))") }
         guard !isSingleSwitch else { return no("a switch from `switch-at` is waiting; end it with `switch-at --cancel` first") }
         return nil
     }

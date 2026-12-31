@@ -183,7 +183,7 @@ struct QueueChangeTests {
 
     @Test func `Going on is said in plain words, and stop ends everything`() {
         run("set a b")
-        #expect(run("rules --go-on").line.contains(QueueText.goesOn))
+        #expect(run("rules --go-on").line.contains(QueueText.goesOn(LeaveRule(percent: 98))))
         #expect(h.agent.isRegistered)
         #expect(run("stop").line.hasSuffix("After:\nNo queue."))
         #expect(!h.agent.isRegistered && h.store.read() == .none)

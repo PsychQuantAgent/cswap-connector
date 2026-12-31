@@ -134,7 +134,7 @@ extension QueueSwitch {
         }
         let time = now()
         var queue = stored, trouble: String?
-        if stored.state != .ended, stored.readAt.map({ time.timeIntervalSince($0) > Self.fresh }) ?? true {
+        if stored.state != .ended, stored.openAttempt(time) != nil || stored.readAt.map({ time.timeIntervalSince($0) > Self.fresh }) ?? true {
             switch reader.accounts() {
             case .failure(let failure): trouble = failure.message
             // When the lock is not free, someone else brings the file up to date.
@@ -179,11 +179,12 @@ extension QueueSwitch {
 
         var accounts: [Account] = [], trouble: String?
         if change != .stop, change != .pause {
-            switch reader.accounts() {
+            // The user may have just agreed to this: one slow answer of cswap must not cost them their yes.
+            switch change.needsAccounts ? reader.accountsTwice() : reader.accounts() {
             case .success(let list): accounts = list
             case .failure(let failure):
                 trouble = failure.message
-                if change.needsAccounts { return SwitchAtOutcome(exit: .cannotRead, line: "nothing was changed, because the accounts cannot be read: \(failure.message)") }
+                if change.needsAccounts { return SwitchAtOutcome(exit: .cannotRead, line: "nothing was changed, because the accounts cannot be read: \(failure.message); \(QueueText.sameYes)") }
             }
         }
         var current = before
@@ -191,7 +192,9 @@ extension QueueSwitch {
 
         switch Queue.changing(current, change, accounts, shown: before?.shown, recent: store.recentSwitches(time), time) {
         case .failure(let refusal):
+            // The new numbers too: a name is refused only once, and `queue show` has them. A dry run has no lock.
             if !dryRun, let current { commit(current, before: before) }
+            if dryRun, let before, !accounts.isEmpty { _ = store.withLock(waiting: 0) { update(before, accounts) } }
             return SwitchAtOutcome(exit: .badArguments, line: refusal.text)
         case .success(let changed):
             let next = changed.queue

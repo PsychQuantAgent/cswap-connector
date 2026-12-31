@@ -48,11 +48,9 @@ enum MCPServer {
 
     /// The name of the dialog in an input request.
     private static let dialog = "agreement"
-    /// How long an answer to the dialog counts.
-    private static let answerTime = Duration.seconds(3600)
 
-    private static func said(_ reply: CreateElicitation.Result, about subject: String) -> DialogAnswer {
-        DialogAnswer(reply.action == .accept ? .yes : reply.action == .decline ? .no : .closed, about: subject)
+    private static func said(_ reply: CreateElicitation.Result, about subject: String, after time: Duration = .zero) -> DialogAnswer {
+        DialogAnswer(reply.action == .accept ? .yes : reply.action == .decline ? .no : .closed, about: subject, after: TimeInterval(time.components.seconds))
     }
 
     /// Since protocol revision 2026-07-28 a server sends no requests: the client asks the user and repeats the call.
@@ -67,8 +65,9 @@ enum MCPServer {
         case .ask(let asked):
             guard let elicitation = context.clientCapabilities?.elicitation, elicitation.form != nil || elicitation.url == nil else { break }
             if context.isStateless { return .inputRequired(.requests([dialog: .elicitation(message: asked.text)], requestState: asked.subject)) }
+            let clock = ContinuousClock(), asking = clock.now
             guard let reply = try? await context.requestElicitation(message: asked.text),
-                  case .done(let output) = QueueTools.change(queueSwitch(), input: input, answer: said(reply, about: asked.subject)) else { break }
+                  case .done(let output) = QueueTools.change(queueSwitch(), input: input, answer: said(reply, about: asked.subject, after: clock.now - asking)) else { break }
             return result(output)
         }
         return result(QueueTools.cannotAsk(input: input))
@@ -87,7 +86,7 @@ enum MCPServer {
             version: version,
             instructions: instructions,
             capabilities: .init(tools: .init()),
-            requestStateProtection: .ephemeral(timeToLive: answerTime)
+            requestStateProtection: .ephemeral(timeToLive: .seconds(DialogAnswer.validity))
         )
         let tools = Self.tools
         await server.setHandler(for: ListTools.self) { _, _ in ListTools.Result(tools: tools) }

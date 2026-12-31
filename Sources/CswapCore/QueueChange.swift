@@ -93,6 +93,7 @@ extension Queue {
             guard next.index(of: id) == nil else { return no("\(next.name(id)) is in the queue already") }
             let entry = Entry(id, accounts, now)
             guard (1...next.accounts.count + 1).contains(place ?? 1) else { return no("the place must be from 1 to \(next.accounts.count + 1)") }
+            next.newOrder = nil
             next.accounts.insert(entry, at: place.map { $0 - 1 } ?? Self.place(of: entry, in: next.accounts))
             identified = .add(id.stored, place: place)
             notes += next.togetherNotes(with: id)
@@ -106,6 +107,7 @@ extension Queue {
             guard !next.isInUse(next.accounts[index]) else { return no("\(next.name(id)) is in use; switch to another account first") }
             guard next.accounts.count > 2 else { return no("a queue needs two accounts; `queue stop` ends it") }
             next.accounts.remove(at: index)
+            next.newOrder = nil
             if next.question?.to == id { next.question = nil }
             identified = .remove(id.stored)
         case .move(let text, let new):
@@ -117,9 +119,10 @@ extension Queue {
             guard (1...next.accounts.count).contains(new) else { return no("the place must be from 1 to \(next.accounts.count)") }
             identified = .move(next.accounts[index].id.stored, place: new)
             next.accounts.insert(next.accounts.remove(at: index), at: new - 1)
+            next.newOrder = nil
         case .rules(let askAt, let leaveAt, let goOn):
             next.setRules(askAt: askAt, leaveAt: leaveAt, goOn: goOn)
-            if goOn == true { notes.append(QueueText.goesOn) }
+            if goOn == true { notes.append(QueueText.goesOn(next.rules.leave)) }
         case .pause:
             guard next.state == .running else { return .success(ChangedQueue(queue: next, notes: ["It is paused already."], change: change)) }
             next.state = .paused
@@ -172,7 +175,7 @@ extension Queue {
         }
         if let to = next.question?.to, next.index(of: to) == nil { next.question = nil }
         var notes = next.togetherNotes()
-        if next.state == .paused { notes.append("The queue is still paused; `queue resume` goes on.") }
+        if next.state == .paused { notes.append("The queue is still paused; to go on, \(QueueText.howTo("resume", "`queue resume`", next.rules)).") }
         return .success(ChangedQueue(queue: next, notes: notes, change: .set(ids.map(\.stored), once: once)))
     }
 

@@ -114,7 +114,7 @@ case "pending-hint":
         break
     }
     emit(noticeHook.beforePrompt(input))
-    emit(PendingHintHook.handle(sessionID: input.sessionID, store: PendingStore(root: pluginDataRoot()), queue: hints))
+    emit(PendingHintHook.handle(sessionID: input.sessionID, prompt: input.prompt, store: PendingStore(root: pluginDataRoot()), queue: hints))
 case "switch-notice":
     emit(noticeHook.afterTools(HookInput.read(from: readStdin())))
 case "queue-ask":

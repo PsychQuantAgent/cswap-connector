@@ -12,15 +12,21 @@ public struct Agreement: Equatable, Sendable {
 public struct DialogAnswer: Equatable, Sendable {
     public enum Reply: Sendable { case yes, no, closed }
 
+    /// How long an answer counts after its dialog was requested.
+    public static let validity: TimeInterval = 3600
+
     let reply: Reply
     let subject: String
+    let isLate: Bool
 
-    public init(_ reply: Reply, about subject: String) {
+    /// `seconds`: how long after the dialog was requested.
+    public init(_ reply: Reply, about subject: String, after seconds: TimeInterval = 0) {
         self.reply = reply
         self.subject = subject
+        isLate = seconds > Self.validity
     }
 
-    init(_ reply: Reply, to asked: Agreement) { self.init(reply, about: asked.subject) }
+    init(_ reply: Reply, to asked: Agreement, after seconds: TimeInterval = 0) { self.init(reply, about: asked.subject, after: seconds) }
 }
 
 /// What a call of the change tool comes to: its result, or what the user must agree to first.
@@ -83,6 +89,7 @@ public enum QueueTools {
             case .no: return done("The user did not agree, so nothing was changed. Do not try it another way.", isError: false)
             // A session without a window closes it by itself.
             case .closed: return done("The dialog was closed without an answer, so nothing was changed. \(byCommand(change))", isError: false)
+            case .yes where answer?.isLate == true: return done("nothing was changed, because the answer came more than one hour after the question; show the queue to the user and ask again", isError: true)
             case .yes, nil: break
             }
             var question: Agreement?

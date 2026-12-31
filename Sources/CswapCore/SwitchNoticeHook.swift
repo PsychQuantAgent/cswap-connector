@@ -25,7 +25,7 @@ public struct SwitchNoticeHook: Sendable {
     /// UserPromptSubmit. The message of the waiting process arrives here too.
     public func beforePrompt(_ input: HookInput, now: Date = Date()) -> String {
         guard let session = input.sessionID else { return "" }
-        let arrived = input.prompt?.hasPrefix(SwitchNotice.heading) == true
+        let arrived = PromptOrigin(input.prompt) == .switchMessage
         let wait = goesOn(arrived)
         // The message can name an earlier switch than the current notice. It has arrived all the same.
         let failed = arrived ? nil : wait?.sent.map { "The cswap-connector plugin could not wake this session with a message at \(SwitchAt.timestamp($0)), after the account in use had changed." }
@@ -52,13 +52,10 @@ public struct SwitchNoticeHook: Sendable {
         return wait
     }
 
-    /// The start of the prompt with which Claude Code 2.1.358 goes on by itself at the reset. Hooks get nothing else that tells it from other prompts.
-    private static let continuation = "Your claude.ai usage limit has reset."
-
     /// UserPromptSubmit. A prompt of the user ends Claude Code's own wait for the reset, but a message in the inbox does not.
     /// So Claude Code would start the task again that the message has started. Returns the answer that blocks this, or nil.
     public func secondStart(_ input: HookInput, now: Date = Date()) -> String? {
-        guard input.prompt?.hasPrefix(Self.continuation) == true, let wait = stopped?.load(), wait.arrived == true, let sent = wait.sent,
+        guard PromptOrigin(input.prompt) == .continuation, let wait = stopped?.load(), wait.arrived == true, let sent = wait.sent,
               // Before the reset, the user wrote or pasted it.
               let reset = (wait.limits.weekly + wait.limits.session).max(), now >= reset - LimitErrors.tolerance else { return nil }
         stopped?.remove()

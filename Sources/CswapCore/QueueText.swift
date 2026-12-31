@@ -3,7 +3,23 @@ import Foundation
 /// Every text about the queue that the user or Claude reads. Times are local.
 enum QueueText {
     static let howToBegin = "There is no queue of accounts. Set one with `queue set <account> <account> …` or the tool cswap_queue_change, action set; the account whose week resets first comes first."
-    static let goesOn = "From now on the queue switches accounts without asking, when the account in use reaches its limit. This holds until you change it."
+    static let sameYes = "the same yes can be given again"
+
+    static func goesOn(_ rule: LeaveRule) -> String { "From now on the queue switches accounts without asking, at \(rule.text). This holds until you change it." }
+
+    // MARK: - What an agreement means
+
+    /// For the user, when an agreement lets the queue switch by itself. nil for a queue that waits for answers.
+    private static func byItself(_ rules: Queue.Rules) -> String? {
+        rules.goOnWithoutAnswer ? "the queue then switches by itself at \(rules.leave.text)" : nil
+    }
+
+    /// For Claude: how an agreement is carried out. One that lets the queue switch by itself goes through the dialog of the tool.
+    static func howTo(_ action: String, _ command: String, _ rules: Queue.Rules) -> String {
+        guard let byItself = byItself(rules) else { return "run \(command)" }
+        return "use the tool cswap_queue_change with the action `\(action)`, which asks the user in a dialog, because \(byItself). "
+            + "Only if this client cannot show that dialog, run \(command) after the user has seen the order and this percentage and has agreed to both"
+    }
 
     // MARK: - Times
 
@@ -57,10 +73,12 @@ enum QueueText {
         return "cswap queue: \(text) \(others) Switch now? Without an answer \(goesOnAt.map { "the queue switches by itself at \($0.text)" } ?? "the account stays")."
     }
 
-    static let whichOrder = "Take the new order or keep the old one?"
+    static func whichOrder(_ order: String, _ rules: Queue.Rules) -> String {
+        "\(order) Take the new order or keep the old one?" + (byItself(rules).map { " In the order that you choose, \($0)." } ?? "")
+    }
 
-    static func paused(_ why: String) -> String {
-        "the queue is paused: \(why). Say `resume` to go on with the account in use now."
+    static func paused(_ why: String, _ rules: Queue.Rules) -> String {
+        "the queue is paused: \(why). Say `resume` to go on with the account in use now\(byItself(rules).map { "; \($0)" } ?? "")."
     }
 
     // MARK: - The whole queue

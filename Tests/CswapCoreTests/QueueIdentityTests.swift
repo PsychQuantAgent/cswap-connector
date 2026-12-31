@@ -87,6 +87,29 @@ struct QueueIdentityTests {
         #expect(run("switch", "3").exit == .switched && h.active == b, "the queue has shown the new numbers")
     }
 
+    // spectra-scenario: account-identity / The numbers changed since they were shown / A dry run
+    @Test func `A dry run is refused once too`() {
+        h.set()
+        h.keys = [a, c, b]
+        #expect(run("set", "1", "3", "2", "--dry-run").line.contains("the numbers have changed"))
+        #expect(h.queue?.names.listed(AccountID(c))?.number == 2 && h.queue?.emails == [a, b, c])
+        #expect(run("set", "1", "3", "2", "--dry-run").exit == .switched)
+    }
+
+    // spectra-scenario: usage-mcp-tools / The yes comes late / After an hour
+    @Test func `A yes counts for an hour`() throws {
+        h.set()
+        func answer(after minutes: Double) throws -> ToolOutput {
+            func change(_ answer: DialogAnswer?) -> ToolStep { QueueTools.change(h.subject, input: Data(jsonString(goOn).utf8), answer: answer) }
+            guard case .ask(let asked) = change(nil), case .done(let output) = change(DialogAnswer(.yes, to: asked, after: minutes * 60)) else { throw CommandFailure.notFound }
+            return output
+        }
+        let late = try answer(after: 61)
+        #expect(late.isError && late.texts[0].contains("nothing was changed") && late.texts[0].contains("more than one hour"))
+        #expect(h.queue?.rules == Queue.Rules())
+        #expect(try !answer(after: 59).isError && h.queue?.rules.goOnWithoutAnswer == true)
+    }
+
     // spectra-scenario: account-identity / The numbers have changed / A yes to a question
     @Test func `The name in a question means the account of that question`() {
         h.shareOneEmail(teamPlan: "Max 20x")

@@ -5,7 +5,7 @@ extension Queue {
     static let week: TimeInterval = 7 * 86400
     /// Reset times that differ by less are the same, or belong together.
     static let sameReset: TimeInterval = 3600
-    /// How long after a failure a switch to the same account still counts as the one that failed.
+    /// How long after its start a switch can explain a change to its account.
     static let lateSwitch: TimeInterval = 600
     static let pauseAfter = (switches: 3, time: TimeInterval(3600))
 
@@ -31,6 +31,8 @@ extension Queue {
         }
         next.readAt = now
         next.update(with: list, now)
+        // The user or the queue has just left it, so there is no question to go back for what has passed.
+        if let made, let index = next.index(of: made.from) { next.accounts[index].asked.formUnion(next.accounts[index].passedPoints(now)) }
         return (next, made)
     }
 
@@ -82,7 +84,7 @@ extension Queue {
 
     /// Someone switched with cswap. The queue never switches back.
     private mutating func followHand(to active: AccountID, _ now: Date) {
-        let left = name(inUse), tried = attempt.flatMap { $0.failed == nil ? name($0.to) : nil }
+        let left = name(inUse), tried = attempt.flatMap { $0.failed == nil && now < $0.at + Self.lateSwitch ? name($0.to) : nil }
         use(active, since: now)
         guard state == .running else { return }
         stop(once ? "not switched: the active account is \(name(active)), not \(left)"
@@ -190,10 +192,10 @@ extension Queue {
     func nextLook(_ now: Date) -> Date? {
         if untold != nil { return now }
         guard state == .running, !isSingleSwitch else { return nil }
+        // After a read that failed, the wait begins now, whatever the old usage would ask.
+        guard isFresh(now), let readAt else { return now + Self.lookEvery }
         var copy = self
-        if copy.ask(now) != nil { return now }
-        // After a read that failed, the wait begins now.
-        return (isFresh(now) ? readAt ?? now : now) + Self.lookEvery
+        return copy.ask(now) != nil ? now : readAt + Self.lookEvery
     }
 
     /// Whether the stored usage still counts for a question.
