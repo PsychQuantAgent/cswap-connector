@@ -50,8 +50,11 @@ public struct QueueSwitch: Sendable {
     func look(_ stored: Queue, _ accounts: [Account], _ now: Date) -> (queue: Queue, trouble: String?) {
         var queue = stored
         // The history also has the switches of `switch-at`, and one that was found just before a crash.
-        queue.switches = Set(queue.switches + store.recentSwitches(now)).sorted()
-        let found = queue.attempt.flatMap { attempt in store.lastSwitches(Queue.pauseAfter.switches).first(where: SwitchRecord(attempt, confirmed: now).isSame) }
+        let last = store.lastSwitches(Queue.pauseAfter.switches)
+        // Counted from its start while its result was unknown, one that was seen later is still one switch.
+        let started = last.filter { $0.confirmed != nil && $0.confirmed != $0.at }.map(\.at)
+        queue.switches = Set(queue.switches).subtracting(started).union(store.recentSwitches(now)).sorted()
+        let found = queue.attempt.flatMap { attempt in last.first(where: SwitchRecord(attempt, confirmed: now).isSame) }
         let (next, made) = queue.noting(accounts, now, confirmed: found?.confirmed)
         guard let made else {
             // Someone switched to a third account before it was known whether the attempt had worked.

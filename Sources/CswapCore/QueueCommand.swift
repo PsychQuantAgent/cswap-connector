@@ -189,8 +189,7 @@ extension QueueSwitch {
         var current = before
         if let queue = before, !accounts.isEmpty { current = dryRun ? queue.noting(accounts, time).queue : look(queue, accounts, time).queue }
 
-        let shown = before.flatMap { $0.state == .ended ? nil : $0.names }
-        switch Queue.changing(current, change, accounts, shown: shown, recent: store.recentSwitches(time), time) {
+        switch Queue.changing(current, change, accounts, shown: before?.shown, recent: store.recentSwitches(time), time) {
         case .failure(let refusal):
             if !dryRun, let current { commit(current, before: before) }
             return SwitchAtOutcome(exit: .badArguments, line: refusal.text)
@@ -242,15 +241,5 @@ extension QueueSwitch {
         }
         if !next.needsAgent, agent.isRegistered, !agent.remove() { return Problem(text: QueueAgent.notStopped, stored: true) }
         return nil
-    }
-}
-
-extension QueueStore {
-    /// The newest last.
-    func lastSwitches(_ count: Int) -> [SwitchRecord] {
-        guard let text = try? String(contentsOf: history, encoding: .utf8) else { return [] }
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        return text.split(separator: "\n").suffix(count).compactMap { try? decoder.decode(SwitchRecord.self, from: Data($0.utf8)) }
     }
 }

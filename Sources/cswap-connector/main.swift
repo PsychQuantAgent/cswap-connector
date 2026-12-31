@@ -64,7 +64,9 @@ func end(_ outcome: SwitchAtOutcome, stamped: Bool = false) -> Int32 {
 
 func runSwitchAt(_ arguments: [String]) -> Int32 {
     let stamped = { (line: String) in emit("\(SwitchAt.timestamp(Date())) \(line)") }
-    let switchAt = SwitchAt(reader: Reader(onRead: tracker.record), log: stamped, store: QueueStore(environment: ProcessInfo.processInfo.environment), announce: { notice in
+    // A name with changed numbers is refused once: the queue gets the new ones.
+    let update = queueSwitch().updater()
+    let switchAt = SwitchAt(reader: Reader(onRead: { tracker.record($0); update($0) }), log: stamped, store: QueueStore(environment: ProcessInfo.processInfo.environment), announce: { notice in
         if let error = NoticeStore(root: pluginDataRoot()).write(notice) { stamped("running sessions are not told about the switch: \(error)") }
     })
     switch SwitchAtCommand.parse(arguments, now: Date()) {

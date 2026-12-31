@@ -4,7 +4,7 @@ import Testing
 
 /// Runs the built binary with a fake `cswap` on PATH. The real cswap is never reachable.
 final class SwitchAtCLITests {
-    let dir = temporaryDirectory()
+    let dir = programFolder()
 
     /// The fake lists `list` until `switch` is called, and `after` from then on.
     func installFakeCswap(list: String, after: String) throws {
@@ -68,7 +68,21 @@ final class SwitchAtCLITests {
         #expect(result.code == 0)
         let last = try #require(result.out.split(separator: "\n").last)
         #expect(last.wholeMatch(of: /\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\S+ switched: b@example.com is now active .*/) != nil)
-        #expect(calls == ["list --json", "switch 2 --json", "list --json"])
+        #expect(calls == ["list --json", "list --json", "switch 2 --json", "list --json"])
+    }
+
+    // spectra-scenario: account-identity / The numbers changed since they were shown / One switch by number
+    @Test func `A number that the queue has shown for another account is refused once`() throws {
+        let far = "2099-01-01T00:00:00+00:00"
+        func list(_ keys: [String]) -> String { listJSON(active: from, keys.map { Row(email: $0, seven: 50, sevenResets: far) }) }
+        try installFakeCswap(list: list([from, to, third]), after: "")
+        #expect(try run(["queue", "set", "1", "2", "3"]).code == 0)
+        try installFakeCswap(list: list([from, third, to]), after: "")
+        let arguments = ["switch-at", "--from", "1", "--to", "3", "--at", "99", "--dry-run"]
+        let refused = try run(arguments)
+        #expect(refused.code == 2 && refused.err.contains("the numbers have changed"))
+        let second = try run(arguments)
+        #expect(second.code == 8 && second.out.contains("\(to) 50%"))
     }
 
     @Test func `Dry run does not switch`() throws {
@@ -174,7 +188,7 @@ struct WrapperTests {
         let process = Process()
         process.executableURL = Self.plugin.appendingPathComponent("bin/cswap-connector-wrapper.sh")
         process.arguments = [subcommand]
-        let home = temporaryDirectory()
+        let home = programFolder()
         // First on PATH, so that no download can reach the network.
         try FileManager.default.createSymbolicLink(at: home.appendingPathComponent("curl"), withDestinationURL: URL(fileURLWithPath: "/usr/bin/false"))
         process.environment = ["PATH": "\(home.path):/usr/bin:/bin:/usr/sbin", "HOME": home.path].merging(environment) { $1 }

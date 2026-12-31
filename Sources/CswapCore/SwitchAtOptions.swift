@@ -31,11 +31,11 @@ public struct SwitchAtOptions: Equatable, Sendable {
 
     var leave: LeaveRule { LeaveRule(percent: at, exact: true) }
 
-    /// The same with the accounts that `from` and `to` name.
-    func resolved(in list: [Account]) -> Result<SwitchAtOptions, SwitchAtArgumentError> {
+    /// The same with the accounts that `from` and `to` name. `shown` are the names that the user knows from the queue.
+    func resolved(in list: [Account], shown: AccountNames? = nil) -> Result<SwitchAtOptions, SwitchAtArgumentError> {
         let names = AccountNames(list)
-        return names.find(from, as: "--from").flatMap { from in
-            names.find(to, as: "--to").flatMap { to in
+        return names.find(from, as: "--from", shown: shown).flatMap { from in
+            names.find(to, as: "--to", shown: shown).flatMap { to in
                 guard from != to else { return .failure(SwitchAtArgumentError(message: "--from and --to are the same account")) }
                 return .success(SwitchAtOptions(from: names.name(from), to: names.name(to), at: at, until: until, interval: interval, dryRun: dryRun,
                                                 accounts: Accounts(from: from, to: to)))

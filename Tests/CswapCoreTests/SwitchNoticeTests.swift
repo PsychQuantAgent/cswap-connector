@@ -117,7 +117,7 @@ struct SwitchNoticeTests {
 /// Which notice `switch-at` gives. For the queue see `QueueSwitchTests`.
 struct AnnouncedSwitchTests {
     @Test func `A single switch gives one notice with the reason, the usage and the resets of both windows`() {
-        let harness = SwitchAtHarness(ScriptedCswap([.result(0, usage(50)), .result(0, usage(99)), .result(0, usage(99, active: b))]))
+        let harness = SwitchAtHarness(ScriptedCswap([.result(0, usage(50)), .result(0, usage(99)), .result(0, usage(99)), .result(0, usage(99, active: b))]))
         _ = harness.run()
         #expect(harness.notices == [SwitchNotice(
             from: a, to: b, why: "a@example.com had used 99%", toUsed: "5%", at: start + 60, limits: LimitErrors(weekly: [AccountsBlock.parseDate(weeklyReset)!]),
@@ -125,7 +125,7 @@ struct AnnouncedSwitchTests {
     }
 
     @Test func `A switch at the limit names the limit, a switch that did not happen gives nothing`() {
-        let harness = SwitchAtHarness(ScriptedCswap([.result(0, usage(100)), .result(0, usage(100)), .result(0, usage(100, active: b))]))
+        let harness = SwitchAtHarness(ScriptedCswap([.result(0, usage(100)), .result(0, usage(100)), .result(0, usage(100)), .result(0, usage(100, active: b))]))
         harness.stop(at: start + 1)
         _ = harness.run(at: 100)
         #expect(harness.notices.map(\.why) == ["a@example.com had reached its limit"])
@@ -136,7 +136,7 @@ struct AnnouncedSwitchTests {
     }
 
     @Test func `A switch that only a later read confirms gives its notice then`() {
-        let harness = SwitchAtHarness(ScriptedCswap([.result(0, usage(99)), .result(0, usage(99)), .result(0, usage(99, active: b))]))
+        let harness = SwitchAtHarness(ScriptedCswap([.result(0, usage(99)), .result(0, usage(99)), .result(0, usage(99)), .result(0, usage(99, active: b))]))
         _ = harness.run()
         #expect(harness.notices.count == 1)
     }

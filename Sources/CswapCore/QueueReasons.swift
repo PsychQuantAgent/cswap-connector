@@ -59,7 +59,7 @@ extension Queue {
     /// The points that this unused account has passed, or nil when the latest one was asked about or its quota does not expire first.
     private func dueExpiry(of entry: Entry, before current: Entry, _ now: Date) -> Set<String>? {
         guard let reset = entry.resetsAt, let other = current.resetsAt, reset + Self.sameReset < other else { return nil }
-        let passed = Point.expiring.filter { reset <= now + $0.hours * 3600 }.map(\.name)
+        let passed = entry.passedPoints(now)
         guard let latest = passed.last, !entry.asked.contains(latest) else { return nil }
         return Set(passed)
     }
@@ -77,7 +77,7 @@ extension Queue {
     /// What a queue that goes on does by itself. Quota that expires is a question, never a switch.
     func due(_ list: [Account], _ now: Date) -> Due {
         guard state == .running, rules.goOnWithoutAnswer else { return .nothing }
-        if let until, now >= until { return .end(overdue(until)) }
+        if let until, now >= until { return .end(overdue(until, list, now)) }
         guard attempt == nil || attempt?.failed != nil, current != nil, let account = list.one(inUse), account.active == true else { return .nothing }
         let used = UsageReading(account, now: now).text
         switch rules.leave.state(account, errors: limitErrors, now) {
@@ -100,9 +100,12 @@ extension Queue {
         return .switchTo(target.id, why: why)
     }
 
-    private func overdue(_ until: Date) -> String {
+    private func overdue(_ until: Date, _ list: [Account], _ now: Date) -> String {
         if let error = attempt?.failed { return "switch failed: no attempt worked before \(SwitchAt.timestamp(until)); \(error)" }
-        return "not switched: \(SwitchAt.timestamp(until)) passed before \(name(inUse)) reached \(rules.leave.text)"
+        let to = accounts.first { !isInUse($0) }?.id ?? inUse
+        let last = list.isEmpty ? nil : SwitchDecision.decide(accounts: list, from: inUse, to: to, at: rules.leave, errors: limitErrors, until: .distantFuture, now: now)
+        return SwitchDecision.overdue(until, last, from: name(inUse), to: name(to), at: rules.leave,
+                                      because: earliestSwitch(now).flatMap { $0 > now ? QueueText.tooEarly($0) : nil })
     }
 
     static let betweenSwitches: TimeInterval = 180
@@ -117,5 +120,12 @@ extension Queue {
         let start = switches.last == inUseSince ? inUseSince + SwitchNotice.oldLogin : inUseSince
         // A line can be written a little after the time it bears.
         return max(start, (logsReadAt ?? .distantPast) - LimitErrors.tolerance)
+    }
+}
+
+extension Queue.Entry {
+    /// The points before the reset of this account that have passed, the latest one last.
+    func passedPoints(_ now: Date) -> [String] {
+        resetsAt.map { reset in Queue.Point.expiring.filter { reset <= now + $0.hours * 3600 }.map(\.name) } ?? []
     }
 }

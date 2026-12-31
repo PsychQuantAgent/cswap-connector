@@ -66,10 +66,9 @@ public struct Queue: Codable, Equatable, Sendable {
         var isSettled: Bool?
     }
 
-    /// The attempt that may still take effect, or has without anyone having seen it.
-    func openAttempt(_ now: Date) -> Attempt? {
-        attempt.flatMap { $0.isSettled != true && ($0.failed == nil || now < $0.at + Self.lateSwitch) ? $0 : nil }
-    }
+    /// The attempt that may still take effect, or has without anyone having seen it. After ten minutes, a change of the
+    /// account is one by hand, also when the program was stopped before it stored a result.
+    func openAttempt(_ now: Date) -> Attempt? { attempt.flatMap { $0.isSettled != true && now < $0.at + Self.lateSwitch ? $0 : nil } }
 
     /// Something to tell the user once. Unlike a question it holds until the user does something about it.
     struct Notice: Codable, Equatable, Sendable {
@@ -126,6 +125,8 @@ public struct Queue: Codable, Equatable, Sendable {
     }
 
     var names: AccountNames { AccountNames(listed ?? []) }
+    /// The names that the user knows from this queue, by which they name an account. One that has ended is not looked at any more.
+    var shown: AccountNames? { state == .ended ? nil : names }
     func name(_ id: AccountID) -> String { names.name(id) }
     func isInUse(_ entry: Entry) -> Bool { entry.id.isSame(as: inUse) }
     /// The entry of the account in use. nil after a switch by hand to an account that is not in the queue.
@@ -185,6 +186,8 @@ struct SwitchRecord: Codable, Equatable, Sendable {
     /// When it was seen that the account had changed. The waits between switches begin here.
     var confirmed: Date?
 
+    static let unknown = "; it is not known whether it worked"
+
     func isSame(as other: SwitchRecord) -> Bool { from == other.from && to == other.to && abs(at.timeIntervalSince(other.at)) < 1 }
 }
 
@@ -195,6 +198,6 @@ extension SwitchRecord {
 
     /// An attempt that nobody will look after any more. It counts, because it may have worked.
     init(unknown attempt: Queue.Attempt, _ now: Date) {
-        self.init(at: attempt.at, from: attempt.from, to: attempt.to, why: attempt.why + "; it is not known whether it worked", by: attempt.by, confirmed: now)
+        self.init(at: attempt.at, from: attempt.from, to: attempt.to, why: attempt.why + Self.unknown, by: attempt.by, confirmed: now)
     }
 }

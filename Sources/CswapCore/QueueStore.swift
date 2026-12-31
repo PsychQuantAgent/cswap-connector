@@ -75,15 +75,15 @@ public struct QueueStore: Sendable {
     func save(_ queue: Queue) -> String? {
         var next = queue
         next.revision &+= 1
-        do {
-            let new = folder.appendingPathComponent("queue-\(UUID().uuidString).new")
-            defer { try? FileManager.default.removeItem(at: new) }
-            try writePrivate(Self.encoder.encode(next), to: new)
-            guard rename(new.path, file.path) == 0 else { return String(cString: strerror(errno)) }
-            return nil
-        } catch {
-            return error.localizedDescription
-        }
+        do { return try replace(file, with: Self.encoder.encode(next)) } catch { return error.localizedDescription }
+    }
+
+    /// As a whole, so that a reader or a crash never meets half of it. Returns nil, or why it is as before.
+    private func replace(_ file: URL, with data: Data) throws -> String? {
+        let new = folder.appendingPathComponent("queue-\(UUID().uuidString).new")
+        defer { try? FileManager.default.removeItem(at: new) }
+        try writePrivate(data, to: new)
+        return rename(new.path, file.path) == 0 ? nil : String(cString: strerror(errno))
     }
 
     /// Created with its mode, so that it is never readable for others, not even for a moment.
@@ -98,13 +98,34 @@ public struct QueueStore: Sendable {
     /// Writes each switch once, also when a crash made the queue find it again.
     func add(_ record: SwitchRecord) {
         guard !lastSwitches(Queue.pauseAfter.switches).contains(where: record.isSame) else { return }
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .custom(Self.encode)
-        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-        let descriptor = open(history.path, O_CREAT | O_WRONLY | O_APPEND | O_CLOEXEC, 0o600)
-        guard descriptor >= 0, let data = try? encoder.encode(record) else { return }
-        try? FileHandle(fileDescriptor: descriptor, closeOnDealloc: true).write(contentsOf: data + Data("\n".utf8))
+        put(record)
     }
+
+    /// Writes `record` at the end of the history, or in place of `old`. Without a record, `old` is only removed.
+    /// Returns nil, or why the history is as before.
+    @discardableResult
+    func put(_ record: SwitchRecord?, inPlaceOf old: SwitchRecord? = nil) -> String? {
+        let encoder = Self.encoder
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        do {
+            var lines = FileManager.default.fileExists(atPath: history.path) ? try historyLines() : []
+            let place = old.flatMap { old in lines.lastIndex { Self.record($0)?.isSame(as: old) == true } } ?? lines.count
+            let new = try record.map { try String(decoding: encoder.encode($0), as: UTF8.self) }
+            lines.replaceSubrange(place..<min(place + 1, lines.count), with: [new].compactMap(\.self))
+            return try replace(history, with: Data(lines.map { $0 + "\n" }.joined().utf8))
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
+    private func historyLines() throws -> [String] {
+        try String(decoding: Data(contentsOf: history), as: UTF8.self).split(separator: "\n").map(String.init)
+    }
+
+    private static func record(_ line: String) -> SwitchRecord? { try? decoder.decode(SwitchRecord.self, from: Data(line.utf8)) }
+
+    /// The newest last.
+    func lastSwitches(_ count: Int) -> [SwitchRecord] { ((try? historyLines()) ?? []).suffix(count).compactMap(Self.record) }
 
     /// Without a time there is nothing to look for.
     func setNextLook(_ time: Date?) {
@@ -120,6 +141,8 @@ public struct QueueStore: Sendable {
         let date = (try? FileManager.default.attributesOfItem(atPath: nextLook.path))?[.modificationDate] as? Date
         return date.map { $0 <= now } ?? false
     }
+
+    var hasNextLook: Bool { FileManager.default.fileExists(atPath: nextLook.path) }
 
     /// Of several processes, one gets true.
     func claimNextLook() -> Bool { unlink(nextLook.path) == 0 }

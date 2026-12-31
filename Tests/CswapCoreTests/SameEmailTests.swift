@@ -167,7 +167,7 @@ struct SameEmailTests {
         func list(_ used: Double, active: String) -> StubRunner.Response {
             .result(0, listJSON(active: active, [Row(email: aHome, seven: used, plan: "Max 20x"), Row(email: b, seven: 1), Row(email: aTeam, five: 0, seven: 5, fiveResets: "", plan: "Team")]))
         }
-        let run = SwitchAtHarness(ScriptedCswap([list(94, active: aHome), list(95, active: aHome), list(95, active: aTeam)]))
+        let run = SwitchAtHarness(ScriptedCswap([list(94, active: aHome), list(95, active: aHome), list(95, active: aHome), list(95, active: aTeam)]))
         let outcome = run.run(at: 95, from: "1", to: "3")
         #expect(outcome.exit == .switched && outcome.line == "switched: \(team) is now active (\(home) reached 95%)")
         #expect(run.cswap.switches == [["switch", "3", "--json"]])
@@ -182,7 +182,7 @@ struct SameEmailTests {
         func list(_ active: String) -> StubRunner.Response {
             .result(0, listJSON(active: active, [Row(email: aHome, seven: 5, plan: "Max 20x"), Row(email: b, seven: 99), Row(email: aTeam, seven: 5, plan: "Team")]))
         }
-        let run = SwitchAtHarness(ScriptedCswap([list(b), list(aHome)]))
+        let run = SwitchAtHarness(ScriptedCswap([list(b), list(b), list(aHome)]))
         let outcome = run.run(from: b, to: "3")
         #expect(outcome.exit == .activeChanged && outcome.line == "not switched: the active account is \(home), not \(b)")
         #expect(run.cswap.switches == [["switch", "3", "--json"]] && run.notices.isEmpty)

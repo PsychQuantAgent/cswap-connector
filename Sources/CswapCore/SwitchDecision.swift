@@ -65,3 +65,20 @@ public enum SwitchDecision: Equatable, Sendable {
         }
     }
 }
+
+extension SwitchDecision {
+    /// Why nothing was switched when the end time passed. `last` is the decision then, without the end time, or nil when cswap
+    /// could not be read. `why` says what else stood in the way.
+    static func overdue(_ until: Date, _ last: SwitchDecision?, from: String, to: String, at rule: LeaveRule, because why: String? = nil) -> String {
+        let reached = "\(from) had reached \(rule.text)"
+        let reason = switch last {
+        case nil: "and cswap could not be read at the end"
+        case .wait?, .waitForLimit?, .stop(.untilPassed)?: "before \(from) reached \(rule.text)"
+        case .waitForTarget?: "while the usage of \(to) was unknown"
+        case .switchNow?: "before the switch was possible, although \(reached)\(why.map { ": \($0)" } ?? "")"
+        case .stop(.targetUnavailable(let target))?: "after \(reached), but \(to) is at \(target.text)"
+        case .stop(.activeChanged)?: "and \(from) was not in use any more"
+        }
+        return "not switched: \(SwitchAt.timestamp(until)) passed \(reason)"
+    }
+}

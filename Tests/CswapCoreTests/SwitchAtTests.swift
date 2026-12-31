@@ -7,7 +7,7 @@ struct SwitchAtTests {
 
     // spectra-scenario: switch-at / Threshold reached / From 98 to 99 percent
     @Test func `Waits, switches once and confirms`() {
-        let h = SwitchAtHarness(ScriptedCswap([.result(0, usage(97)), .result(0, usage(98)), .result(0, usage(99)), .result(0, usage(99, active: to))]))
+        let h = SwitchAtHarness(ScriptedCswap([.result(0, usage(97)), .result(0, usage(98)), .result(0, usage(99)), .result(0, usage(99)), .result(0, usage(99, active: to))]))
         let outcome = h.run()
         #expect(outcome.exit == .switched)
         #expect(outcome.exit.rawValue == 0)
@@ -18,9 +18,9 @@ struct SwitchAtTests {
     }
 
     @Test func `The switch gets a longer time limit than a read`() {
-        let h = SwitchAtHarness(ScriptedCswap([.result(0, usage(99)), .result(0, usage(99, active: to))]))
+        let h = SwitchAtHarness(ScriptedCswap([.result(0, usage(99)), .result(0, usage(99)), .result(0, usage(99, active: to))]))
         _ = h.run()
-        #expect(h.cswap.timeouts == [5, 120, 5])
+        #expect(h.cswap.timeouts == [5, 5, 120, 5])
     }
 
     @Test func `Target full`() {
@@ -37,7 +37,7 @@ struct SwitchAtTests {
     @Test func `A target with unknown usage is waited for, and logged once`() {
         let h = SwitchAtHarness(ScriptedCswap([
             .result(0, Self.unknownTarget), .result(0, Self.unknownTarget), .failure(.timedOut), .result(0, Self.unknownTarget),
-            .result(0, usage(99)), .result(0, usage(99, active: to)),
+            .result(0, usage(99)), .result(0, usage(99)), .result(0, usage(99, active: to)),
         ]))
         #expect(h.run().exit == .switched)
         #expect(h.lines.filter { $0 == Self.waitingLine }.count == 1)
@@ -82,7 +82,7 @@ struct SwitchAtTests {
 
     @Test func `Failed reads are retried and reported once`() {
         let h = SwitchAtHarness(ScriptedCswap([
-            .result(0, usage(98)), .failure(.timedOut), .failure(.timedOut), .result(1, "garbage"), .result(0, usage(99)), .result(0, usage(99, active: to)),
+            .result(0, usage(98)), .failure(.timedOut), .failure(.timedOut), .result(1, "garbage"), .result(0, usage(99)), .result(0, usage(99)), .result(0, usage(99, active: to)),
         ]))
         #expect(h.run().exit == .switched)
         #expect(h.lines.filter { $0.contains("did not answer") }.count == 1)
@@ -107,7 +107,7 @@ struct SwitchAtTests {
 
     @Test func `One line per change`() {
         let h = SwitchAtHarness(ScriptedCswap([
-            .result(0, usage(97)), .result(0, usage(97)), .result(0, usage(97.5)), .result(0, usage(99)), .result(0, usage(99, active: to)),
+            .result(0, usage(97)), .result(0, usage(97)), .result(0, usage(97.5)), .result(0, usage(99)), .result(0, usage(99)), .result(0, usage(99, active: to)),
         ]))
         _ = h.run()
         #expect(h.lines.count == 5)
@@ -124,7 +124,7 @@ struct SwitchAtTests {
 
     @Test func `A failed attempt is tried again after a wait, until one succeeds`() {
         let h = SwitchAtHarness(ScriptedCswap(
-            [.result(0, usage(98)), .result(0, usage(99)), .result(0, usage(99)), .result(0, usage(100)), .result(0, usage(100, active: to))],
+            [.result(0, usage(98)), .result(0, usage(99)), .result(0, usage(99)), .result(0, usage(99)), .result(0, usage(100)), .result(0, usage(100)), .result(0, usage(100, active: to))],
             onSwitch: [Self.busy, .result(0, "{}")]))
         let outcome = h.run()
         #expect(outcome.exit == .switched)
@@ -137,21 +137,22 @@ struct SwitchAtTests {
     @Test func `A slow attempt that worked after all is not repeated`() {
         // The switch and the read after it both time out; the next poll shows the target.
         let h = SwitchAtHarness(ScriptedCswap(
-            [.result(0, usage(99)), .failure(.timedOut), .result(0, usage(99, active: to))], onSwitch: [.failure(.timedOut)]))
+            [.result(0, usage(99)), .result(0, usage(99)), .failure(.timedOut), .result(0, usage(99, active: to))], onSwitch: [.failure(.timedOut)]))
         #expect(h.run().exit == .switched)
         #expect(h.cswap.switches.count == 1)
         #expect(h.lines.contains("switch attempt failed: no reading, cswap did not answer within 5 s (cswap: no answer within 120 s); trying again"))
     }
 
     @Test func `cswap's own success report is not enough`() {
-        let h = SwitchAtHarness(ScriptedCswap([.result(0, usage(99)), .result(0, usage(99)), .result(0, usage(99, active: to))]))
+        let still = StubRunner.Response.result(0, usage(99))
+        let h = SwitchAtHarness(ScriptedCswap([still, still, still, still, still, .result(0, usage(99, active: to))]))
         #expect(h.run().exit == .switched)
         #expect(h.lines.contains("switch attempt failed: a@example.com is still active; trying again"))
     }
 
     @Test func `The checks are repeated before every attempt`() {
         func afterFailure(_ next: String) -> (SwitchAtExit, Int) {
-            let h = SwitchAtHarness(ScriptedCswap([.result(0, usage(99)), .result(0, usage(99)), .result(0, next)], onSwitch: [Self.busy]))
+            let h = SwitchAtHarness(ScriptedCswap([.result(0, usage(99)), .result(0, usage(99)), .result(0, usage(99)), .result(0, next)], onSwitch: [Self.busy]))
             return (h.run().exit, h.cswap.switches.count)
         }
         #expect(afterFailure(usage(99, active: third)) == (.activeChanged, 1))
@@ -182,8 +183,8 @@ struct SwitchAtTests {
 
     @Test func `Until passing during the read after a failed attempt is a failed switch`() {
         let h = SwitchAtHarness(ScriptedCswap([.result(0, usage(99))], onSwitch: [Self.busy]))
-        // Reads: first, after the attempt, next poll. The last one ends after `until`.
-        h.beforeRead = { if h.cswap.reads == 3 { h.advance(120) } }
+        // Reads: first, before and after the attempt, next poll. The last one ends after `until`.
+        h.beforeRead = { if h.cswap.reads == 4 { h.advance(120) } }
         let outcome = h.run(until: start + 90)
         #expect(outcome.exit == .switchFailed)
         #expect(outcome.line.hasPrefix("switch failed: tried once before "))
@@ -197,7 +198,7 @@ struct SwitchAtTests {
     // spectra-scenario: switch-at / Reached / The error, not the percentage
     @Test func `At 100 percent it switches once, after the limit stopped a request`() {
         let h = SwitchAtHarness(ScriptedCswap([
-            .result(0, usage(98)), .result(0, usage(100)), .result(0, usage(100)), .result(0, usage(100)), .result(0, usage(100)), .result(0, usage(100, active: to)),
+            .result(0, usage(98)), .result(0, usage(100)), .result(0, usage(100)), .result(0, usage(100)), .result(0, usage(100)), .result(0, usage(100)), .result(0, usage(100, active: to)),
         ]))
         h.beforeRead = { if h.clock == start + 180 { h.stop() } }
         let outcome = h.run(at: 100)
@@ -231,7 +232,7 @@ struct SwitchAtTests {
     @Test func `At 100 percent the error is kept while the target is unknown and while attempts fail`() {
         let unknown = listJSON(active: from, [Row(email: from, seven: 99), Row(email: to, seven: 5, status: "unavailable")])
         let h = SwitchAtHarness(ScriptedCswap(
-            [.result(0, unknown), .result(0, unknown), .result(0, unknown), .result(0, usage(99)), .result(0, usage(99)), .result(0, usage(99)), .result(0, usage(99, active: to))],
+            Array(repeating: .result(0, unknown), count: 3) + Array(repeating: .result(0, usage(99)), count: 5) + [.result(0, usage(99, active: to))],
             onSwitch: [.result(1, ""), .result(0, #"{"schemaVersion":1,"switched":true}"#)]))
         h.stop()
         #expect(h.run(at: 100).exit == .switched)
@@ -326,7 +327,7 @@ struct SwitchAtTests {
         #expect(h.cswap.reads == 3)
         #expect(h.sleeps == [5, 5])
 
-        let recovers = SwitchAtHarness(ScriptedCswap([.failure(.timedOut), .result(0, usage(99)), .result(0, usage(99, active: to))]))
+        let recovers = SwitchAtHarness(ScriptedCswap([.failure(.timedOut), .result(0, usage(99)), .result(0, usage(99)), .result(0, usage(99, active: to))]))
         #expect(recovers.run().exit == .switched)
     }
 

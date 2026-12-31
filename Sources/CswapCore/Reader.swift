@@ -8,6 +8,14 @@ public enum ReaderFailure: Error, Equatable, Sendable {
     case unsupportedSchema(String)
     case unsupportedPlatform
 
+    /// Another try can work.
+    var mayPass: Bool {
+        switch self {
+        case .timedOut, .cswapError: true
+        default: false
+        }
+    }
+
     public var message: String {
         switch self {
         case .cswapNotFound:
@@ -88,6 +96,13 @@ public struct Reader: Sendable {
             onRead(payload.accounts)
             return .success(payload.accounts)
         }
+    }
+
+    /// Tries once more when the first try fails and another one can work: 5 more seconds at most.
+    func accountsTwice() -> Result<[Account], ReaderFailure> {
+        let first = accounts()
+        if case .failure(let failure) = first, failure.mayPass { return accounts() }
+        return first
     }
 
     /// Runs a command that prints one JSON object and returns its bytes once the
