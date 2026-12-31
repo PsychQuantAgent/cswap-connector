@@ -5,7 +5,7 @@ import CheMCPKit
 /// The stdio MCP server. Its tools show the accounts, cswap's switch settings and the queue, and change the queue.
 /// None switches an account or changes a setting of cswap.
 enum MCPServer {
-    static let version = "0.8.0"
+    static let version = "0.9.0"
 
     static var tools: [Tool] {
         let noInput: Value = .object(["type": .string("object"), "properties": .object([:])])
