@@ -5,25 +5,25 @@ extension Queue {
     static let week: TimeInterval = 7 * 86400
     /// Reset times that differ by less are the same, or belong together.
     static let sameReset: TimeInterval = 3600
-    /// How long after its start a switch can explain a change to its account.
-    static let lateSwitch: TimeInterval = 600
     static let pauseAfter = (switches: 3, time: TimeInterval(3600))
 
     /// The queue after a successful read, and the attempt that turned out to have worked, if there was one.
-    /// `confirmed`: when that was seen already, before a crash.
-    func noting(_ list: [Account], _ now: Date, confirmed: Date? = nil) -> (queue: Queue, made: Attempt?) {
+    /// `line`: what the history says about the attempt.
+    func noting(_ list: [Account], _ now: Date, line: SwitchRecord?) -> (queue: Queue, made: Attempt?) {
         guard state != .ended else { return (self, nil) }
         var next = self, made: Attempt?
         next.nameAccounts(from: list)
         next.takeOverIdentities(from: list, now)
         // No active account means that cswap could not tell, not that someone switched.
         if let active = list.active?.id {
+            // It is known that the attempt worked, so another account is in use because someone has changed it after that.
+            if let attempt = next.attempt, line?.confirmed != nil, !list.uses(attempt.to) { next.inUse = attempt.to }
             if !active.isSame(as: next.inUse) {
-                if let attempt = confirmed == nil ? next.openAttempt(now) : next.attempt, list.uses(attempt.to) {
+                if let attempt = next.attempt, let line, line.explains(now), list.uses(attempt.to) {
                     made = attempt
-                    next.confirm(attempt, confirmed ?? now)
+                    next.confirm(attempt, line.confirmed ?? now)
                 } else {
-                    next.followHand(to: active, now)
+                    next.followHand(to: active, now, line)
                 }
             } else if let attempt = next.attempt, attempt.failed == nil, now >= attempt.at + SwitchAt.switchTimeout {
                 next.fail(attempt, "it was interrupted", now)
@@ -68,7 +68,8 @@ extension Queue {
     /// A switch of the queue has worked.
     private mutating func confirm(_ attempt: Attempt, _ now: Date) {
         use(attempt.to, since: now)
-        switches = Set(switches.filter { $0 > now - Self.pauseAfter.time } + [now]).sorted()
+        // Counted from its start while its result was unknown, it is still one switch.
+        switches = Set(switches.filter { $0 > now - Self.pauseAfter.time && $0 != attempt.at } + [now]).sorted()
         retry = RetryWait()
         // It was taken with this usage, so only a later question is of use.
         if let index = index(of: attempt.to) { accounts[index].askedAt = accounts[index].used7d ?? accounts[index].askedAt }
@@ -83,12 +84,14 @@ extension Queue {
     }
 
     /// Someone switched with cswap. The queue never switches back.
-    private mutating func followHand(to active: AccountID, _ now: Date) {
-        let left = name(inUse), tried = attempt.flatMap { $0.failed == nil && now < $0.at + Self.lateSwitch ? name($0.to) : nil }
+    private mutating func followHand(to active: AccountID, _ now: Date, _ line: SwitchRecord?) {
+        let left = name(inUse), new = name(active), hasWorked = line?.confirmed != nil
+        // A look that has seen the account from before makes it a change by hand.
+        let tried = !hasWorked && attempt?.failed == nil ? attempt.map { "\(new) is in use after a switch to \(name($0.to))" } : nil
         use(active, since: now)
         guard state == .running else { return }
-        stop(once ? "not switched: the active account is \(name(active)), not \(left)"
-            : tried.map { "\(name(active)) is in use after a switch to \($0)" } ?? "the account in use was changed by hand, from \(left) to \(name(active))", now)
+        if let tried, line != nil { return stop("\(tried) of which nobody has seen the result", now) }
+        stop(once && !hasWorked ? "not switched: the active account is \(new), not \(left)" : tried ?? QueueText.byHand(left, new), now)
     }
 
     private mutating func use(_ id: AccountID, since: Date) {
@@ -107,10 +110,9 @@ extension Queue {
         question = nil
     }
 
-    mutating func fail(_ attempt: Attempt, _ error: String, _ now: Date, isSettled: Bool = false) {
+    mutating func fail(_ attempt: Attempt, _ error: String, _ now: Date) {
         self.attempt = attempt
         self.attempt?.failed = error
-        self.attempt?.isSettled = isSettled
         retry = retry.failing(at: now)
     }
 

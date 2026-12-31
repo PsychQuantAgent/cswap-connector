@@ -21,6 +21,17 @@ extension Queue {
     init(_ ids: [String], inUse: String, now: Date) { self.init(ids.map { AccountID($0) }, inUse: AccountID(inUse), now: now) }
     /// The identities, as they are stored.
     var emails: [String] { accounts.map(\.id.stored) }
+    /// Without an attempt.
+    func noting(_ list: [Account], _ now: Date) -> (queue: Queue, made: Attempt?) { noting(list, now, line: nil) }
+}
+
+extension AccountSwitcher {
+    /// With an empty history of its own.
+    func attempt(_ to: AccountID, in before: [Account], reader: Reader) -> Attempt {
+        let store = QueueStore(folder: temporaryDirectory()), line = SwitchRecord(at: start, from: AccountID(a), to: to, why: "x", by: .queue)
+        store.put(line)
+        return attempt(to, in: before, reader: reader, line: line, store: store, now: { start })
+    }
 }
 
 extension QueueSwitch {

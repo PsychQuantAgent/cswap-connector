@@ -148,7 +148,7 @@ struct SwitchAtStartTests {
         ("unknown", { $0.used[a] = 99; $0.used[b] = .some(nil) }, "while the usage of \(b) was unknown"),
         ("too early", { h in
             h.used[a] = 99
-            _ = h.store.withLock(waiting: 1, creating: true) { h.store.add(SwitchRecord(at: h.clock - 60, from: AccountID(c), to: AccountID(a), why: "x", by: .answer)) }
+            _ = h.store.withLock(waiting: 1, creating: true) { h.store.put(SwitchRecord(at: h.clock - 60, from: AccountID(c), to: AccountID(a), why: "x", by: .answer)) }
         }, "before the switch was possible, although \(a) had reached 95%: the last switch was less than 3 minutes ago"),
         ("not reached", { $0.used[a] = 50 }, "before \(a) reached 95%"),
         ("no reading", { $0.readable = false }, "and cswap could not be read at the end"),

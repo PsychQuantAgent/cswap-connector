@@ -1,0 +1,191 @@
+import Foundation
+import Testing
+@testable import CswapCore
+
+/// What a switch explains later, by what is known about its result: the queue, `switch-at` in the background and in a terminal.
+struct SwitchResultTests {
+    let h = QueueHarness()
+    final class Lines { var all: [String] = [] }
+    let lines = Lines()
+
+    static let byHand = "the account in use was changed by hand, from "
+
+    /// Runs `body`, and leaves the files as they are when the program is stopped at this read of cswap or at the notice.
+    func stopped(at moment: QueueHarness.Moment, read: Int = 0, _ body: () -> Void) {
+        let copy = temporaryDirectory().appendingPathComponent("saved")
+        h.onMoment = { if $0 == moment, read == 0 || h.reads == read { try? FileManager.default.copyItem(at: h.root, to: copy) } }
+        body()
+        h.onMoment = { _ in }
+        try! FileManager.default.removeItem(at: h.root)
+        try! FileManager.default.moveItem(at: copy, to: h.root)
+    }
+
+    /// `queue switch b` that works, and a list that cannot be read after it.
+    func switchUnread() {
+        h.set()
+        h.onMoment = { if $0 == .switched { h.readable = false } }
+        #expect(h.subject.answer(b).exit == .switchFailed)
+        h.onMoment = { _ in }
+        #expect(h.switches == [b] && h.active == b)
+    }
+
+    // MARK: - The queue
+
+    // spectra-scenario: account-queue / Stopped in the middle / Stopped before the list was read
+    @Test func `What cswap reported is kept when the program is stopped before it reads`() {
+        h.set()
+        h.onSwitch = { h.clock += 5 }
+        stopped(at: .listing, read: 2) { _ = h.subject.answer(b) }
+        h.pass(minutes: 1440)
+        h.subject.note(h.list)
+        #expect(h.queue?.state == .running && h.queue?.inUse.stored == b)
+        #expect(h.history.count == 1 && h.history.first?.confirmed == start + 5)
+    }
+
+    // spectra-scenario: account-queue / Stopped in the middle / The start cannot be written
+    @Test func `Without a history the queue switches nothing`() throws {
+        h.set()
+        try FileManager.default.createDirectory(at: h.store.history, withIntermediateDirectories: true)
+        let outcome = h.subject.answer(b)
+        #expect(h.switches.isEmpty && outcome.exit != .switched && outcome.line.contains("history.jsonl cannot be written"))
+        #expect(h.queue?.state == .running && h.queue?.inUse.stored == a && h.queue?.attempt == nil)
+    }
+
+    // spectra-scenario: account-queue / The result is seen late / No break for a while
+    @Test(arguments: [11.0, 60, 1440])
+    func `A switch that cswap reported is the queue's at any age`(minutes: Double) {
+        switchUnread()
+        h.pass(minutes: minutes)
+        h.readable = true
+        #expect(h.breakLine() == nil)
+        #expect(h.queue?.state == .running && h.queue?.inUse.stored == b)
+        #expect(h.history.count == 1 && h.history[0].confirmed == start && h.notices.count == 1)
+    }
+
+    // spectra-scenario: account-queue / The result is seen late / Two slow reads in a row
+    @Test func `Two slow reads in a row do not pause the queue`() {
+        switchUnread()
+        h.pass(minutes: 1)
+        #expect(h.breakLine() == nil)
+        h.pass(minutes: 10)
+        h.readable = true
+        #expect(h.breakLine() == nil)
+        #expect(h.queue?.state == .running && h.queue?.inUse.stored == b)
+    }
+
+    // spectra-scenario: account-queue / The result is seen late / The Mac sleeps during the switch
+    @Test(arguments: [720.0, 28800.0], [QueueHarness.Behaviour.works, QueueHarness.Behaviour.worksButTimesOut])
+    func `A sleep during the switch changes nothing`(seconds: Double, behaviour: QueueHarness.Behaviour) {
+        h.set()
+        h.behaviour = [behaviour]
+        h.onSwitch = { if h.switches.count == 1 { h.clock += seconds } }
+        #expect(h.subject.answer(b).exit == .switched)
+        #expect(h.queue?.state == .running && h.queue?.inUse.stored == b && h.history.count == 1)
+        h.clock += 10
+        #expect(h.subject.answer(c).line.contains("less than 3 minutes ago"))
+    }
+
+    // spectra-scenario: account-queue / Many switches / The first one was seen late
+    @Test func `A switch that is seen late counts from its report`() {
+        switchUnread()
+        h.pass(minutes: 11)
+        h.readable = true
+        _ = h.breakLine()
+        #expect(h.subject.answer(c).exit == .switched)
+        h.pass(minutes: 4)
+        #expect(h.subject.answer(a).exit == .switched)
+        #expect(h.queue?.state == .paused && h.queue?.stopped?.text.contains("switch 3 within an hour") == true)
+    }
+
+    // spectra-scenario: account-queue / Someone goes back by hand after a switch / Stopped after the history
+    @Test func `Going back after a switch that worked is a change by hand`() {
+        h.set { $0.rules.goOnWithoutAnswer = true }
+        h.used[a] = 99
+        stopped(at: .telling) { _ = h.subject.step() }
+        let told = h.notices.count
+        h.pass(minutes: 5)
+        h.active = a
+        h.subject.note(h.list)
+        #expect(h.queue?.state == .paused && h.queue?.stopped?.text == "\(Self.byHand)\(b) to \(a)")
+        h.pass(minutes: 300)
+        h.active = b
+        h.subject.note(h.list)
+        _ = h.subject.step()
+        #expect(h.queue?.state == .paused && h.switches == [b] && h.notices.count == told)
+    }
+
+    // spectra-scenario: account-queue / Someone goes back by hand after a switch / A third account
+    @Test func `The history says that a switch worked when cswap said so`() {
+        switchUnread()
+        h.pass(minutes: 5)
+        h.readable = true
+        h.active = c
+        h.subject.note(h.list)
+        #expect(h.queue?.stopped?.text == "\(Self.byHand)\(b) to \(c)")
+        #expect(h.history.count == 1 && h.history[0].confirmed == start && !h.history[0].why.contains("not known"))
+    }
+
+    // MARK: - switch-at in the background
+
+    func register(until: Date) -> SwitchAtOutcome {
+        h.subject.register(SwitchAtOptions(from: a, to: b, at: 95, until: until, interval: 60, dryRun: false))
+    }
+
+    // spectra-scenario: switch-at / The Mac sleeps while it switches / Twenty minutes
+    @Test func `The background switch survives a sleep`() {
+        #expect(register(until: start + 86400).line.hasPrefix("registered: "))
+        h.used[a] = 96
+        h.onSwitch = { h.clock += 1200 }
+        h.subject.runStep()
+        let report = h.reports.take().joined()
+        #expect(report.contains("switched: \(b) is now active") && !report.contains("not switched"), "\(report)")
+    }
+
+    // spectra-scenario: switch-at / The end time passes / Tried without a known result
+    @Test func `The report says that the switch was tried and its result is not known`() {
+        #expect(register(until: start + 600).line.hasPrefix("registered: "))
+        h.used[a] = 96
+        h.onMoment = { if $0 == .switched { h.readable = false } }
+        h.subject.runStep()
+        h.clock = start + 600
+        h.subject.runStep()
+        let report = h.reports.take().joined()
+        #expect(report.contains("the switch to \(b) was tried at \(SwitchAt.timestamp(start))") && report.contains("not known whether it worked"), "\(report)")
+        #expect(!report.contains("not switched"))
+    }
+
+    // MARK: - switch-at in a terminal
+
+    /// The list cannot be read right after the switch. `then` runs before the next read.
+    func watch(_ behaviour: QueueHarness.Behaviour, then change: @escaping () -> Void) -> SwitchAtOutcome {
+        h.used[a] = 99
+        h.behaviour = [behaviour]
+        h.onMoment = {
+            guard $0 == .listing else { return }
+            h.readable = h.reads != 3
+            if h.reads == 4 { change() }
+        }
+        return SwitchAt(reader: h.reader, switcher: AccountSwitcher(runner: h), now: { h.clock }, sleep: { h.clock += $0 }, log: { lines.all.append($0) }, store: h.store)
+            .run(SwitchAtOptions(from: a, to: b, at: 98, until: start + 86400, interval: 60, dryRun: false), limits: LimitErrorSearch(folder: h.logs.folder))
+    }
+
+    // spectra-scenario: switch-at / Someone goes back by hand after the switch / Back to the first account
+    @Test func `switch-at does not switch again after someone went back`() {
+        let outcome = watch(.works) { h.active = a }
+        #expect(outcome.exit == .activeChanged && outcome.line.contains("changed by hand, from \(b) to \(a)"), "\(outcome.line)")
+        #expect(h.switches == [b] && h.history.count == 1 && h.history[0].confirmed == start)
+    }
+
+    // spectra-scenario: switch-at / The history / Seen after an hour
+    @Test func `The line is complete although the result was seen after an hour`() {
+        #expect(watch(.works) { h.clock += 3600 }.exit == .switched)
+        #expect(h.history.count == 1 && h.history[0].confirmed == start && !h.history[0].why.contains("not known"))
+    }
+
+    // spectra-scenario: switch-at / The history / Nobody knew the result
+    @Test func `After an hour without a result it says that nobody knows it`() {
+        let outcome = watch(.worksButTimesOut) { h.clock += 3600 }
+        #expect(outcome.exit == .switched && (lines.all + [outcome.line]).contains { $0.contains("not known whether") }, "\(outcome.line)")
+        #expect(h.history.count == 1 && h.history[0].confirmed == nil && h.history[0].why.contains("not known"))
+    }
+}

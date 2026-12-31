@@ -160,7 +160,7 @@ struct QueueCountTests {
     /// `switch-at` at 99, with a switch of the queue before it.
     func watch(_ harness: SwitchAtHarness, minutesBefore: Double, dryRun: Bool = false) -> SwitchAtOutcome {
         let old = SwitchRecord(at: start - minutesBefore * 60, from: AccountID(c), to: AccountID(a), why: "x", by: .answer)
-        _ = harness.store.withLock(waiting: 1, creating: true) { harness.store.add(old) }
+        _ = harness.store.withLock(waiting: 1, creating: true) { harness.store.put(old) }
         return harness.run(dryRun: dryRun)
     }
 
@@ -185,7 +185,7 @@ struct QueueCountTests {
     // spectra-scenario: account-queue / Shortly after a switch / The switch of `switch-at`
     @Test func `The queue counts the switch of switch-at`() {
         h.set()
-        h.store.add(SwitchRecord(at: start, from: AccountID(a), to: AccountID(b), why: "x", by: .switchAt))
+        h.store.put(SwitchRecord(at: start, from: AccountID(a), to: AccountID(b), why: "x", by: .switchAt))
         h.active = b
         h.pass(minutes: 1)
         h.subject.note(h.list)

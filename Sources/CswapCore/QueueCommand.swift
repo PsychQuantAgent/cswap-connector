@@ -134,7 +134,7 @@ extension QueueSwitch {
         }
         let time = now()
         var queue = stored, trouble: String?
-        if stored.state != .ended, stored.openAttempt(time) != nil || stored.readAt.map({ time.timeIntervalSince($0) > Self.fresh }) ?? true {
+        if stored.state != .ended, store.isOpen(stored, time) || stored.readAt.map({ time.timeIntervalSince($0) > Self.fresh }) ?? true {
             switch reader.accounts() {
             case .failure(let failure): trouble = failure.message
             // When the lock is not free, someone else brings the file up to date.
@@ -188,7 +188,7 @@ extension QueueSwitch {
             }
         }
         var current = before
-        if let queue = before, !accounts.isEmpty { current = dryRun ? queue.noting(accounts, time).queue : look(queue, accounts, time).queue }
+        if let queue = before, !accounts.isEmpty { current = dryRun ? queue.noting(accounts, time, line: store.line(of: queue.attempt)).queue : look(queue, accounts, time).queue }
 
         switch Queue.changing(current, change, accounts, shown: before?.shown, recent: store.recentSwitches(time), time) {
         case .failure(let refusal):

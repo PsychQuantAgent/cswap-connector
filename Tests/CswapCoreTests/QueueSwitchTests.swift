@@ -156,6 +156,7 @@ struct QueueSwitchTests {
         h.set([a, b, c]) { queue in
             queue.attempt = .init(from: AccountID(a), to: AccountID(b), at: start, why: "x", by: .answer, toUsed: "40%", limits: LimitErrors())
         }
+        h.store.put(SwitchRecord(h.queue!.attempt!))
         h.active = b
         h.pass(minutes: 1)
         h.subject.note(h.list)

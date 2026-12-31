@@ -73,6 +73,12 @@ enum QueueText {
         return "cswap queue: \(text) \(others) Switch now? Without an answer \(goesOnAt.map { "the queue switches by itself at \($0.text)" } ?? "the account stays")."
     }
 
+    static func byHand(_ left: String, _ active: String) -> String { "the account in use was changed by hand, from \(left) to \(active)" }
+
+    static func tried(_ attempt: Queue.Attempt, _ name: String) -> String {
+        "the switch to \(name) was tried at \(SwitchAt.timestamp(attempt.at)), and it is not known whether it worked; look at `cswap list`"
+    }
+
     static func whichOrder(_ order: String, _ rules: Queue.Rules) -> String {
         "\(order) Take the new order or keep the old one?" + (byItself(rules).map { " In the order that you choose, \($0)." } ?? "")
     }
@@ -164,7 +170,7 @@ enum QueueText {
 
     static func lastSwitches(_ records: [SwitchRecord], _ names: AccountNames, _ now: Date) -> String? {
         guard !records.isEmpty else { return nil }
-        return "Last switches: " + records.map { "\(time($0.at, now: now)) \(names.name($0.from)) -> \(names.name($0.to))" }.joined(separator: "; ")
+        return "Last switches: " + records.map { "\(time($0.at, now: now)) \(names.name($0.from)) -> \(names.name($0.to))\($0.confirmed == nil ? " (result not known)" : "")" }.joined(separator: "; ")
     }
 
     static func capitalized(_ text: String) -> String { text.prefix(1).uppercased() + text.dropFirst() }

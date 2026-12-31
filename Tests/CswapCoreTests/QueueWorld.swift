@@ -15,8 +15,19 @@ struct SeededGenerator: RandomNumberGenerator {
 
 /// The user, cswap and the time, for `QueueRandomTests`. It keeps its own account of what was agreed to.
 final class QueueWorld: @unchecked Sendable {
-    /// One call of `cswap switch` by the plugin. `isKnown`: the program saw at once that it had failed.
-    struct Call { let at: Date, from: String, to: String, byQueue: Bool; var worked: Date?, hasFailed = false, isKnown = false }
+    /// One call of `cswap switch` by the plugin. `worked` is what has really happened, and the rest what the program can know.
+    struct Call {
+        let at: Date, from: String, to: String, byQueue: Bool, behaviour: QueueHarness.Behaviour
+        var worked: Date?
+        /// cswap has said that it worked, and the program was not stopped before it could write that down.
+        var isReported = false
+        /// The list right after it had another account in use, and cswap had ended.
+        var isKnown = false
+        /// After it, the queue has seen another account in use.
+        var isOver = false
+        /// The program said that it failed.
+        var hasFailed = false
+    }
     enum Act { case answer(String), launchd, switchAt(from: String, to: String), other }
     struct Left { let at: Date, reset: Date?, call: Int }
 
@@ -44,6 +55,8 @@ final class QueueWorld: @unchecked Sendable {
     var byHand = 0
     /// `cswap switch` has ended, and the program has not read the list since.
     var isUnread = false
+    /// cswap answers again after some time.
+    var isSlow = false
     /// Where the program is stopped in this step, counted in moments, and what was stored then.
     var stopsAfter: Int?, saved: Saved?
 
@@ -59,39 +72,58 @@ final class QueueWorld: @unchecked Sendable {
 
     func chance(_ percent: Int) -> Bool { Int.random(in: 0..<100, using: &random) < percent }
     func pick<T>(_ values: [T]) -> T { values.randomElement(using: &random)! }
-    func fail(_ text: String) { if broken == nil { broken = text } }
+    func fail(_ text: String) {
+        guard broken == nil else { return }
+        let last = calls.suffix(2).map { "  \(Int($0.at.timeIntervalSince(start))) s: \($0.from) -> \($0.to), \($0)" }
+        broken = ([text, "  queue: \(h.queue?.inUse.stored ?? "none"), \(h.queue?.stopped?.text ?? "running"), really \(h.active!), may go on with \(holding.sorted())"] + last
+            + h.history.suffix(2).map { "  history: \(Int($0.at.timeIntervalSince(start))) s \($0.to.stored), \($0.why), \($0.confirmed.map { String(Int($0.timeIntervalSince(start))) } ?? "unknown")" }).joined(separator: "\n")
+    }
 
     // MARK: - The checks
 
     func moment(_ moment: QueueHarness.Moment) {
         // The program is stopped, and only a `cswap switch` that it had started runs on.
         if let saved, !(saved.runsOn && moment == .switched) { return }
+        let isFirstLook = moment == .listing && isUnread
         switch moment {
         case .listing:
-            if chance(2) { handBeforeTheLook() }
+            if chance(2) { hand() }
+            if isFirstLook, calls.last!.behaviour == .works { calls[calls.count - 1].isReported = true }
             isUnread = false
         case .switching:
             called(h.switches.last!)
             if chance(25) { h.clock += 100 }
+            if chance(5) { sleep() }
             if chance(4) { hand() }
         case .switched:
             if h.active == calls.last!.to, calls.last!.from != calls.last!.to { worked(h.clock) }
             isUnread = true
-            if chance(4) { handBeforeTheLook() }
+            if chance(4) { hand() }
+            if chance(5) { sleep() }
+            if chance(15) { h.readable = false; isSlow = true }
         case .telling: break
         }
-        guard let left = stopsAfter else { return }
-        stopsAfter = left - 1
-        if left == 0 { save(runsOn: moment == .switching) }
+        if let left = stopsAfter {
+            stopsAfter = left - 1
+            if left == 0 { save(runsOn: moment == .switching) }
+        }
+        if isFirstLook, h.readable { sawResult() }
     }
 
-    /// Right after a switch, before the program has looked, a switch by hand hides it: for the program it has failed.
-    func handBeforeTheLook() {
-        let hides = isUnread && h.active == calls.last?.to
-        hand()
-        guard hides, h.active != calls.last?.to else { return }
+    /// The list right after the switch. A switch by hand before it hides the one of the program: for that it has failed.
+    func sawResult() {
+        let call = calls.last!
+        guard h.active != call.to, [.works, .fails].contains(call.behaviour) else { return }
         calls[calls.count - 1].worked = nil
+        calls[calls.count - 1].isReported = false
         calls[calls.count - 1].isKnown = true
+        if call.byQueue, canBeOwn(h.active!) { holding.insert(h.active!) }
+    }
+
+    func sleep() {
+        h.clock += pick([700, 3600, 8 * 3600])
+        nextWeeks()
+        note("the Mac has slept")
     }
 
     func called(_ to: String) {
@@ -111,9 +143,10 @@ final class QueueWorld: @unchecked Sendable {
         // What the user names is taken up to 99%, unless the queue would leave it again by itself.
         if let used = h.used[to] ?? nil, used < (goesOn && byQueue ? min(h.queue!.rules.leaveAt, 99) : 99) {} else { fail("a switch to \(to), which is full or would be left again") }
         // One of which nobody knows whether it worked counts from its start.
-        if let last = calls.filter({ !$0.isKnown }).map({ call in call.worked.flatMap { isSeen(call) ? $0 : nil } ?? call.at }).max(), now < last + 180 { fail("two switches within \(now.timeIntervalSince(last)) s") }
-        if byQueue, calls.compactMap(\.worked).filter({ $0 > now - 3600 }).count >= 3, !hasResumed { fail("a fourth switch within an hour") }
-        calls.append(Call(at: now, from: from, to: to, byQueue: byQueue, isKnown: h.readable && h.behaviour.first == .fails))
+        func time(_ call: Call) -> Date { isCertain(call) ? call.worked ?? call.at : call.at }
+        if let last = calls.filter({ !$0.isKnown }).map(time).max(), now < last + 180 { fail("two switches within \(now.timeIntervalSince(last)) s") }
+        if byQueue, calls.filter({ $0.worked != nil && time($0) > now - 3600 }).count >= 3, !hasResumed { fail("a fourth switch within an hour") }
+        calls.append(Call(at: now, from: from, to: to, byQueue: byQueue, behaviour: h.behaviour.first ?? .works))
         if byQueue { holding.formUnion([from, to]) }
     }
 
@@ -131,26 +164,39 @@ final class QueueWorld: @unchecked Sendable {
         }
     }
 
-    /// `account` is in use without the queue. It may go on only when it cannot know: nobody has looked since it was in use
-    /// before, or a switch of the queue to it was started less than ten minutes ago.
+    /// `account` is in use without the queue. It may go on only when it cannot know that.
     func taken(_ account: String) {
         byHand += 1
-        let own = calls.last { $0.byQueue }
-        let isUnseen = h.queue?.inUse.stored == account || own.map { $0.to == account && h.clock < $0.at + 600 } == true
-        if isUnseen { holding.insert(account) } else { holding.remove(account) }
+        if canBeOwn(account) { holding.insert(account) } else { holding.remove(account) }
     }
 
-    /// After ten minutes a switch that nobody has seen counts as one by hand.
+    /// As long as the queue has seen no other account after its last switch, the target can be in use because of that:
+    /// at any age when it is known that the switch worked, and for ten minutes when nobody knows the result.
+    /// Without such a switch, nobody has looked since the account was in use before.
+    func canBeOwn(_ account: String) -> Bool {
+        if let own = calls.last(where: \.byQueue), !own.isOver, !own.isKnown {
+            if isCertain(own) { return own.to == account }
+            if own.to == account, h.clock < own.at + 600 { return true }
+        }
+        return h.queue?.inUse.stored == account
+    }
+
+    /// After ten minutes nobody can say whether a switch without a known result was the reason. That is no switch by hand.
     func checkUnseen() {
-        guard let call = calls.last, call.byQueue, call.worked != nil, h.active == call.to, h.clock >= call.at + 600,
-              !isSeen(call) else { return }
-        taken(call.to)
+        guard let call = calls.last, call.byQueue, call.worked != nil, h.active == call.to, !canBeOwn(call.to) else { return }
+        holding.remove(call.to)
+    }
+
+    /// The queue has read which account is in use. A switch without a known result can still take effect while that is the one from before.
+    func looked() {
+        guard let last = calls.lastIndex(where: \.byQueue), h.active != calls[last].to else { return }
+        if isCertain(calls[last]) || h.active != calls[last].from { calls[last].isOver = true }
     }
 
     /// The question about quota that expires comes once for each point, and not for one that had passed when the queue left the account.
     func asked(_ line: String) {
         for (account, left) in left where line.hasPrefix("cswap queue: \(account) has ") && line.contains(", before that of ") {
-            guard let reset = left.reset, reset == h.resets[account] ?? nil, isSeen(calls[left.call]) else { continue }
+            guard let reset = left.reset, reset == h.resets[account] ?? nil, isCertain(calls[left.call]) else { continue }
             func passed(_ time: Date) -> Int { [48.0, 24, 12].filter { reset <= time + $0 * 3600 }.count }
             if passed(h.clock) == passed(left.at) { fail("asked to go back to \(account), which it has just left") }
         }
@@ -161,14 +207,21 @@ final class QueueWorld: @unchecked Sendable {
         h.readable = true
         wait(301)
         _ = h.subject.show()
+        looked()
+        for call in calls where call.isReported && !isSeen(call) { fail("cswap reported the switch to \(call.to), and the history does not say that it worked") }
         guard let queue = h.queue, queue.state != .ended else { return }
         if queue.inUse.stored != h.active { fail("the queue says that \(queue.inUse.stored) is in use") }
         if queue.state == .running, !members.contains(h.active!) { fail("the queue goes on with \(h.active!), which is not in it") }
-        if byHand == 0, queue.stopped?.text.contains("by hand") == true { fail("nobody has switched by hand") }
+        if byHand == 0, let stopped = queue.stopped {
+            if stopped.text.contains("by hand") { fail("nobody has switched by hand") }
+            if stopped.text.contains("nobody has seen"), let own = calls.last(where: \.byQueue), own.isReported || stopped.at < own.at + 600 { fail("the queue did not know its own switch") }
+        }
         if let call = calls.last, call.byQueue, call.worked != nil, byHand == 0, !h.history.contains(where: { matches($0, call) }) { fail("a switch is not in the history") }
     }
 
-    /// The program has seen that it worked.
+    /// The program knows that it worked, from cswap or from the list.
+    func isCertain(_ call: Call) -> Bool { call.isReported || isSeen(call) }
+
     func isSeen(_ call: Call) -> Bool { h.history.contains { matches($0, call) && $0.confirmed != nil } }
 
     func matches(_ record: SwitchRecord, _ call: Call) -> Bool {
@@ -202,6 +255,8 @@ final class QueueWorld: @unchecked Sendable {
         try! FileManager.default.moveItem(at: saved.files, to: h.root)
         h.launchctl.loaded = saved.isLoaded
         if !saved.runsOn { (h.active, calls, holding, hasResumed) = (saved.active, saved.calls, saved.holding, saved.hasResumed) }
+        // Whoever reads the list next is another process, which has not heard what cswap said.
+        isUnread = false
         self.saved = nil
     }
 }

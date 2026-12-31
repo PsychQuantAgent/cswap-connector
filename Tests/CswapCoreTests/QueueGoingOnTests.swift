@@ -60,13 +60,15 @@ struct QueueGoingOnTests {
                 $0.rules.goOnWithoutAnswer = true
                 $0.attempt = Queue.Attempt(from: AccountID(a), to: AccountID(b), at: start, why: "x", by: .queue, toUsed: "", limits: LimitErrors())
             }
-            // As when the program was stopped after it wrote down that the result is unknown.
-            if !isOwn { h.store.add(SwitchRecord(unknown: h.queue!.attempt!)) }
+            // As when the program was stopped before it knew the result.
+            h.store.put(SwitchRecord(at: start, from: AccountID(a), to: AccountID(b), why: "x" + SwitchRecord.unknown, by: .queue))
             h.pass(minutes: minutes)
             h.active = b
             h.subject.note(h.list)
             #expect((h.queue?.state == .running) == isOwn && h.notices.isEmpty != isOwn, "\(minutes) minutes")
-            if !isOwn { #expect(h.queue?.stopped?.text == "the account in use was changed by hand, from \(a) to \(b)") }
+            guard !isOwn else { continue }
+            #expect(h.queue?.stopped?.text == "\(b) is in use after a switch to \(b) of which nobody has seen the result")
+            #expect(h.history.count == 1 && h.history[0].confirmed == nil)
         }
     }
 

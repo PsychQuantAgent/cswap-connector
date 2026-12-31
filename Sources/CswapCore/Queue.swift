@@ -53,6 +53,7 @@ public struct Queue: Codable, Equatable, Sendable {
     }
 
     /// Stored before `cswap switch` runs: after a crash, the queue must know its own switch from one by hand.
+    /// What is known about its result is in its line of the history.
     struct Attempt: Codable, Equatable, Sendable {
         var from: AccountID, to: AccountID
         let at: Date
@@ -62,13 +63,7 @@ public struct Queue: Codable, Equatable, Sendable {
         let limits: LimitErrors
         /// It failed. Until then, a `cswap switch` that this process left behind may still finish.
         var failed: String?
-        /// The failure is certain, so nothing that happens later comes from this attempt.
-        var isSettled: Bool?
     }
-
-    /// The attempt that may still take effect, or has without anyone having seen it. After ten minutes, a change of the
-    /// account is one by hand, also when the program was stopped before it stored a result.
-    func openAttempt(_ now: Date) -> Attempt? { attempt.flatMap { $0.isSettled != true && now < $0.at + Self.lateSwitch ? $0 : nil } }
 
     /// Something to tell the user once. Unlike a question it holds until the user does something about it.
     struct Notice: Codable, Equatable, Sendable {
@@ -176,28 +171,42 @@ extension Queue.Entry {
 }
 
 /// One line of `history.jsonl`: for the user, and for the limits on frequent switches, which outlast a queue.
+///
+/// It is written before `cswap switch` is called and says what is known: `confirmed` when the switch has worked,
+/// no `confirmed` while nobody knows. A switch that has certainly failed has no line.
 struct SwitchRecord: Codable, Equatable, Sendable {
     enum Origin: String, Codable, Sendable { case answer, queue, switchAt = "switch-at" }
     /// When it was started. With both accounts, this tells one switch from another.
     let at: Date
     let from: AccountID, to: AccountID
-    let why: String
+    var why: String
     let by: Origin
-    /// When it was seen that the account had changed. The waits between switches begin here.
+    /// When cswap reported it, or else when the new account was seen in use. The waits between switches begin here.
     var confirmed: Date?
 
     static let unknown = "; it is not known whether it worked"
+    /// How long a switch with an unknown result can explain that its target is in use.
+    static let mayWork: TimeInterval = 600
 
-    func isSame(as other: SwitchRecord) -> Bool { from == other.from && to == other.to && abs(at.timeIntervalSince(other.at)) < 1 }
+    /// Whether this switch is the reason when its target is in use now. Every other change is one by hand.
+    func explains(_ now: Date) -> Bool { confirmed != nil || now < at + Self.mayWork }
+
+    /// The same switch, which has worked.
+    func worked(_ now: Date) -> SwitchRecord {
+        guard confirmed == nil else { return self }
+        var known = self
+        known.confirmed = now
+        if known.why.hasSuffix(Self.unknown) { known.why.removeLast(Self.unknown.count) }
+        return known
+    }
+
+    /// An organization can have been filled in since.
+    func isSame(as other: SwitchRecord) -> Bool { from.isSame(as: other.from) && to.isSame(as: other.to) && abs(at.timeIntervalSince(other.at)) < 1 }
 }
 
 extension SwitchRecord {
-    init(_ attempt: Queue.Attempt, confirmed: Date) {
-        self.init(at: attempt.at, from: attempt.from, to: attempt.to, why: attempt.why, by: attempt.by, confirmed: confirmed)
-    }
-
-    /// An attempt that nobody will look after any more. It counts from its start, because it may have worked.
-    init(unknown attempt: Queue.Attempt) {
+    /// The start of a switch.
+    init(_ attempt: Queue.Attempt) {
         self.init(at: attempt.at, from: attempt.from, to: attempt.to, why: attempt.why + Self.unknown, by: attempt.by)
     }
 }

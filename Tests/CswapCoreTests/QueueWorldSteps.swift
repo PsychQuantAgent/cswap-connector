@@ -7,6 +7,7 @@ extension QueueWorld {
     func step() {
         stopsAfter = chance(20) ? Int.random(in: 0...3, using: &random) : nil
         h.readable = !chance(8)
+        isSlow = false
         h.behaviour = chance(25) ? [pick([.fails, .timesOut, .worksButTimesOut])] : []
         let before = calls.count, wasByHand = byHand
         if stopsAfter == nil, chance(10) { meanwhile() }
@@ -15,7 +16,8 @@ extension QueueWorld {
             restore(saved)
             checkUnseen()
         }
-        if calls.count > before, calls.last!.worked == nil, !calls.last!.isKnown, chance(50) {
+        // Nothing takes effect more than ten minutes after its start.
+        if calls.count > before, calls.last!.worked == nil, !calls.last!.isKnown, h.clock < calls.last!.at + 600, chance(50) {
             late = (calls.count - 1, calls.last!.at + 60)
             wait(0)
         }
@@ -37,18 +39,27 @@ extension QueueWorld {
         }
         switch Int.random(in: 0..<100, using: &random) {
         case ..<28: pass()
-        case ..<48: note("launchd"); launchd()
-        case ..<62: answer()
-        case ..<66: note("show"); _ = h.subject.show()
+        case ..<48: look { note("launchd"); launchd() }
+        case ..<62: look(answer)
+        case ..<66: look { note("show"); _ = h.subject.show() }
         case ..<71:
-            let line = h.breakLine()
-            note("a break: \(line ?? "nothing")")
-            line.map(asked)
+            look {
+                let line = h.breakLine()
+                note("a break: \(line ?? "nothing")")
+                line.map(asked)
+            }
         case ..<76: hand()
         case ..<82: dialog()
         case ..<87: switchAt()
         default: change(randomChange())
         }
+    }
+
+    /// When these read cswap, the queue knows then which account is in use.
+    func look(_ step: () -> Void) {
+        let before = h.reads
+        step()
+        if h.reads > before, h.readable, saved == nil { looked() }
     }
 
     /// Another process does something while this one waits for cswap, which it does without the lock.
@@ -88,17 +99,21 @@ extension QueueWorld {
         wait(Double(seconds))
         for id in h.keys {
             if chance(50) { h.used[id] = .some(pick(id == h.active ? [50, 82, 96, 99, 99, 100] : [5, 20, 50, 50, 82, 91, 98, 99, nil] as [Double?])) }
-            if let reset = h.resets[id], let reset, reset <= h.clock {
-                h.used[id] = 0
-                let weeks = (h.clock.timeIntervalSince(reset) / Queue.week).rounded(.down) + 1
-                h.resets[id] = .some(chance(20) ? nil : reset + weeks * Queue.week)
-            } else if h.resets[id] == .some(nil) || chance(3) {
-                h.resets[id] = h.clock + Double(Int.random(in: 1...7, using: &random)) * 86400
-            }
+            if h.resets[id] == .some(nil) || chance(3) { h.resets[id] = h.clock + Double(Int.random(in: 1...7, using: &random)) * 86400 }
         }
+        nextWeeks()
         if chance(10) { h.keys.shuffle(using: &random) }
         if chance(20), h.resets[h.active!] != .some(nil) { h.stop(h.active!) }
         note("time passes, used \(h.keys.map { "\($0.prefix(1)) \(h.used[$0]!.map { String(Int($0)) } ?? "?")" }.joined(separator: ", "))")
+    }
+
+    func nextWeeks() {
+        for id in h.keys {
+            guard let reset = h.resets[id], let reset, reset <= h.clock else { continue }
+            h.used[id] = 0
+            let weeks = (h.clock.timeIntervalSince(reset) / Queue.week).rounded(.down) + 1
+            h.resets[id] = .some(chance(20) ? nil : reset + weeks * Queue.week)
+        }
     }
 
     func hand() {
@@ -117,6 +132,7 @@ extension QueueWorld {
         self.act = act
         let sleep = { [unowned self] (seconds: TimeInterval) in
             self.act = .other
+            if isSlow { h.readable = true; isSlow = false }
             wait(seconds)
             if saved == nil, chance(10) {
                 note("while switch-at waits")
@@ -151,7 +167,7 @@ extension QueueWorld {
         let outcome = h.subject.answer(account)
         act = .other
         if outcome == QueueSwitch.busy { fail("it has waited for its own lock") }
-        if calls.count > before, saved == nil, outcome.line.hasPrefix("not switched: ") { calls[calls.count - 1].hasFailed = true }
+        if calls.count > before, saved == nil, outcome.line.hasPrefix("not switched: ") || calls.last!.isKnown { calls[calls.count - 1].hasFailed = true }
         if outcome.exit == .switched, h.active != account { fail("said to be switched: \(outcome.line)") }
     }
 
@@ -203,12 +219,13 @@ extension QueueWorld {
             left = [:]
             goesOn = false
             // The next queue does not know a switch that the stopped one has started.
-            if late != nil { byHand += 1 }
+            if late != nil || h.active == calls.last?.to { byHand += 1 }
         }
     }
 
     /// The user goes on from the account in use, and a switch that was started can still take effect.
     func hold() {
+        looked()
         holding = [h.active!]
         if let last = calls.last, last.worked == nil, h.clock < last.at + 600 { holding.insert(last.to) }
         hasResumed = true

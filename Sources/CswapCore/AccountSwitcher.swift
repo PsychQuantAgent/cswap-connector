@@ -46,31 +46,46 @@ extension AccountSwitcher {
     struct Attempt: Equatable {
         /// nil when the account is in use now.
         let error: String?
-        /// The account list after it. nil when it could not be read, so it is not known whether the switch worked.
+        /// The account list after it. nil when it could not be read.
         let accounts: [Account]?
-        /// False when what cswap started may still take effect.
-        let exited: Bool
-
-        var isSettled: Bool { accounts != nil && exited }
+        /// Its line in the history, which says what is known about it. nil when it has certainly failed.
+        let line: SwitchRecord?
+        /// Why the history does not say what is known.
+        let trouble: String?
     }
 
-    /// Switches and reads the list again. It worked when `to` is active then, whatever cswap reported.
+    /// Switches, reads the list again, and brings the line of the start in the history up to date. Only with the lock.
+    /// It worked when `to` is active then, whatever cswap reported.
     /// `before` is the list just read. When it does not have this account exactly once, nothing is switched.
-    func attempt(_ to: AccountID, in before: [Account], reader: Reader) -> Attempt {
+    func attempt(_ to: AccountID, in before: [Account], reader: Reader, line start: SwitchRecord, store: QueueStore, now: () -> Date) -> Attempt {
+        var line: SwitchRecord? = start, trouble: String?
+        func keep(_ new: SwitchRecord?) {
+            trouble = new == line ? nil : store.put(new, inPlaceOf: line)
+            if trouble == nil { line = new }
+        }
+        func done(_ error: String?, _ accounts: [Account]?) -> Attempt { Attempt(error: error, accounts: accounts, line: line, trouble: trouble) }
+
         let found = before.matching(to)
         guard let target = found.first, found.count == 1 else {
+            keep(nil)
             let name = AccountNames(before).name(to)
-            return Attempt(error: found.isEmpty ? "\(name) is not in cswap any more" : "cswap lists \(name) more than once", accounts: before, exited: true)
+            return done(found.isEmpty ? "\(name) is not in cswap any more" : "cswap lists \(name) more than once", before)
         }
         let reply = switchTo(target.number)
+        // Before the list is read, so that this is not lost when the program is stopped in between.
+        if reply.exited, reply.error == nil { keep(start.worked(now())) }
         let detail = reply.error.map { " (cswap: \($0))" } ?? ""
         switch reader.accounts() {
         case .failure(let failure):
-            return Attempt(error: "no reading, \(failure.message)\(detail)", accounts: nil, exited: reply.exited)
+            return done("no reading, \(failure.message)\(detail)", nil)
         case .success(let accounts):
-            if accounts.uses(to) { return Attempt(error: nil, accounts: accounts, exited: reply.exited) }
+            if accounts.uses(to) {
+                keep(line?.worked(now()))
+                return done(nil, accounts)
+            }
+            if reply.exited, reply.error != nil || accounts.active != nil { keep(nil) }
             let active = accounts.active.map { AccountNames(accounts).name($0.id) } ?? "no account"
-            return Attempt(error: "\(active) is \(accounts.active?.id == before.active?.id ? "still " : "")active\(detail)", accounts: accounts, exited: reply.exited)
+            return done("\(active) is \(accounts.active?.id == before.active?.id ? "still " : "")active\(detail)", accounts)
         }
     }
 }

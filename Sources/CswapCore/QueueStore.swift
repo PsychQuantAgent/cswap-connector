@@ -51,10 +51,18 @@ public struct QueueStore: Sendable {
         lastSwitches(Queue.pauseAfter.switches).map { $0.confirmed ?? $0.at }.filter { $0 > now - Queue.pauseAfter.time }
     }
 
-    /// The time before which nothing may switch, or nil. A switch of the queue that may still be running counts too.
+    /// The time before which nothing may switch, or nil.
     func earliestSwitch(_ now: Date) -> Date? {
-        (recentSwitches(now) + [queue?.openAttempt(now)?.at].compactMap { $0 }).max().map { $0 + Queue.betweenSwitches }.flatMap { $0 > now ? $0 : nil }
+        recentSwitches(now).max().map { $0 + Queue.betweenSwitches }.flatMap { $0 > now ? $0 : nil }
     }
+
+    /// The line of this switch in the history, or nil when it has certainly failed.
+    func line(of attempt: Queue.Attempt?) -> SwitchRecord? {
+        attempt.flatMap { attempt in lastSwitches(.max).last(where: SwitchRecord(attempt).isSame) }
+    }
+
+    /// Whether the switch that this queue has started can have worked without the queue knowing it.
+    func isOpen(_ queue: Queue, _ now: Date) -> Bool { line(of: queue.attempt)?.explains(now) == true }
 
     // MARK: - Writing, only with the lock
 
@@ -93,12 +101,6 @@ public struct QueueStore: Sendable {
         let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
         try handle.write(contentsOf: data)
         try handle.synchronize()
-    }
-
-    /// Writes each switch once, also when a crash made the queue find it again.
-    func add(_ record: SwitchRecord) {
-        let old = lastSwitches(Queue.pauseAfter.switches).first(where: record.isSame)
-        if old == nil || old?.confirmed == nil && record.confirmed != nil { put(record, inPlaceOf: old) }
     }
 
     /// Writes `record` at the end of the history, or in place of `old`. Without a record, `old` is only removed.

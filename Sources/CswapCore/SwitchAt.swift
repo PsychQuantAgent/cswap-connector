@@ -140,8 +140,8 @@ public struct SwitchAt {
         let reached: String
         /// For running sessions.
         let notice: SwitchNotice
-        /// Its line in the history, until the result is known. nil when it has certainly failed.
-        var record: SwitchRecord?
+        /// Its line in the history. nil when it has certainly failed.
+        var line: SwitchRecord?
     }
 
     private func watch(
@@ -170,12 +170,7 @@ public struct SwitchAt {
             // Each read creates Foundation process and pipe objects; free them now, since this can run for days.
             let reading = pending ?? autoreleasepool { reader.accounts() }
             pending = nil
-            if case .success(let accounts) = reading, failed.count > 0, accounts.uses(options.toID) {
-                if let start = failed.start, let record = start.record, now() < record.at + Queue.lateSwitch {
-                    if let error = store.withLock(waiting: QueueSwitch.wait, { complete(start) }) ?? Self.busy { log("the history could not be completed: \(error)") }
-                }
-                return switched(options, failed.start)
-            }
+            if case .success(let accounts) = reading, failed.count > 0, let outcome = outcome(of: failed.start, accounts, options) { return outcome }
             if ended { return deadline() }
 
             var pause = options.interval
@@ -246,21 +241,31 @@ public struct SwitchAt {
             let reading = reader.accounts()
             guard case .success(let accounts) = reading, decide(accounts, options, until, errors) == .switchNow else { return .changed(reading) }
             var start = start(options, accounts, errors)
-            if let error = store.put(start.record, inPlaceOf: failed.start?.record) {
+            let line = SwitchRecord(at: start.notice.at, from: options.fromID, to: options.toID, why: (start.notice.why ?? "`switch-at`") + SwitchRecord.unknown, by: .switchAt)
+            if let error = store.put(line, inPlaceOf: failed.start?.line) {
                 return .notYet("\(store.history.path) cannot be written: \(error)", until: nil)
             }
             if failed.count == 0 { log("running `cswap switch` for \(options.to)") }
-            let result = switcher.attempt(options.toID, in: accounts, reader: reader)
-            guard let error = result.error else {
-                if let error = complete(start) { log("the history could not be completed: \(error)") }
-                return .worked(start)
-            }
-            if result.isSettled {
-                store.put(nil, inPlaceOf: start.record)
-                start.record = nil
-            }
-            return .failed(error, start)
+            let result = switcher.attempt(options.toID, in: accounts, reader: reader, line: line, store: store, now: now)
+            if let trouble = result.trouble { log("the history could not be completed: \(trouble)") }
+            start.line = result.line
+            return result.error.map { .failed($0, start) } ?? .worked(start)
         } ?? .notYet("\(Self.busy), or \(store.folder.path) cannot be written", until: nil)
+    }
+
+    /// What a list says about the last attempt, or nil when it says nothing new.
+    private func outcome(of start: Start?, _ accounts: [Account], _ options: SwitchAtOptions) -> SwitchAtOutcome? {
+        let line = start?.line
+        guard accounts.uses(options.toID) else {
+            guard line?.confirmed != nil, let active = accounts.active?.id else { return nil }
+            return SwitchAtOutcome(exit: .activeChanged, line: "switched, but then \(QueueText.byHand(options.to, AccountNames(accounts).name(active)))")
+        }
+        guard let line, line.confirmed == nil else { return switched(options, start) }
+        guard line.explains(now()) else {
+            return SwitchAtOutcome(exit: .switched, line: "\(options.to) is in use now; it is not known whether that was the switch at \(Self.timestamp(line.at)), so the history keeps its result as unknown")
+        }
+        if let error = store.withLock(waiting: QueueSwitch.wait, { store.put(line.worked(now()), inPlaceOf: line) }) ?? Self.busy { log("the history could not be completed: \(error)") }
+        return switched(options, start)
     }
 
     private func start(_ options: SwitchAtOptions, _ accounts: [Account], _ errors: LimitErrors) -> Start {
@@ -268,14 +273,7 @@ public struct SwitchAt {
         return Start(
             reached: reached(options, accounts),
             notice: SwitchNotice(from: options.from, to: options.to, why: why, toUsed: used(options.toID, accounts), at: time,
-                                 limits: LimitErrors.resets(of: accounts.one(options.fromID), now: time), fromAccount: options.fromID, toAccount: options.toID),
-            record: SwitchRecord(at: time, from: options.fromID, to: options.toID, why: (why ?? "`switch-at`") + SwitchRecord.unknown, by: .switchAt))
-    }
-
-    /// Only with the lock: `to` is in use now. Returns nil, or why the line of the start stays as it is.
-    private func complete(_ start: Start) -> String? {
-        guard let record = start.record else { return nil }
-        return store.put(SwitchRecord(at: record.at, from: record.from, to: record.to, why: start.notice.why ?? "`switch-at`", by: record.by, confirmed: now()), inPlaceOf: record)
+                                 limits: LimitErrors.resets(of: accounts.one(options.fromID), now: time), fromAccount: options.fromID, toAccount: options.toID))
     }
 
     private func decide(_ accounts: [Account], _ options: SwitchAtOptions, _ until: Date, _ errors: LimitErrors? = nil) -> SwitchDecision {

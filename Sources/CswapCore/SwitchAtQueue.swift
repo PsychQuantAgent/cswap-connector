@@ -44,10 +44,9 @@ extension QueueSwitch {
             // The file of an ended queue can still be there.
             guard store.queue?.edition == queue.edition else { return SwitchAtOutcome(exit: .agentFailed, line: "nothing is registered, because the switch cannot be stored") }
             if let error = agent.register(every: options.interval) {
-                keepOpen(queue, now())
                 let tried = queue.attempt.map { attempt in
                     let name = queue.name(attempt.to)
-                    return "the switch to \(name) " + (attempt.isSettled == true ? "failed: \(attempt.failed ?? "")" : "was tried before that, and it is not known whether it worked; look at `cswap list`")
+                    return attempt.failed.map { "the switch to \(name) failed: \($0)" } ?? QueueText.tried(attempt, name)
                 }
                 let left = store.remove() ? nil : "it is still stored, so end it with `switch-at --cancel`"
                 return SwitchAtOutcome(exit: .agentFailed, line: [error, tried, left].compactMap(\.self).joined(separator: "; "))

@@ -54,14 +54,10 @@ public struct QueueSwitch: Sendable {
         // Counted from its start while its result was unknown, one that was seen later is still one switch.
         let started = last.filter { $0.confirmed != nil && $0.confirmed != $0.at }.map(\.at)
         queue.switches = Set(queue.switches).subtracting(started).union(store.recentSwitches(now)).sorted()
-        let found = queue.attempt.flatMap { attempt in last.first(where: SwitchRecord(attempt, confirmed: now).isSame) }
-        let (next, made) = queue.noting(accounts, now, confirmed: found?.confirmed)
-        guard let made else {
-            // Someone switched to a third account before it was known whether the attempt had worked.
-            if next.attempt == nil, let open = queue.openAttempt(now) { store.add(SwitchRecord(unknown: open)) }
-            return (next, nil)
-        }
-        store.add(SwitchRecord(made, confirmed: now))
+        let line = store.line(of: queue.attempt)
+        let (next, made) = queue.noting(accounts, now, line: line)
+        guard let made else { return (next, nil) }
+        if let line, line.confirmed == nil { store.put(line.worked(now), inPlaceOf: line) }
         return (next, announce(SwitchNotice(from: queue.name(made.from), to: next.name(made.to), why: made.why, toUsed: made.toUsed, at: made.at, limits: made.limits,
                                             fromAccount: made.from, toAccount: made.to)))
     }
@@ -88,15 +84,9 @@ public struct QueueSwitch: Sendable {
         return nil
     }
 
-    /// What stays of a queue that ends: a report if it goes round once, and a switch that may still take effect.
+    /// What stays of a queue that ends: a report if it goes round once.
     func leave(_ queue: Queue, _ why: String, _ time: Date) {
         if queue.once { reports.add("\(EndReports.heading) \(queue.title) ended at \(SwitchAt.timestamp(time)): \(why)") }
-        keepOpen(queue, time)
-    }
-
-    /// A switch of which it is not known whether it worked counts, also when its queue is gone.
-    func keepOpen(_ queue: Queue, _ time: Date) {
-        if let open = queue.openAttempt(time) { store.add(SwitchRecord(unknown: open)) }
     }
 
     /// For a read of cswap that begins now, without the lock. Its list also brings the queue up to date, unless the queue
@@ -157,22 +147,28 @@ public struct QueueSwitch: Sendable {
             from: queue.inUse, to: id, at: time, why: why, by: by, toUsed: UsageReading(accounts.one(id), now: time).text,
             limits: LimitErrors.resets(of: accounts.one(queue.inUse), now: time))
         next.attempt = attempt
-        // Without this on disk, a crash would make the queue take its own switch for one by hand.
+        // The one before has not worked until now, or it would be in use.
+        let line = SwitchRecord(attempt), previous = store.line(of: queue.attempt)
+        next.switches.removeAll { $0 == previous?.at }
+        // Without both on disk, a crash would make the queue take its own switch for one by hand.
         if let error = commit(next, before: before) { return (queue, SwitchAtOutcome(exit: .agentFailed, line: "nothing was switched: \(error)")) }
+        if let error = store.put(line, inPlaceOf: previous) {
+            commit(queue, before: next)
+            return (queue, SwitchAtOutcome(exit: .agentFailed, line: "nothing was switched: \(store.history.path) cannot be written: \(error)"))
+        }
         // The result is looked for at the next break, also after a crash.
         func lookAtOnce() { if !next.isSingleSwitch { store.setNextLook(now()) } }
         lookAtOnce()
 
-        let result = switcher.attempt(id, in: accounts, reader: reader)
+        let result = switcher.attempt(id, in: accounts, reader: reader, line: line, store: store, now: now)
         let started = next
         var trouble: String?
-        next.attempt?.isSettled = result.error != nil && result.isSettled
         if let after = result.accounts { (next, trouble) = look(next, after, now()) }
         if let failure = result.error, next.attempt != nil {
-            if result.isSettled { next.fail(attempt, failure, now(), isSettled: true) }
+            if result.line == nil { next.fail(attempt, failure, now()) }
             commit(next, before: started)
-            if !result.isSettled { lookAtOnce() }
-            return (next, SwitchAtOutcome(exit: .switchFailed, line: result.isSettled ? "not switched: \(failure)"
+            if result.line != nil { lookAtOnce() }
+            return (next, SwitchAtOutcome(exit: .switchFailed, line: result.line == nil ? "not switched: \(failure)"
                 : "it is not known whether the switch to \(name) worked: \(failure). `queue show` looks again"))
         }
         let error = commit(next, before: started)
@@ -180,7 +176,7 @@ public struct QueueSwitch: Sendable {
         var lines = ["switched: \(name) is in use now; all running sessions go on with it"]
         if let stopped = next.stopped, !stopped.told, next.state == .paused { lines.append("The queue is paused now, because \(stopped.text). To go on, \(QueueText.howTo("resume", "`queue resume`", next.rules)).") }
         if next.state == .ended { lines.append("The queue has gone round once and has ended.") }
-        lines += [trouble.map { "Running sessions are not told about it: \($0)." }, error.map { "But \($0)." }].compactMap { $0 }
+        lines += [trouble.map { "Running sessions are not told about it: \($0)." }, (error ?? result.trouble.map { "the history could not be completed: \($0)" }).map { "But \($0)." }].compactMap { $0 }
         return (next, SwitchAtOutcome(exit: .switched, line: lines.joined(separator: "\n")))
     }
 
@@ -271,7 +267,7 @@ extension Queue {
         guard !rules.goOnWithoutAnswer || used < rules.leave.takesBelow else {
             return no("\(name) has used \(AccountsBlock.formatPercent(used)), and the queue would leave it again by itself, because it leaves an account at \(AccountsBlock.formatPercent(rules.leaveAt))")
         }
-        if let earliest = earliestSwitch(now), earliest > now { return no(QueueText.tooEarly(earliest), .switchFailed) }
+        if let earliest = earliestSwitch, earliest > now { return no(QueueText.tooEarly(earliest), .switchFailed) }
         return nil
     }
 }

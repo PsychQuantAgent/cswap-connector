@@ -59,7 +59,7 @@ public struct QueueAskHook: Sendable {
         var next = stored
         // What is waiting to be told needs no reading, and neither does a question right after someone else has read.
         // But after a switch with an open result it is not known which account is in use.
-        if next.untold == nil, !stored.isFresh(time) || stored.openAttempt(time) != nil {
+        if next.untold == nil, !stored.isFresh(time) || store.isOpen(stored, time) {
             guard case .success(let accounts) = queue.reader.accounts() else {
                 store.setNextLook(time + Queue.lookEvery)
                 return nil
@@ -165,7 +165,7 @@ public struct QueueHints: Sendable {
     func afterLimit(_ reader: Reader, _ now: Date) -> (number: Int, name: String, text: String)? {
         guard let stored = store.queue, stored.state == .running else { return nil }
         let accounts = (try? reader.accounts().get()) ?? []
-        let queue = accounts.isEmpty ? stored : stored.noting(accounts, now).queue
+        let queue = accounts.isEmpty ? stored : stored.noting(accounts, now, line: store.line(of: stored.attempt)).queue
         guard queue.state == .running, let id = queue.next(now)?.id else { return nil }
         let number = accounts.one(id)?.number ?? 0, name = queue.name(id)
         let text = queue.rules.goOnWithoutAnswer

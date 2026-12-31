@@ -84,7 +84,7 @@ extension Queue {
         case .notMet: return .nothing
         case .limitNotReached: return .logs
         case .met(let reason):
-            guard !retry.blocks(now), earliestSwitch(now).map({ $0 <= now }) ?? true else { return .nothing }
+            guard !retry.blocks(now), earliestSwitch.map({ $0 <= now }) ?? true else { return .nothing }
             let why = reason.text(name(inUse), used: used)
             if isSingleSwitch { return singleSwitch(why, list, now) }
             return next(now).map { .switchTo($0.id, why: why) } ?? .nothing
@@ -101,18 +101,19 @@ extension Queue {
     }
 
     private func overdue(_ until: Date, _ list: [Account], _ now: Date) -> String {
-        if let error = attempt?.failed { return "switch failed: no attempt worked before \(SwitchAt.timestamp(until)); \(error)" }
+        if let attempt {
+            guard let error = attempt.failed else { return QueueText.tried(attempt, name(attempt.to)) }
+            return "switch failed: no attempt worked before \(SwitchAt.timestamp(until)); \(error)"
+        }
         let to = accounts.first { !isInUse($0) }?.id ?? inUse
         let last = list.isEmpty ? nil : SwitchDecision.decide(accounts: list, from: inUse, to: to, at: rules.leave, errors: limitErrors, until: .distantFuture, now: now)
         return SwitchDecision.overdue(until, last, from: name(inUse), to: name(to), at: rules.leave,
-                                      because: earliestSwitch(now).flatMap { $0 > now ? QueueText.tooEarly($0) : nil })
+                                      because: earliestSwitch.flatMap { $0 > now ? QueueText.tooEarly($0) : nil })
     }
 
     static let betweenSwitches: TimeInterval = 180
-    /// The time before which this queue makes no switch. One that may have worked without anyone having seen it counts too.
-    func earliestSwitch(_ now: Date) -> Date? {
-        [switches.last, openAttempt(now)?.at].compactMap { $0 }.max().map { $0 + Self.betweenSwitches }
-    }
+    /// The time before which this queue makes no switch.
+    var earliestSwitch: Date? { switches.last.map { $0 + Self.betweenSwitches } }
 
     /// Limit errors logged from here on can belong to the account in use. For about 30 seconds after a switch,
     /// sessions go on with the login of the account before.

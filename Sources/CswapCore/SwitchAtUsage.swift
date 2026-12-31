@@ -44,7 +44,8 @@ extension SwitchAt {
          with --background: registered; also for --status and --cancel)
       2  wrong arguments
       3  not switched: --to is at or above --at or 99, or no longer in `cswap list`
-      4  not switched: --from is no longer the active account
+      4  not switched: --from is no longer the active account; or switched, and
+         then someone changed the account by hand
       5  not switched: --until passed
       6  switch failed: every attempt failed until --until passed
       7  cswap could not be read at the start
