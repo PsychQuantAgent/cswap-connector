@@ -117,7 +117,7 @@ public struct PendingProposal: Codable, Equatable, Sendable {
 }
 
 public enum StopFailureHook {
-    /// For the two reads together. Claude Code stops this hook after 8 s, and to end a cswap that hangs takes a second.
+    /// For all reads together, up to three. Claude Code stops this hook after 8 s, and to end a cswap that hangs takes a second.
     public static let readTime: TimeInterval = 6
 
     /// Handles a StopFailure event. Returns the stdout to print (a

@@ -179,10 +179,13 @@ public struct Queue: Codable, Equatable, Sendable {
     }
 
     /// Whether it is not offered because of what the user has set for it.
-    func isKeptBack(_ entry: Entry, _ now: Date) -> Bool {
-        guard skippedUntil(entry, now) == nil else { return true }
-        guard let own = ownLimit(entry, now)?.percent(reset: entry.resetsAt, now), own < LeaveRule.limit, let used = entry.used7d else { return false }
-        return own - used < Entry.leastLeft
+    func isKeptBack(_ entry: Entry, _ now: Date) -> Bool { keptBack(entry, now) != nil }
+
+    /// What the user has set, when that keeps it back. The account itself can have another obstacle too.
+    func keptBack(_ entry: Entry, _ now: Date) -> String? {
+        if let until = skippedUntil(entry, now) { return Entry.skipped(until, now) }
+        guard let own = ownLimit(entry, now)?.percent(reset: entry.resetsAt, now), own < LeaveRule.limit, let used = entry.used7d else { return nil }
+        return Entry.limited(used, own)
     }
 
     /// Whether a version that knows no limits would treat one of the accounts in another way. It can go on with a
@@ -230,17 +233,24 @@ extension Queue.Entry {
     /// The stored usage is from before the last reset, so it says nothing any more.
     func hasReset(_ now: Date) -> Bool { resetsAt.map { $0 <= now } ?? false }
 
+    fileprivate static func skipped(_ until: Date, _ now: Date) -> String { "skipped until \(QueueText.time(until, now: now))" }
+
+    /// nil while enough of the week may still be used.
+    fileprivate static func limited(_ used: Double, _ limit: Double) -> String? {
+        let text = "its limit of \(AccountsBlock.formatPercent(limit))"
+        return used >= limit ? "at \(text)" : limit - used < leastLeft ? "less than \(Int(leastLeft))% may still be used, up to \(text)" : nil
+    }
+
     fileprivate func obstacle(_ now: Date, _ rule: LeaveRule, skippedUntil: Date?, hasLimit: Bool) -> String? {
         if known == false { return "not in cswap any more" }
-        if let skippedUntil { return "skipped until \(QueueText.time(skippedUntil, now: now))" }
+        if let skippedUntil { return Self.skipped(skippedUntil, now) }
         guard let used7d else { return "usage unknown" }
         if used7d >= LeaveRule.full { return "full" }
         let five = (resets5hAt ?? .distantFuture) > now ? used5h ?? 0 : 0
         if five >= LeaveRule.full { return "5-hour limit" }
         if 100 - used7d < Self.leastLeft { return "less than \(Int(Self.leastLeft))% left" }
         if let resetsAt, resetsAt <= now + LeaveRule.hour { return "resets within an hour" }
-        if hasLimit, used7d >= rule.percent { return "at its limit of \(AccountsBlock.formatPercent(rule.percent))" }
-        if hasLimit, rule.percent - used7d < Self.leastLeft { return "less than \(Int(Self.leastLeft))% may still be used, up to its limit of \(AccountsBlock.formatPercent(rule.percent))" }
+        if hasLimit, let limited = Self.limited(used7d, rule.percent) { return limited }
         if used7d >= rule.takesBelow { return "at \(AccountsBlock.formatPercent(rule.takesBelow)) or more, where it would be left again" }
         if five >= rule.takesFiveHoursBelow { return "at \(AccountsBlock.formatPercent(rule.takesFiveHoursBelow)) or more, where it would be left again" }
         return nil

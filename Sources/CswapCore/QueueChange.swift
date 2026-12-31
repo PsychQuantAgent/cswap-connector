@@ -96,8 +96,8 @@ extension Queue {
             case .skip(let account): skipping(queue, account, accounts, shown, limits.accounts, now)
             case .undo where queue?.isSingleSwitch == true && queue?.state != .ended: .failure(QueueRefusal(text: waitingSwitch))
             case .undo: limits.last.map { last in
-                    let old = last.accounts.current(accounts, queue, now)
-                    return only(undoing(last, now: queue, areBack: old == limits.accounts, accounts, recent: recent, now), old)
+                    let areBack = last.accounts.current(accounts, queue, now) == limits.accounts.current(accounts, queue, now)
+                    return only(undoing(last, now: queue, areBack: areBack, accounts, recent: recent, now), last.accounts)
                 } ?? .failure(QueueRefusal(text: "there is no change to take back"))
             default: changed(queue, change, accounts, shown, recent, now).map { var new = $0; new.limits = limits.accounts; return new }
             }
@@ -115,10 +115,13 @@ extension Queue {
     /// When the account in use is left at a lower percentage than before, and was asked about above it already, it would
     /// never be asked about there. And what was told about the percentage from before says nothing about another one.
     private mutating func askAgain(after before: Queue?, _ now: Date) {
-        guard let before, let index = index(of: inUse), let old = before.current else { return }
-        let percent = leave(accounts[index], now).percent, earlier = before.leave(old, now).percent
-        if percent != earlier { accounts[index].toldAt = nil }
-        if percent < earlier, let asked = accounts[index].askedAt, asked >= percent { accounts[index].askedAt = nil }
+        guard let before else { return }
+        for index in accounts.indices {
+            guard let old = before.index(of: accounts[index].id).map({ before.accounts[$0] }) else { continue }
+            let percent = leave(accounts[index], now).percent, earlier = before.leave(old, now).percent
+            if percent != earlier { accounts[index].toldAt = nil }
+            if percent < earlier, isInUse(accounts[index]), let asked = accounts[index].askedAt, asked >= percent { accounts[index].askedAt = nil }
+        }
     }
 
     private static func limiting(_ queue: Queue?, _ text: String, _ limit: AccountLimit?, week: Bool, _ accounts: [Account], _ shown: AccountNames?,

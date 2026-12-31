@@ -112,6 +112,14 @@ extension [AccountLimits.Entry] {
         return compactMap { $0 == old ? entry : $0 }
     }
 
+    /// Whether the user has set the same. The name can be another one by now, and cswap can report one reset some seconds apart.
+    func isSame(as other: Self) -> Bool {
+        count == other.count && zip(self, other).allSatisfy { one, two in
+            one.account == two.account && one.always == two.always && one.week == two.week && one.isSkipped == two.isSkipped
+                && abs((one.until ?? .distantPast).timeIntervalSince(two.until ?? .distantPast)) <= Queue.sameReset
+        }
+    }
+
     /// Without what has ended. cswap knows the resets, and when it was not read, a queue does that still looks.
     func current(_ accounts: [Account], _ queue: Queue?, _ now: Date) -> Self {
         let live = queue.flatMap { $0.state == .ended ? nil : $0 }

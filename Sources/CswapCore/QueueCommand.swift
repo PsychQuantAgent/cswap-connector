@@ -218,7 +218,7 @@ extension QueueSwitch {
         case .queue(let queue): before = queue
         }
 
-        let stored = (try? store.readLimits().get()) ?? AccountLimits()
+        let limits = (try? store.readLimits().get()) ?? AccountLimits()
         var accounts: [Account] = [], trouble: String?
         if change != .stop, change != .pause {
             // The user may have just agreed to this: one slow answer of cswap must not cost them their yes.
@@ -232,8 +232,6 @@ extension QueueSwitch {
         var current = before
         if let queue = before, !accounts.isEmpty { current = dryRun ? queue.noting(accounts, time, line: store.line(of: queue.attempt)).queue : look(queue, accounts, time).queue }
 
-        // One that has ended is no difference between before and after.
-        let limits = AccountLimits(accounts: stored.accounts.current(accounts, current, time), last: stored.last)
         switch Queue.changing(current, change, accounts, shown: before?.shown, recent: store.recentSwitches(time), limits: limits, time) {
         case .failure(let refusal):
             // The new numbers too: a name is refused only once, and `queue show` has them. A dry run has no lock.
@@ -242,15 +240,19 @@ extension QueueSwitch {
             return SwitchAtOutcome(exit: .badArguments, line: refusal.text)
         case .success(let changed):
             let next = changed.queue
-            if !dryRun, let refusal = consent(QueueText.agreement(from: current, to: next, time), Self.subject(changed, of: current, stored)) {
+            if !dryRun, let refusal = consent(QueueText.agreement(from: current, to: next, time), Self.subject(changed, of: current, limits)) {
                 return SwitchAtOutcome(exit: .badArguments, line: refusal)
             }
             var problem: Problem?, noUndo: String?
-            if !dryRun { (problem, noUndo) = store(changed, current: current, before: before, limits, time) }
+            if !dryRun {
+                // One that has ended is no difference. But it stays in the file until its account gets another one: cswap can be wrong about a reset for a moment.
+                func holding(_ limits: [AccountLimits.Entry]) -> [AccountLimits.Entry] { limits.current(accounts, current, time) }
+                (problem, noUndo) = store(changed, isOther: !holding(changed.limits).isSame(as: holding(limits.accounts)), current: current, before: before, limits, time)
+            }
             if let problem, !problem.stored { return SwitchAtOutcome(exit: .agentFailed, line: "nothing was changed: \(problem.text)") }
             func shown(_ queue: Queue?, _ limits: [AccountLimits.Entry]) -> String {
                 ([queue.map { QueueText.show($0, time, trouble: trouble) } ?? "No queue."]
-                    + [QueueText.limits(QueueText.outside(queue, limits), accounts, outside: queue, time)].compactMap(\.self)).joined(separator: "\n")
+                    + [QueueText.limits(QueueText.outside(queue, limits).current(accounts, current, time), accounts, outside: queue, time)].compactMap(\.self)).joined(separator: "\n")
             }
             var parts = ["Before:\n\(shown(current, limits.accounts))", "After:\n\(shown(next, changed.limits))"] + changed.notes + [noUndo].compactMap(\.self)
             if dryRun { parts.append("This was a dry run: nothing is stored.") }
@@ -281,13 +283,14 @@ extension QueueSwitch {
 
     /// The limits and what `undo` needs are written first, in one file. When the queue is not stored after that, they are written back.
     /// After a crash in between, the limits are the new ones, and `undo` takes them back.
-    /// Returns the problem, and what to say when only the way back is missing.
-    private func store(_ changed: ChangedQueue, current: Queue?, before: Queue?, _ limits: AccountLimits, _ now: Date) -> (Problem?, String?) {
+    /// `isOther`: the limits that hold are others than before. Returns the problem, and what to say when only the way back is missing.
+    private func store(_ changed: ChangedQueue, isOther: Bool, current: Queue?, before: Queue?, _ limits: AccountLimits, _ now: Date) -> (Problem?, String?) {
         var next = changed.queue, noUndo: String?
         let old = Queue.undoable(current), new = Queue.undoable(next)
         var same = new
         same?.edition = old?.edition
-        let isNew = same != old || changed.limits != limits.accounts
+        same?.limits = old?.limits ?? []
+        let isNew = same != old || isOther
         if isNew {
             let last = AccountLimits.Last(id: UUID(), at: now, command: changed.change.command, queue: old, accounts: limits.accounts, edition: new?.edition,
                                           after: new?.accounts.map(\.id) ?? [], isState: changed.change == .undo ? limits.last?.isState == true : changed.change.isState)

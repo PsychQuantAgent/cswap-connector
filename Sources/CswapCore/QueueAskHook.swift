@@ -187,16 +187,32 @@ public struct QueueHints: Sendable {
     /// StopFailure, for cswap's own choice: what Claude is told in its place when the user keeps this account back, or nil.
     /// A limit and a skip belong to the account, so they count without a running queue too.
     func keptBack(_ target: AccountRef, _ reader: Reader, _ now: Date) -> String? {
-        guard let limits = try? store.readLimits().get().accounts, !limits.isEmpty, let accounts = try? reader.accounts().get(),
-              let account = accounts.first(where: { $0.number == target.number && $0.email == target.email }) else { return nil }
-        // As if it were in a queue, which knows what keeps an account back.
-        var asked = Queue([account.id], inUse: accounts.active?.id ?? AccountID(email: ""), now: now)
-        asked.limits = limits
-        let entry = Queue.Entry(account.id, accounts, now)
-        guard asked.isKeptBack(entry, now) else { return nil }
-        let queue = store.queue.map { $0.noting(accounts, now, line: store.line(of: $0.attempt)).queue }
-        let paused = queue.flatMap { $0.state == .paused ? $0 : nil }.map { " And \(QueueText.paused($0.stopped?.text ?? "it was stopped", $0))" } ?? ""
-        return "cswap queue: a limit stopped this session. cswap would take \(AccountNames(accounts).name(account.id)), but the user keeps it back (\(asked.obstacle(of: entry, now) ?? "by a limit")), so do not propose it.\(paused) Tell the user. \(ProposalText.consentSentence) \(ProposalText.ownWords)"
+        let limits: [AccountLimits.Entry], accounts: [Account], name: String, why: String
+        switch store.readLimits() {
+        case .failure(let error): return instead(of: "account \(target.number) (\(target.email))", "what the user has set for single accounts is not known: \(error.why)", nil)
+        case .success(let stored): limits = stored.accounts
+        }
+        guard limits.contains(where: { $0.account.email == target.email }) else { return nil }
+        accounts = (try? reader.accounts().get()) ?? []
+        if accounts.isEmpty {
+            // Without the usage and the resets it cannot be known, and the user has set something for this address.
+            guard limits.contains(where: { $0.account.email == target.email && $0.current(nil, now).map { $0.isSkipped || ($0.week ?? $0.always)?.usual ?? LeaveRule.limit < LeaveRule.limit } ?? false }) else { return nil }
+            (name, why) = ("account \(target.number) (\(target.email))", "the user has a limit or a skip for this address, and cswap cannot be read now")
+        } else {
+            guard let account = accounts.first(where: { $0.number == target.number && $0.email == target.email }) else { return nil }
+            // As if it were in a queue, which knows what keeps an account back.
+            var asked = Queue([account.id], inUse: accounts.active?.id ?? AccountID(email: ""), now: now)
+            asked.limits = limits
+            guard let reason = asked.keptBack(Queue.Entry(account.id, accounts, now), now) else { return nil }
+            (name, why) = (AccountNames(accounts).name(account.id), "the user keeps it back (\(reason))")
+        }
+        let queue = store.queue.map { accounts.isEmpty ? $0 : $0.noting(accounts, now, line: store.line(of: $0.attempt)).queue }
+        return instead(of: name, why, queue.flatMap { $0.state == .paused ? $0 : nil })
+    }
+
+    private func instead(of name: String, _ why: String, _ paused: Queue?) -> String {
+        let pause = paused.map { " And \(QueueText.paused($0.stopped?.text ?? "it was stopped", $0))" } ?? ""
+        return "cswap queue: a limit stopped this session. cswap would take \(name), but \(why), so do not propose it.\(pause) Tell the user. \(ProposalText.consentSentence) \(ProposalText.ownWords)"
     }
 }
 

@@ -199,10 +199,9 @@ extension QueueWorld {
         wait(301)
         _ = h.subject.show()
         looked()
-        // A limit that has ended is taken out with the next change.
         func state() -> String {
             let queue = h.queue.flatMap { $0.state == .ended ? nil : $0 }
-            return "\(queue.map { "\($0.accounts.map(\.id.stored)) \($0.rules) \($0.once) \($0.state)" } ?? "none") \((try? h.store.readLimits().get().accounts.current(h.list, h.queue, h.clock)).map { "\($0)" } ?? "")"
+            return "\(queue.map { "\($0.accounts.map(\.id.stored)) \($0.rules) \($0.once) \($0.state)" } ?? "none") \((try? h.store.readLimits().get().accounts).map { "\($0)" } ?? "")"
         }
         // One that was not in the queue before cannot be left out of it again while it is in use.
         let before = state(), isLeftOut = h.queue.map { $0.state != .ended && $0.index(of: AccountID(stored: h.active!)) == nil } ?? false
