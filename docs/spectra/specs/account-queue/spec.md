@@ -285,6 +285,8 @@ The next prompt in the session that showed a question SHALL give Claude the ques
 
 The text SHALL be given with a prompt that the user wrote. A prompt that is recognised as another one SHALL NOT use it up. These are recognised, and only these: a message of another session, an agent or a teammate, a task notification, the message about a switch, and the prompt with which Claude Code goes on after a reset. Claude Code does not tell a hook where a prompt comes from, so others cannot be recognised. The text SHALL therefore say that only the user's own words count.
 
+The text can wait for some time, and Claude can have asked something else meanwhile. So it SHALL say when the question was shown, and SHALL NOT say that it was the last answer. It SHALL say that a yes to something that Claude has asked after that time does not count, and that Claude then asks the user again. When the queue is paused, the text about a new order SHALL say that the queue stays paused. It SHALL NOT promise a dialog or a switch.
+
 #### Scenario: The next prompt
 
 - **WHEN** the user writes something in the session that showed the question
@@ -329,6 +331,28 @@ The text SHALL be given with a prompt that the user wrote. A prompt that is reco
 - **GIVEN** session s1 showed the question
 - **WHEN** a prompt without any known form comes
 - **THEN** it gets the text, which says that a message of another session, an agent or a plugin does not count
+
+#### Scenario: Another prompt comes in between
+
+- **WHEN** the question was shown, a prompt of someone else was answered, and then the user says yes
+- **THEN** Claude can tell that the yes may be meant for something else
+
+##### Example: Three hours later
+
+- **GIVEN** session s1 showed the question at 08:00, and a message of an agent came after it
+- **WHEN** the user writes yes at 11:00
+- **THEN** the text names 08:00, does not say that it was the last answer, and says to ask again when Claude has asked something else since then
+
+#### Scenario: A new order while the queue is paused
+
+- **WHEN** a queue that goes on has a new order and is paused
+- **THEN** the text about the order promises neither a dialog nor a switch
+
+##### Example: Paused by hand
+
+- **GIVEN** a queue that goes on, whose resets have changed, and that was paused by a switch by hand
+- **WHEN** the order is shown at a break, and the user writes something
+- **THEN** both texts say that the queue stays paused, and neither says that it then switches by itself
 
 ---
 ### Requirement: An ordinary end of an answer costs almost nothing
@@ -377,7 +401,7 @@ Without a queue, or before the next look is due, the `Stop` hook SHALL start no 
 ---
 ### Requirement: A switch needs an answer or a queue that goes on
 
-An account SHALL be switched only by `queue switch`, which Claude runs after the user agreed, or by the background look of a queue that the user set to go on without an answer. Before a switch, the program SHALL read cswap. When that fails, `queue switch` SHALL try once more, and then say that the same yes can be given again. The program SHALL refuse a target that is at 99% or more or whose usage is unknown. Below 99% the choice of the user SHALL count, also for an account that the queue does not offer. Only a queue that goes on without an answer SHALL refuse one at the percentage at which it leaves an account, because it would leave it again by itself, and SHALL say so. Without an active account in that list, nothing SHALL be switched. A list that was read without the lock SHALL be used only when the queue has not changed since that read began. After it, the program SHALL read cswap again, add one line to `history.jsonl`, and tell all sessions. One switch SHALL give one line and one notice, also when the program was stopped in between.
+An account SHALL be switched only by `queue switch`, which Claude runs after the user agreed, or by the background look of a queue that the user set to go on without an answer. Before a switch, the program SHALL read cswap. When that fails, `queue switch` SHALL try once more, and then say that the same yes can be given again. The program SHALL refuse a target that is at 99% or more or whose usage is unknown. Below 99% the choice of the user SHALL count, also for an account that the queue does not offer. Only a queue that goes on without an answer SHALL refuse one at the percentage at which it leaves an account, because it would leave it again by itself, and SHALL say so. Without an active account in that list, nothing SHALL be switched. A list that was read without the lock SHALL be used only when the queue has not changed since that read began. The start of a switch SHALL be in `history.jsonl` before `cswap switch` is called, as a switch of which it is not known whether it worked; when it cannot be written, nothing SHALL be switched. When cswap reports success, the line SHALL say that the switch worked before the program reads cswap again, so that a stop in between does not lose it. After that the program SHALL read cswap again and tell all sessions. A switch that has certainly failed SHALL leave no line. One switch SHALL give one line and one notice, also when the program was stopped in between.
 
 #### Scenario: The user agreed
 
@@ -429,6 +453,18 @@ An account SHALL be switched only by `queue switch`, which Claude runs after the
 - **GIVEN** `cswap switch b` did not end in time, and it is not known whether it worked
 - **WHEN** `queue stop` runs, a new queue is set, and `queue switch c` runs 2 and 3 minutes after the start of the switch to b
 - **THEN** the history has the switch to b as one of unknown result, and the one to c is refused the first time and made the second time
+
+##### Example: Stopped before the list was read
+
+- **GIVEN** `cswap switch b` reported success, and the program was stopped before it could read the list
+- **WHEN** the next look, a day later, sees b in use
+- **THEN** the queue goes on with b, and the history has one line, with the time at which cswap reported it
+
+##### Example: The start cannot be written
+
+- **GIVEN** a history that cannot be written
+- **WHEN** `queue switch b` runs
+- **THEN** cswap gets no `switch`, the output says why, and the queue is as before
 
 #### Scenario: No active account
 
@@ -494,7 +530,7 @@ An account SHALL be switched only by `queue switch`, which Claude runs after the
 ---
 ### Requirement: Frequent switching is prevented
 
-The program SHALL refuse a switch within 3 minutes of the last one. The time counts from the moment at which the new account was seen in use. A switch of which it is not known whether it worked SHALL count from its start. After the third switch within 1 hour, the queue SHALL pause and ask. `queue resume` SHALL NOT forget these switches: until the hour is over, the queue pauses again after each further one. Both SHALL also count the switches that an earlier queue or a `switch-at` made, also after `queue stop`, because they are what gets accounts flagged.
+The program SHALL refuse a switch within 3 minutes of the last one. The time counts from the moment at which cswap reported the switch, or, without such a report, at which the new account was seen in use. A switch of which it is not known whether it worked SHALL count from its start. After the third switch within 1 hour, the queue SHALL pause and ask. `queue resume` SHALL NOT forget these switches: until the hour is over, the queue pauses again after each further one. Both SHALL also count the switches that an earlier queue or a `switch-at` made, also after `queue stop`, because they are what gets accounts flagged.
 
 #### Scenario: Shortly after a switch
 
@@ -541,6 +577,12 @@ The program SHALL refuse a switch within 3 minutes of the last one. The time cou
 - **GIVEN** switches at 08:00 and 08:20
 - **WHEN** a third one is made at 08:40
 - **THEN** it is carried out and the queue is paused
+
+##### Example: The first one was seen late
+
+- **GIVEN** `queue switch b` that worked, a list that could not be read after it, and the next break 11 minutes later
+- **WHEN** `queue switch c` and `queue switch a` run at that time and 4 minutes later
+- **THEN** both are made, and after the second the queue is paused, because it was the third switch within an hour
 
 #### Scenario: Another queue
 
@@ -628,7 +670,13 @@ When the user set the queue to go on, a LaunchAgent SHALL start one look every 2
 ---
 ### Requirement: A switch by hand pauses the queue
 
-When cswap reports another account in use than the queue holds, the queue SHALL pause and ask, and SHALL NOT switch back. When cswap reports none, nothing SHALL change. A change after a switch that has certainly failed is one by hand; only when it was not known whether the switch worked can the change be its late effect, for 10 minutes from its start at most. After that it is one by hand, also when the program was stopped before it stored any result. A switch that the history already has as seen is never one by hand. When the account in use is not in the queue, the queue SHALL pause, and nothing SHALL be switched without an answer.
+When cswap reports another account in use than the queue holds, the queue SHALL pause and ask, and SHALL NOT switch back. When cswap reports none, nothing SHALL change. A switch of the queue explains that its target is in use. What it explains depends on what is known about it, and there are only these three cases:
+
+- cswap reported success, or the program has seen the target in use after its own switch: the change is that switch, however much time has passed.
+- Nobody knows the result, because the program was stopped or cswap did not answer: the change counts as that switch for 10 minutes from its start. After that the queue SHALL pause, and the text SHALL say that nobody has seen the result. It SHALL NOT say that someone switched by hand, because that is not known either. The history SHALL keep the switch as one of unknown result, and it counts from its start. When a look more than 2 minutes after its start has seen the account from before, a change after the 10 minutes is one by hand.
+- The switch has certainly failed: a change after it is one by hand.
+
+When it is known that a switch worked, and cswap then has another account in use, the user has switched by hand after it. The queue SHALL pause and SHALL name the target of the switch as the account that was left, and the switch SHALL explain nothing any more. The registered switch of `switch-at`, and `switch-at` in a terminal, SHALL use the same rule. When the list right after `cswap switch` has another account than the target in use, the switch has failed, whatever cswap reported. When the account in use is not in the queue, the queue SHALL pause, and nothing SHALL be switched without an answer.
 
 #### Scenario: Switched by hand
 
@@ -677,13 +725,53 @@ When cswap reports another account in use than the queue holds, the queue SHALL 
 #### Scenario: A started switch without a result
 
 - **WHEN** the program was stopped after it had stored the start of a switch
-- **THEN** a change of the account counts as that switch for 10 minutes only
+- **THEN** a change to its target counts as that switch for 10 minutes only
 
 ##### Example: A day later
 
 - **GIVEN** the stored queue says that a switch from a to b was started, and nothing more
 - **WHEN** the user switches to b by hand a day later
-- **THEN** the queue is paused because of a change by hand, and nobody is told that the queue switched
+- **THEN** the queue is paused because b is in use after a switch to b of which nobody has seen the result, the history has that switch as one of unknown result, and nobody is told that the queue switched
+
+#### Scenario: The result is seen late
+
+- **WHEN** a switch worked and cswap reported it, and the program sees the new account only after some time
+- **THEN** it is the switch that the queue made: the queue goes on, with one line in the history and one notice
+
+##### Example: No break for a while
+
+- **GIVEN** `queue switch b` that worked, and a list that could not be read after it
+- **WHEN** the next look comes 11 minutes, an hour or a day later
+- **THEN** the queue goes on with b, and the history has the time at which cswap reported it
+
+##### Example: Two slow reads in a row
+
+- **GIVEN** the same switch, and a next break at which cswap does not answer either
+- **WHEN** the break 10 minutes after that one reads cswap
+- **THEN** the queue goes on with b
+
+##### Example: The Mac sleeps during the switch
+
+- **GIVEN** a Mac that sleeps for 12 minutes, or for 8 hours, while `cswap switch b` runs, and a cswap that reports success, or that is stopped at its time limit
+- **WHEN** the program then sees b in use
+- **THEN** the queue goes on with b, and `queue switch c` is refused 10 seconds later
+
+#### Scenario: Someone goes back by hand after a switch
+
+- **WHEN** a switch worked, and a look sees that another account is in use
+- **THEN** the queue is paused, and the switch explains nothing any more
+
+##### Example: Stopped after the history
+
+- **GIVEN** a queue that goes on, and a program that was stopped after it had written that its switch from a to b worked
+- **WHEN** the user switches back to a, a look follows, and 5 hours later the user switches to b
+- **THEN** the first look pauses the queue because the account was changed by hand, from b to a, and nothing is switched or told after that
+
+##### Example: A third account
+
+- **GIVEN** `queue switch b` that worked, and a list that could not be read after it
+- **WHEN** the user switches to c before the next look
+- **THEN** the queue is paused because the account was changed by hand, from b to c, and the history says that the switch to b worked
 
 ---
 ### Requirement: The user changes the queue at any time

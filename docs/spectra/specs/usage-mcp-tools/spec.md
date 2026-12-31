@@ -227,7 +227,7 @@ The plugin SHALL declare a stdio MCP server named `cswap` that exposes `cswap_us
 
 When the queue after a call of `cswap_queue_change` can switch by itself, the tool SHALL ask the user in a dialog of the client. A queue can switch by itself when it is running and set to go on without an answer. No dialog is needed only when all of these hold: the queue could switch by itself before the call, the percentage at which it leaves an account is not lower, the accounts are the same or some of the same in the same order, and a queue that goes round once still does. The tool SHALL also ask when a call sets a paused queue to go on without an answer; `resume` then asks again. The dialog SHALL show the order, the account in use, the percentage, and that later switches are made without asking, in three lines. Only the user's yes there SHALL store the change. After a no, a closed dialog or no answer, nothing SHALL be changed. When the client cannot show a dialog, nothing SHALL be changed, and the answer SHALL say so and name the command with which the user can set it. No lock SHALL be held while the dialog is open. The yes SHALL count only for exactly this change and for the queue as it was then: the same accounts, order, rules and state, the same account in use, and no other change in between, not even one that was taken back. Otherwise nothing SHALL be changed. New usage does not matter. The yes SHALL count for one hour after the dialog was requested; after that nothing SHALL be changed. A dry run SHALL NOT ask. A new order that the queue makes itself after a reset SHALL NOT count as a change.
 
-This SHALL work with a client of protocol revision 2026-07-28, which repeats the call with the answer, and with an older one, which gets a request from the server.
+All this SHALL work with a client of protocol revision 2026-07-28, which repeats the call with the answer, and with an older one, which gets a request from the server.
 
 #### Scenario: The user says yes
 
@@ -362,3 +362,9 @@ This SHALL work with a client of protocol revision 2026-07-28, which repeats the
 - **GIVEN** a dialog about going on without an answer
 - **WHEN** the yes comes after 59 minutes, and in another case after 61
 - **THEN** the first is carried out, and the second changes nothing
+
+##### Example: With both kinds of client
+
+- **GIVEN** a client of each kind, and a server for which a yes counts for one second
+- **WHEN** the yes comes after two seconds
+- **THEN** both get the answer that nothing was changed and that the user has to be asked again, and the queue still waits

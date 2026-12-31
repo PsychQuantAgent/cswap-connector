@@ -66,7 +66,7 @@
 ---
 ### Requirement: A failed switch is tried again
 
-When the account list does not show `--to` as active after `cswap switch` ran, `switch-at` SHALL log the failure and decide again at every later read, with the same checks as before the first attempt. It SHALL NOT run `cswap switch` again before a wait has passed: 1 minute after the first failure, then 2, 5, and 10 minutes after each later one. When it is not known whether the attempt worked, 3 minutes SHALL have passed since its start too. When that read shows `--to` as active, it SHALL exit 0 without switching again. When `--until` passes after one or more failed attempts, also during a read, it SHALL exit 6.
+When the account list does not show `--to` as active after `cswap switch` ran, `switch-at` SHALL log the failure and decide again at every later read, with the same checks as before the first attempt. It SHALL NOT run `cswap switch` again before a wait has passed: 1 minute after the first failure, then 2, 5, and 10 minutes after each later one. When it is not known whether the attempt worked, 3 minutes SHALL have passed since its start too. When that read shows `--to` as active, it SHALL exit 0 without switching again. When it is known that the switch worked, and a later read shows another account as active, someone has switched by hand after it: `switch-at` SHALL exit 4 without switching again, and SHALL name the account that was left. When `--until` passes after one or more failed attempts, also during a read, it SHALL exit 6.
 
 #### Scenario: Failure followed by a success
 
@@ -93,6 +93,17 @@ When the account list does not show `--to` as active after `cswap switch` ran, `
 - **GIVEN** `cswap switch b` does not end in time, and a stays in use
 - **WHEN** `switch-at` goes on
 - **THEN** `cswap switch` runs a second time 3 minutes after the first
+
+#### Scenario: Someone goes back by hand after the switch
+
+- **WHEN** cswap reported that it switched, the list could not be read after it, and the next read shows `--from` as active
+- **THEN** `switch-at` does not switch a second time
+
+##### Example: Back to the first account
+
+- **GIVEN** `cswap switch b` that worked, a list that could not be read after it, and a user who then switches back to a
+- **WHEN** `switch-at` reads again
+- **THEN** it exits 4, says that the account was changed by hand from b to a, and cswap got one `switch`
 
 ---
 ### Requirement: It stops without switching when the agreement no longer fits
@@ -225,6 +236,17 @@ With `--background`, `switch-at` SHALL check the arguments against the account l
 - **WHEN** the switch from a to b at 95% is registered
 - **THEN** it exits 9 and names the switch to b, the history has it, and `queue switch` is refused for 3 minutes
 
+#### Scenario: The Mac sleeps while it switches
+
+- **WHEN** the Mac sleeps during `cswap switch`, which then works
+- **THEN** the switch counts as made
+
+##### Example: Twenty minutes
+
+- **GIVEN** the switch from a to b at 95% is registered, and a Mac that sleeps for 20 minutes during `cswap switch b`
+- **WHEN** the background look sees b in use
+- **THEN** the report says that it switched to b
+
 ---
 ### Requirement: Only one can be registered
 
@@ -304,7 +326,7 @@ When the wrapper script cannot run the binary, it SHALL print one line to stderr
 ---
 ### Requirement: The end is reported at the next session start
 
-When a registered switch, or a queue that goes round once, has ended, also with `--cancel`, it SHALL leave one report that says when and why it ended. A single switch that was made SHALL be in it with the account and the reason. When the end time passed, the report SHALL give the reason that held then, and `switch-at` in the terminal SHALL give the same: `--from` had not reached the percentage, the usage of `--to` was unknown, cswap could not be read, or the percentage was reached and the switch was not possible in time. The report SHALL start with `cswap switch report:` and not with `cswap-connector:`. A new registration SHALL keep a report that has not been shown.
+When a registered switch, or a queue that goes round once, has ended, also with `--cancel`, it SHALL leave one report that says when and why it ended. A single switch that was made SHALL be in it with the account and the reason. When a switch was tried and its result is not known when the end time passes, the report SHALL say that, and SHALL NOT say that nothing was switched. Otherwise, when the end time passed, the report SHALL give the reason that held then, and `switch-at` in the terminal SHALL give the same: `--from` had not reached the percentage, the usage of `--to` was unknown, cswap could not be read, or the percentage was reached and the switch was not possible in time. The report SHALL start with `cswap switch report:` and not with `cswap-connector:`. A new registration SHALL keep a report that has not been shown.
 
 #### Scenario: Cancelled after it ended by itself
 
@@ -333,6 +355,12 @@ When a registered switch, or a queue that goes round once, has ended, also with 
 - **GIVEN** `switch-at --at 99`
 - **WHEN** `--until` passes in the same four situations
 - **THEN** the last line gives the same reasons
+
+##### Example: Tried without a known result
+
+- **GIVEN** a registered switch, a `cswap switch b` that worked, and a cswap that could not be read after it
+- **WHEN** the end time passes while cswap still cannot be read
+- **THEN** the report says when the switch to b was tried and that it is not known whether it worked
 
 ---
 ### Requirement: The status shows the estimate
@@ -544,7 +572,7 @@ A switch or plan that an older version registered SHALL run to its end with the 
 ---
 ### Requirement: It keeps a distance to the last switch
 
-A switch of `switch-at` SHALL come 3 minutes or more after the last switch in the history of the plugin, whoever made that one. Until then `switch-at` SHALL wait and say so once, and a dry run SHALL say that it would wait. Its own switch SHALL be written to the same history: the start before `cswap switch` is called, and the time at which `--to` was seen in use after it, in the same line. When the start cannot be written, `switch-at` SHALL NOT switch, and SHALL wait and say so. A switch that has certainly failed SHALL leave no line. One of which it is not known whether it worked SHALL stay, also when `switch-at` was stopped, and SHALL count from its start. One run of `switch-at` SHALL leave one line at most. When it turns out later that the switch worked and the line cannot be completed, `switch-at` SHALL say so, and the line of the start stays. The pause after three switches in 1 hour SHALL NOT hold for it, because the user named this one switch.
+A switch of `switch-at` SHALL come 3 minutes or more after the last switch in the history of the plugin, whoever made that one. Until then `switch-at` SHALL wait and say so once, and a dry run SHALL say that it would wait. Its own switch SHALL be written to the same history: the start before `cswap switch` is called, and the time at which cswap reported success, or at which `--to` was seen in use, in the same line. When the start cannot be written, `switch-at` SHALL NOT switch, and SHALL wait and say so. A switch that has certainly failed SHALL leave no line. One of which it is not known whether it worked SHALL stay, also when `switch-at` was stopped, and SHALL count from its start. One run of `switch-at` SHALL leave one line at most. When `--to` turns out to be in use later, `switch-at` SHALL complete the line. There are only two cases in which it does not: the line cannot be written, or nobody knew the result for more than 10 minutes, so that the change can also be one by hand. In both it SHALL exit 0 and say so, and the line of the start stays. The pause after three switches in 1 hour SHALL NOT hold for it, because the user named this one switch.
 
 #### Scenario: Shortly after another switch
 
@@ -589,7 +617,7 @@ A switch of `switch-at` SHALL come 3 minutes or more after the last switch in th
 
 - **GIVEN** `cswap switch b` did not end in time, and in another case it failed for certain; the next attempt works
 - **WHEN** `switch-at` ends
-- **THEN** the history has one line for b, with the time at which b was seen in use
+- **THEN** the history has one line for b, with the time at which cswap reported it
 
 ##### Example: Seen while another process has the lock
 
@@ -608,5 +636,17 @@ A switch of `switch-at` SHALL come 3 minutes or more after the last switch in th
 - **GIVEN** `cswap switch b` failed, and a is still in use
 - **WHEN** `--until` passes
 - **THEN** the history has no line, and `switch-at` exits 6
+
+##### Example: Seen after an hour
+
+- **GIVEN** `cswap switch b` that worked, a list that could not be read after it, and a Mac that then sleeps for an hour
+- **WHEN** `switch-at` reads again
+- **THEN** it exits 0, and the history says that the switch worked
+
+##### Example: Nobody knew the result
+
+- **GIVEN** the same, but `cswap switch b` did not end in time
+- **WHEN** `switch-at` reads again after an hour
+- **THEN** it exits 0, says that the history keeps the switch as one of unknown result, and the line stays
 
 ---
