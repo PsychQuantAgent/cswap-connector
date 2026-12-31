@@ -214,7 +214,7 @@ The user SHALL be able to set a limit for this week only. It SHALL take the plac
 ---
 ### Requirement: An account can be skipped for one round
 
-The user SHALL be able to skip an account of the queue. Until its weekly reset it SHALL NOT be offered and SHALL NOT be a reason for a question. It SHALL keep its place and its limits, and SHALL come back by itself after the reset. The account in use SHALL NOT be skipped, nor one for which cswap reports no weekly reset. When the user names a skipped account for a switch, the switch SHALL be made, and its limit SHALL hold while it is in use. A limit that is set for a skipped account SHALL NOT end the skip. Removing its limit for this week SHALL end the skip.
+The user SHALL be able to skip an account of the queue. Until its weekly reset it SHALL NOT be offered and SHALL NOT be a reason for a question. A reset that cswap reports wrongly for a moment SHALL NOT end it, whatever the user changes for another account in that moment. It SHALL keep its place and its limits, and SHALL come back by itself after the reset. The account in use SHALL NOT be skipped, nor one for which cswap reports no weekly reset. When the user names a skipped account for a switch, the switch SHALL be made, and its limit SHALL hold while it is in use. A limit that is set for a skipped account SHALL NOT end the skip. Removing its limit for this week SHALL end the skip.
 
 #### Scenario: Skipped until the reset
 
@@ -226,6 +226,12 @@ The user SHALL be able to skip an account of the queue. Until its weekly reset i
 - **GIVEN** a, b and c, where b resets in 20 hours, and b is skipped
 - **WHEN** a break comes now, and the queue looks again after the reset of b
 - **THEN** nothing is asked about b and the next account is c, and then b is offered at the end of the list
+
+##### Example: A wrong reset for a moment
+
+- **GIVEN** a queue that goes on, b skipped, and a cswap that reports the reset of b 2 hours later for one read
+- **WHEN** the user changes a percentage of the queue in that moment, the right reset is there again, and a reaches 99%
+- **THEN** c is in use, and not b
 
 #### Scenario: The account in use
 
@@ -258,7 +264,7 @@ The user SHALL be able to skip an account of the queue. Until its weekly reset i
 ---
 ### Requirement: The last change can be taken back
 
-`undo` SHALL bring back the order, the rules and the limits from before the last change that the user made to the queue or to a limit, and the state when that change was `pause`, `resume` or `stop`. It SHALL NOT switch an account, and SHALL keep what was read since then. An account whose week has reset since then SHALL stay at the end. A second `undo` SHALL bring the change back. A change that the queue made by itself is not one of these. When the account in use was not in the queue before that change, when a version without limits has changed the queue since then, or when less than two accounts would be left, `undo` SHALL be refused. It SHALL NOT bring back a switch in advance (`switch-at`), nor a change from before one was set up, and after a queue has ended by itself it SHALL take back only a limit or a skip. The question about a new order SHALL stay when the order does. A change SHALL NOT fail because only what `undo` needs cannot be written, unless it is one of a limit; the answer SHALL say so then. After `stop`, a queue that a version without limits has set and ended again leaves nothing to notice, so this case is not covered. A dry run, a change that was refused, and one that sets what is there already SHALL leave nothing to take back. When the program was stopped before the change reached the queue, `undo` SHALL take back the limits and leave the queue as it is. A `switch-at` in the background SHALL end what can be taken back only when it was registered or made its switch at once, and its answer SHALL say so when that cannot be stored. When `undo` brings back a queue that goes round once, the report of its end SHALL go.
+`undo` SHALL bring back the order, the rules and the limits from before the last change that the user made to the queue or to a limit, and the state when that change was `pause`, `resume` or `stop`. It SHALL NOT switch an account, and SHALL keep what was read since then. An account whose week has reset since then SHALL stay at the end. A second `undo` SHALL bring the change back. A change that the queue made by itself is not one of these. When the account in use was not in the queue before that change, when a version without limits has changed the queue since then, or when less than two accounts would be left, `undo` SHALL be refused. It SHALL NOT bring back a switch in advance (`switch-at`), nor a change from before one was set up, and after a queue has ended by itself it SHALL take back only a limit or a skip. The question about a new order SHALL stay when the order does. A change SHALL NOT fail because only what `undo` needs cannot be written, unless it is one of a limit; the answer SHALL say so then. After `stop`, a queue that a version without limits has set and ended again leaves nothing to notice, so this case is not covered. A dry run, a change that was refused, and one that sets what is there already SHALL leave nothing to take back, also when the week of a limit has ended since. When the program was stopped before the change reached the queue, `undo` SHALL take back the limits and leave the queue as it is. A `switch-at` in the background SHALL end what can be taken back only when it was registered or made its switch at once, and its answer SHALL say so when that cannot be stored. When `undo` brings back a queue that goes round once, the report of its end SHALL go.
 
 #### Scenario: An order is taken back
 
@@ -339,6 +345,12 @@ The user SHALL be able to skip an account of the queue. Until its weekly reset i
 
 - **GIVEN** a queue that was stopped, and a `switch-at` that launchd refused after that
 - **WHEN** `undo` runs
+- **THEN** the queue of a, b and c is there again
+
+##### Example: A switch in advance that was not made
+
+- **GIVEN** a queue that was stopped, and a `switch-at` after that which ended at once, because c is in use or b is full
+- **WHEN** a is in use again, and `undo` runs
 - **THEN** the queue of a, b and c is there again
 
 #### Scenario: It cannot be taken back
@@ -606,7 +618,7 @@ When it sets up a queue, the `cswap-switch` skill SHALL tell Claude to ask how f
 ---
 ### Requirement: The user hears when no other account is offered
 
-When the account in use has reached a limit of its own below 100% and no other account is offered, the user SHALL be told once for this limit: what was used, and why each of the others is not offered. It is no question, and the question SHALL still come when an account is offered again. After a change that moves this limit, the user SHALL be told again. The text SHALL name the accounts that `queue switch` takes all the same, or none. After a rate limit, cswap's own choice SHALL NOT be proposed when an account of the running queue is not offered because of a skip or a limit of its own, and in every other state, also without a queue, when that choice is such an account. Claude SHALL be told that instead, without a notification.
+When the account in use has reached a limit of its own below 100% and no other account is offered, the user SHALL be told once for this limit: what was used, and why each of the others is not offered. It is no question, and the question SHALL still come when an account is offered again. After a change that moves this limit, the user SHALL be told again. The text SHALL name the accounts that `queue switch` takes all the same, or none. After a rate limit, cswap's own choice SHALL NOT be proposed when an account of the running queue is not offered because of a skip or a limit of its own, and in every other state, also without a queue, when that choice is such an account, or when this cannot be known: `limits.json` cannot be read, or the user has a limit or a skip for that address and the accounts cannot be read. Claude SHALL be told the limit or the skip as the reason, and not another obstacle of the account. Claude SHALL be told that instead, without a notification.
 
 #### Scenario: No other account is offered
 
