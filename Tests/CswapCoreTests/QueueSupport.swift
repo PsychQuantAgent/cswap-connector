@@ -87,6 +87,8 @@ final class QueueHarness: CommandRunner, @unchecked Sendable {
     private(set) var numbers: [Int] = []
     private(set) var reads = 0
     private(set) var notices: [SwitchNotice] = []
+    /// The number of the account that `cswap auto --dry-run` would take.
+    var proposes: Int?
     /// What `claude agents --json` prints. nil: it fails.
     var agents: String? = "[]"
 
@@ -104,6 +106,10 @@ final class QueueHarness: CommandRunner, @unchecked Sendable {
             onRead = nil
             meanwhile?()
             return CommandResult(exitCode: 0, stdout: Data(list.utf8))
+        }
+        if arguments == Reader.dryRunArguments {
+            let target = proposes.map { #"{"schemaVersion":1,"event":"switch","trigger":"at-limit","to":{"number":\#($0),"email":"\#(AccountID(stored: keys[$0 - 1]).email)"},"dryRun":true}"# }
+            return CommandResult(exitCode: target == nil ? 3 : 0, stdout: Data((target ?? #"{"schemaVersion":1,"event":"poll"}"#).utf8))
         }
         precondition(arguments.first == "switch", "the queue may only list and switch")
         let number = Int(arguments[1])!, target = keys.filter { !missing.contains($0) }[number - 1]

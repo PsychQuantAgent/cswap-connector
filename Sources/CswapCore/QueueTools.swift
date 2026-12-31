@@ -7,6 +7,18 @@ public struct Agreement: Equatable, Sendable {
     /// What a yes counts for: this change of this queue.
     public let subject: String
 
+    private static let weekEnd = " | the week ends at "
+
+    /// `end`: of the week that a change is for, or nil.
+    static func subject(_ change: String, end: Date?) -> String { change + (end.map { "\(weekEnd)\($0.timeIntervalSince1970)" } ?? "") }
+
+    /// Whether both are about the same. cswap can report the end of one week some seconds apart.
+    static func isSame(_ one: String, _ other: String) -> Bool {
+        let parts = [one, other].map { $0.components(separatedBy: weekEnd) }, ends = parts.map { $0.count == 2 ? TimeInterval($0[1]) : nil }
+        guard let first = ends[0], let second = ends[1] else { return one == other }
+        return parts[0][0] == parts[1][0] && abs(first - second) <= Queue.sameReset
+    }
+
     /// For a client that repeats the call with the answer: when it was asked, and what the answer counts for.
     public func state(_ now: Date) -> String { "\(now.timeIntervalSince1970) \(subject)" }
 }
@@ -113,7 +125,7 @@ public enum QueueTools {
                     question = text.map { Agreement(text: $0, subject: subject) }
                     return question.map { _ in "not asked yet" }
                 }
-                return answer.subject == subject ? nil : "nothing was changed, because the queue changed while the dialog was open; show it to the user and ask again"
+                return Agreement.isSame(answer.subject, subject) ? nil : "nothing was changed, because the queue changed while the dialog was open; show it to the user and ask again"
             }
             return question.map { .ask($0) } ?? done(outcome.line, isError: outcome.exit != .switched)
         }

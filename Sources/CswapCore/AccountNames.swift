@@ -68,12 +68,15 @@ struct ListedAccount: Codable, Equatable, Sendable {
     var number: Int?
     let plan: String?
     let alias: String?
+    /// The weekly reset at the last look, also of an account that is not in the queue: it says whether a limit for one week has ended.
+    let resetsAt: Date?
 
     init(_ account: Account) {
         id = account.id
         number = account.number
         plan = account.plan?.label.flatMap { $0.isEmpty ? nil : $0 }
         alias = account.alias
+        resetsAt = account.lastReset
     }
 }
 

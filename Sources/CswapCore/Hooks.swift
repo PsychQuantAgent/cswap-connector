@@ -127,11 +127,14 @@ public enum StopFailureHook {
         let reader = reader.within(readTime)
         store.sweep()
         let proposal: PendingProposal, own = queue?.afterLimit(reader, now)
+        var isProposal = own?.isProposal != false
         if let next = own {
             proposal = PendingProposal(proposed: AccountRef(number: next.number, email: next.name), trigger: "queue", createdAt: now, text: next.text)
         } else {
             guard case .success(.switchTo(let target, let trigger)) = reader.switchPreview() else { return "" }
-            proposal = PendingProposal(proposed: target, trigger: trigger, createdAt: now)
+            let instead = queue?.keptBack(target, reader, now)
+            isProposal = instead == nil
+            proposal = PendingProposal(proposed: target, trigger: trigger, createdAt: now, text: instead)
         }
         let fm = FileManager.default
         do {
@@ -145,7 +148,7 @@ public enum StopFailureHook {
         }
 
         // There is no account to name in a notification.
-        guard own?.isProposal != false else { return "" }
+        guard isProposal else { return "" }
         let marker = store.notifiedURL(sessionID)
         guard !fm.fileExists(atPath: marker.path) else { return "" }
         try? fm.createDirectory(at: marker.deletingLastPathComponent(), withIntermediateDirectories: true)

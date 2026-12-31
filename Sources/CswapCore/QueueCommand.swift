@@ -171,7 +171,8 @@ extension QueueSwitch {
         var text = QueueText.show(queue, time, trouble: trouble)
         let other = otherLimits(queue)
         if let other { text += "\n\(other)" }
-        if queue.needsAgent, !agent.isRegistered { text += "\nIt does not switch by itself now, because its LaunchAgent is missing. The next session start brings it back." }
+        // A paused queue does not switch anyway, and `resume` brings the job back.
+        if queue.state == .running, queue.needsAgent, !agent.isRegistered { text += "\nIt does not switch by itself now, because its LaunchAgent is missing. The next session start brings it back." }
         let last = store.lastSwitches(5)
         if let line = QueueText.lastSwitches(last, queue.names, time) { text += "\n\(line)" }
         if queue.state == .ended { text += "\n\(QueueText.howToBegin)" }
@@ -183,9 +184,9 @@ extension QueueSwitch {
     private func otherLimits(_ queue: Queue?) -> String? {
         let other = QueueText.outside(queue, (try? store.readLimits().get().accounts) ?? [])
         guard !other.isEmpty else { return nil }
-        // A queue has the names from its last look, and one that has ended looks no more.
-        let isLive = queue.map { $0.state != .ended } ?? false
-        return QueueText.limits(other, isLive ? [] : (try? reader.accounts().get()) ?? [], outside: queue, now())
+        // A queue has the names and the resets from its last look, and one that has ended looks no more.
+        let isLive = queue.map { $0.state != .ended } ?? false, accounts = isLive ? [] : (try? reader.accounts().get()) ?? []
+        return QueueText.limits(other.current(accounts, queue, now()), accounts, outside: queue, now())
     }
 
     // MARK: - Changing
@@ -217,7 +218,7 @@ extension QueueSwitch {
         case .queue(let queue): before = queue
         }
 
-        let limits = (try? store.readLimits().get()) ?? AccountLimits()
+        let stored = (try? store.readLimits().get()) ?? AccountLimits()
         var accounts: [Account] = [], trouble: String?
         if change != .stop, change != .pause {
             // The user may have just agreed to this: one slow answer of cswap must not cost them their yes.
@@ -231,6 +232,8 @@ extension QueueSwitch {
         var current = before
         if let queue = before, !accounts.isEmpty { current = dryRun ? queue.noting(accounts, time, line: store.line(of: queue.attempt)).queue : look(queue, accounts, time).queue }
 
+        // One that has ended is no difference between before and after.
+        let limits = AccountLimits(accounts: stored.accounts.current(accounts, current, time), last: stored.last)
         switch Queue.changing(current, change, accounts, shown: before?.shown, recent: store.recentSwitches(time), limits: limits, time) {
         case .failure(let refusal):
             // The new numbers too: a name is refused only once, and `queue show` has them. A dry run has no lock.
@@ -239,7 +242,7 @@ extension QueueSwitch {
             return SwitchAtOutcome(exit: .badArguments, line: refusal.text)
         case .success(let changed):
             let next = changed.queue
-            if !dryRun, let refusal = consent(QueueText.agreement(from: current, to: next, time), Self.subject(changed, of: current, limits)) {
+            if !dryRun, let refusal = consent(QueueText.agreement(from: current, to: next, time), Self.subject(changed, of: current, stored)) {
                 return SwitchAtOutcome(exit: .badArguments, line: refusal)
             }
             var problem: Problem?, noUndo: String?
@@ -259,16 +262,15 @@ extension QueueSwitch {
     /// Everything that a yes to `change` depends on, with exact numbers. The usage and the resets are not part of it, and
     /// neither is the order: the queue changes it after a reset, and when the user does, `edition` is another one.
     private static func subject(_ changed: ChangedQueue, of queue: Queue?, _ limits: AccountLimits) -> String {
-        var change = "\(changed.change), \(limits.accounts)"
+        var change = "\(changed.change), \(limits.accounts)", end: Date?
         switch changed.change {
         case .undo: change += ", \(limits.last?.id.uuidString ?? "-")"
-        // The week that is meant, by its number. cswap can report its end some seconds apart.
-        case .limit(let account, .some, week: true):
-            change += ", \(changed.limits.of(AccountID(stored: account))?.until.map { Int($0.timeIntervalSinceReferenceDate / Queue.week) } ?? 0)"
+        // The week that is meant, by its end.
+        case .limit(let account, .some, week: true): end = changed.limits.of(AccountID(stored: account))?.until
         default: break
         }
-        guard let queue else { return change }
-        return "\(change), \(queue.edition?.uuidString ?? "-"), \(queue.state), \(queue.once), \(queue.rules), \(queue.inUse.stored), \(queue.accounts.map(\.id.stored).sorted())"
+        if let queue { change += ", \(queue.edition?.uuidString ?? "-"), \(queue.state), \(queue.once), \(queue.rules), \(queue.inUse.stored), \(queue.accounts.map(\.id.stored).sorted())" }
+        return Agreement.subject(change, end: end)
     }
 
     struct Problem {
@@ -299,10 +301,10 @@ extension QueueSwitch {
             // The last change is still the one before.
             next?.edition = current?.edition
         }
-        let problem = next == nil && before == nil ? nil : store(next, before: before)
+        let problem = next == nil && before == nil ? nil : store(next, before: before, now)
         guard problem?.stored == false else {
             // The report of its end is not true any more.
-            if changed.change == .undo, old == nil, let new, new.once { reports.takeBack(about: new.title) }
+            if changed.change == .undo, old == nil, new?.once == true, let end = limits.last?.at { reports.takeBack(endedAt: end) }
             return (problem, noUndo)
         }
         if isNew, noUndo == nil, let error = store.save(limits), let problem {
@@ -312,10 +314,10 @@ extension QueueSwitch {
     }
 
     /// Stores the changed queue and lets launchd start looks, or not any more. Returns nil when all of it worked.
-    private func store(_ next: Queue?, before: Queue?) -> Problem? {
+    private func store(_ next: Queue?, before: Queue?, _ now: Date) -> Problem? {
         guard let next else {
             let runs = before.flatMap { $0.state == .ended ? nil : $0 }
-            if let runs { leave(runs, "cancelled", now()) }
+            if let runs { leave(runs, "cancelled", now) }
             guard store.remove() else {
                 if runs?.once == true { reports.takeBack() }
                 return Problem(text: "\(store.file.path) cannot be removed", stored: false)

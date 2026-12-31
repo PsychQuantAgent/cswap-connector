@@ -5,16 +5,19 @@ extension Queue {
     /// What `undo` is about. A `switch-at` has its own commands, and nobody can take back that a queue has ended.
     static func undoable(_ queue: Queue?) -> Queue? { queue.flatMap { $0.state == .ended || $0.isSingleSwitch ? nil : $0 } }
 
-    /// `last.queue` was the queue before the change. `current` is nil when the change was `stop`. `limits` are those of now.
-    static func undoing(_ last: AccountLimits.Last, now current: Queue?, _ limits: [AccountLimits.Entry], _ accounts: [Account],
+    /// `last.queue` was the queue before the change. `current` is nil when the change was `stop`. `areBack`: the limits from
+    /// before the change are those of now.
+    static func undoing(_ last: AccountLimits.Last, now current: Queue?, areBack: Bool, _ accounts: [Account],
                         recent: [Date], _ now: Date) -> Result<Queue?, QueueRefusal> {
         func no(_ text: String) -> Result<Queue?, QueueRefusal> { .failure(QueueRefusal(text: text)) }
         let running = undoable(current)
-        // The second one: the program was stopped after it had stored the limits, and before the queue.
+        // The program was stopped after it had stored the limits, and before the queue. Then only the limits have changed.
+        if let running, let edition = running.edition, edition == last.queue?.edition { return .success(running) }
+        // The second one is the same for a queue that has no edition yet.
         guard running?.edition == last.edition || running != nil && running?.edition == last.queue?.edition else {
             guard running == nil else { return no("the queue has changed since the last change that can be taken back, for example by a session with an older version of the plugin") }
             // The limits have outlived the queue.
-            return last.accounts == limits ? no("the queue has ended since then; set a new one with `queue set`") : .success(current)
+            return areBack ? no("the queue has ended since then; set a new one with `queue set`") : .success(current)
         }
         // There was none: the change was the first order, or one of a limit alone.
         guard let earlier = last.queue else { return .success(running == nil ? current : nil) }

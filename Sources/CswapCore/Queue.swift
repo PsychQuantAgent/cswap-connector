@@ -140,6 +140,8 @@ public struct Queue: Codable, Equatable, Sendable {
     func isInUse(_ entry: Entry) -> Bool { entry.id.isSame(as: inUse) }
     /// The entry of the account in use. nil after a switch by hand to an account that is not in the queue.
     var current: Entry? { index(of: inUse).map { accounts[$0] } }
+    /// The weekly reset of an account of cswap, as far as this queue knows it.
+    func reset(of id: AccountID) -> Date? { index(of: id).flatMap { accounts[$0].resetsAt } ?? names.listed(id)?.resetsAt }
     /// Set up by `switch-at`, which has its own commands.
     var isSingleSwitch: Bool { rules.exact == true }
     /// Whether launchd has to start looks.
@@ -149,9 +151,9 @@ public struct Queue: Codable, Equatable, Sendable {
     /// A queue that has ended leaves a report for the next session start instead.
     var untold: Notice? { state == .ended ? nil : [stopped, newOrder].compactMap { $0 }.first { !$0.told } }
 
-    /// The first account that can be taken by itself.
+    /// The first account that can be taken by itself. One that has ended takes none.
     func next(_ now: Date) -> Entry? {
-        accounts.first { !isInUse($0) && obstacle(of: $0, now) == nil }
+        state == .ended ? nil : accounts.first { !isInUse($0) && obstacle(of: $0, now) == nil }
     }
 
     /// Why the queue does not offer this account by itself, or nil when it does.
@@ -192,6 +194,15 @@ public struct Queue: Codable, Equatable, Sendable {
 
     /// Whether the limit of one of its accounts counts for what it does, also for the target of a `switch-at`.
     var usesLimits: Bool { accounts.contains { limitsThen($0) != nil } }
+
+    /// For what is shown. A queue that has ended does not know whether the week of a limit is over, and offers nothing:
+    /// its limits are named below it, by what cswap says.
+    var withoutEndedLimits: Queue {
+        guard state == .ended else { return self }
+        var ended = self
+        ended.limits = []
+        return ended
+    }
 
     /// Whether a text about where accounts are left has to name their limits.
     var hasOwnLimits: Bool { !isSingleSwitch && accounts.contains { entry in limitsThen(entry).map { $0.always != nil || $0.week != nil } ?? false } }
