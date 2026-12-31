@@ -83,6 +83,11 @@ public struct QueueSwitch: Sendable {
     /// What stays of a queue that ends: a report if it goes round once, and a switch that may still take effect.
     func leave(_ queue: Queue, _ why: String, _ time: Date) {
         if queue.once { reports.add("\(EndReports.heading) \(queue.title) ended at \(SwitchAt.timestamp(time)): \(why)") }
+        keepOpen(queue, time)
+    }
+
+    /// A switch of which it is not known whether it worked counts, also when its queue is gone.
+    func keepOpen(_ queue: Queue, _ time: Date) {
         if let open = queue.openAttempt(time) { store.add(SwitchRecord(unknown: open, time)) }
     }
 

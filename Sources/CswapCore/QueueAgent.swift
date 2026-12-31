@@ -8,7 +8,6 @@ public struct QueueAgent: Sendable {
     public static let labelVariable = "CSWAP_CONNECTOR_AGENT_LABEL"
     /// The variables that decide which accounts cswap sees.
     static let passedVariables = ["CLAUDE_CONFIG_DIR", "CLAUDE_SECURESTORAGE_CONFIG_DIR", "XDG_DATA_HOME", labelVariable]
-    static let launchctl = "/bin/launchctl"
     static let interval: TimeInterval = 120
     /// launchd starts no program more often.
     static let shortest: TimeInterval = 10
@@ -19,9 +18,8 @@ public struct QueueAgent: Sendable {
     let environment: [String: String]
     /// The running program, and cswap. nil when one of them cannot be found.
     let binary: String?, cswap: String?
-    let runner: CommandRunner
+    let launchctl: Launchctl
     let uid: uid_t
-    let sleep: @Sendable (TimeInterval) -> Void
 
     public init(dataRoot: URL, environment: [String: String], binary: String?, cswap: String?, launchAgents: URL? = nil,
                 runner: CommandRunner = ProcessRunner(), uid: uid_t = getuid(), sleep: @escaping @Sendable (TimeInterval) -> Void = { Thread.sleep(forTimeInterval: $0) }) {
@@ -31,9 +29,8 @@ public struct QueueAgent: Sendable {
         self.environment = environment
         self.binary = binary
         self.cswap = cswap
-        self.runner = runner
+        launchctl = Launchctl(runner: runner, sleep: sleep)
         self.uid = uid
-        self.sleep = sleep
     }
 
     var plistURL: URL { launchAgents.appendingPathComponent("\(label).plist") }
@@ -55,7 +52,7 @@ public struct QueueAgent: Sendable {
         } catch {
             return "could not write the LaunchAgent: \(error.localizedDescription)"
         }
-        let code = run(["bootstrap", "gui/\(uid)", plistURL.path])
+        let code = launchctl.run(["bootstrap", "gui/\(uid)", plistURL.path])?.exitCode
         guard code == 0 else {
             _ = remove()
             return "launchd did not accept the LaunchAgent (launchctl exit code \(code.map(String.init) ?? "none"))"
@@ -64,29 +61,21 @@ public struct QueueAgent: Sendable {
     }
 
     static let notStopped = "launchd did not confirm that the background looks have stopped; try again"
-    /// What `launchctl print` exits with when there is no such job.
-    static let notFound: Int32 = 113
 
     /// Whether launchd confirmed that the job is gone. Without a file and a job there is nothing to do.
     func remove() -> Bool {
         guard otherFolder == nil else { return true }
         unlink(plistURL.path)
-        guard let job = try? runner.run(Self.launchctl, ["print", target], timeout: 10) else { return false }
-        guard job.exitCode != Self.notFound, !isOthers(String(decoding: job.stdout, as: UTF8.self)) else { return true }
-        _ = run(["bootout", target])
-        // `bootout` can return before the job is gone, and a `bootstrap` in that time fails.
-        for _ in 0..<20 {
-            if run(["print", target]) == Self.notFound { return true }
-            sleep(0.5)
-        }
-        return false
+        guard let job = launchctl.run(["print", target]) else { return false }
+        guard job.exitCode != Launchctl.notFound, !isOthers(String(decoding: job.stdout, as: UTF8.self)) else { return true }
+        return launchctl.end(target)
     }
 
     /// From inside the job itself. launchd ends this process then, so everything else must be stored before.
     func removeSelf() {
         guard otherFolder == nil else { return }
         unlink(plistURL.path)
-        _ = run(["bootout", target])
+        _ = launchctl.run(["bootout", target])
     }
 
     /// Puts the program of a newer version of the plugin into the LaunchAgent. Sessions that are still open with an
@@ -145,9 +134,5 @@ public struct QueueAgent: Sendable {
             // No `ProcessType` `Background`: on a busy Mac it slows cswap down so much that every read times out.
             "StartInterval": Int(max(interval, Self.shortest).rounded()),
         ]
-    }
-
-    private func run(_ arguments: [String]) -> Int32? {
-        (try? runner.run(Self.launchctl, arguments, timeout: 10))?.exitCode
     }
 }

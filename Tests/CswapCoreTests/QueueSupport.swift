@@ -121,8 +121,8 @@ final class QueueHarness: CommandRunner, @unchecked Sendable {
         QueueAgent(dataRoot: data, environment: environment, binary: program, cswap: "/opt/tools/cswap", launchAgents: launchAgents, runner: launchctl, uid: 501, sleep: { _ in })
     }
     /// Answers for the program of 0.7.0.
-    lazy var oldProgram = StubRunner([:])
-    var old: OldRegistration { OldRegistration(dataRoot: data, environment: environment, launchAgents: launchAgents, runner: oldProgram, uid: 501) }
+    lazy var oldProgram = StubRunner(["print": .result(Launchctl.notFound, "")])
+    var old: OldRegistration { OldRegistration(dataRoot: data, environment: environment, launchAgents: launchAgents, runner: oldProgram, uid: 501, sleep: { _ in }) }
     var reports: EndReports { EndReports(root: data, label: "com.example.queue-test") }
     var reader: Reader { Reader(runner: self, platformSupported: true) }
     var subject: QueueSwitch {

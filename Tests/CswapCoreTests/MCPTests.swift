@@ -5,7 +5,7 @@ import Testing
 /// Drives the built `cswap-connector mcp` binary over stdio, with a fake `cswap` on PATH.
 @Suite(.serialized)
 final class MCPTests {
-    let dir = temporaryDirectory()
+    let dir = programFolder()
 
     static var binary: URL {
         URL(fileURLWithPath: #filePath)

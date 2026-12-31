@@ -5,7 +5,7 @@ import Testing
 /// What a hook gets must not reach the arguments or the environment of a process that it starts:
 /// every user of the Mac can read arguments, and what a program inherits it passes on.
 struct HookPrivacyTests {
-    let root = temporaryDirectory()
+    let root = programFolder()
 
     private func executable(_ name: String, _ body: String) throws -> String {
         let file = root.appendingPathComponent(name)

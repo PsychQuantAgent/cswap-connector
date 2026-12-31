@@ -143,7 +143,7 @@ struct ReaderTests {
         // `Reader` and the switcher run cswap, each in one place. The others run launchctl, an old version of this program, and claude.
         let texts = try Dictionary(files.map { ($0.lastPathComponent, try String(contentsOf: $0, encoding: .utf8)) }, uniquingKeysWith: +)
         #expect(try Self.occurrences(of: #"[Rr]unner(\(\))?\.run\("#, in: texts) == [
-            "Reader.swift": 1, Self.switchingFile: 1, "QueueAgent.swift": 2, "OldRegistration.swift": 3, "QueueAskHook.swift": 1,
+            "Reader.swift": 1, Self.switchingFile: 1, "Launchctl.swift": 1, "OldRegistration.swift": 1, "QueueAskHook.swift": 1,
         ])
         #expect(try Self.occurrences(of: #"Process\(\)"#, in: texts) == ["CommandRunner.swift": 1])
     }

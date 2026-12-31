@@ -9,13 +9,16 @@ public struct OldRegistration: Sendable {
     let label: String
     let dataRoot: URL
     let runner: CommandRunner
+    let launchctl: Launchctl
     let uid: uid_t
 
-    public init(dataRoot: URL, environment: [String: String], launchAgents: URL? = nil, runner: CommandRunner = ProcessRunner(), uid: uid_t = getuid()) {
+    public init(dataRoot: URL, environment: [String: String], launchAgents: URL? = nil, runner: CommandRunner = ProcessRunner(),
+                uid: uid_t = getuid(), sleep: @escaping @Sendable (TimeInterval) -> Void = { Thread.sleep(forTimeInterval: $0) }) {
         label = Self.label(environment)
         plistURL = (launchAgents ?? homeDirectory(environment).appendingPathComponent("Library/LaunchAgents")).appendingPathComponent("\(label).plist")
         self.dataRoot = dataRoot
         self.runner = runner
+        launchctl = Launchctl(runner: runner, sleep: sleep)
         self.uid = uid
     }
 
@@ -24,28 +27,51 @@ public struct OldRegistration: Sendable {
         environment[QueueAgent.labelVariable].flatMap { $0.isEmpty ? nil : $0 } ?? defaultLabel
     }
 
-    /// The old program removes the file when its switch or plan has ended.
-    var exists: Bool { FileManager.default.fileExists(atPath: plistURL.path) }
+    private enum State { case none, registered, onlyJob, unknown }
 
-    static let refusal = "a switch or plan that an older version registered has not ended; see `switch-at --status`, or end it with `switch-at --cancel`"
+    /// The old program removes its file first when its switch or plan ends, so launchd can still have the job without it.
+    private var state: State {
+        if FileManager.default.fileExists(atPath: plistURL.path) { return .registered }
+        return launchctl.has(target).map { $0 ? .onlyJob : .none } ?? .unknown
+    }
+
+    private var target: String { "gui/\(uid)/\(label)" }
+
     private static let unreadable = "an older version registered a switch, but its registration cannot be read"
+    private static let unknown = "launchd does not say whether a switch that an older version registered is still there; try again"
+
+    /// Why nothing can be set or registered beside it, or nil.
+    func refusal() -> String? {
+        switch state {
+        case .none: nil
+        case .registered, .onlyJob: "a switch or plan that an older version registered has not ended; see `switch-at --status`, or end it with `switch-at --cancel`"
+        case .unknown: Self.unknown
+        }
+    }
 
     /// nil when there is none.
     func status() -> String? {
-        guard exists else { return nil }
-        return ask("--status")?.text ?? "\(Self.unreadable); `switch-at --cancel` removes it"
+        let state = state
+        switch state {
+        case .none: return nil
+        case .unknown: return Self.unknown
+        case .registered, .onlyJob: return (state == .registered ? ask("--status")?.text : nil) ?? "\(Self.unreadable); `switch-at --cancel` removes it"
+        }
     }
 
     func cancel() -> SwitchAtOutcome? {
-        guard exists else { return nil }
-        if let answer = ask("--cancel") {
-            return SwitchAtOutcome(exit: answer.code == 0 ? .switched : .agentFailed, line: answer.text)
+        func failed(_ why: String) -> SwitchAtOutcome { SwitchAtOutcome(exit: .agentFailed, line: why) }
+        switch state {
+        case .none: return nil
+        case .unknown: return failed(Self.unknown)
+        case .onlyJob: break
+        case .registered:
+            if let answer = ask("--cancel") { return SwitchAtOutcome(exit: answer.code == 0 ? .switched : .agentFailed, line: answer.text) }
         }
-        unlink(plistURL.path)
-        _ = try? runner.run(QueueAgent.launchctl, ["bootout", "gui/\(uid)/\(label)"], timeout: 10)
-        let gone = (try? runner.run(QueueAgent.launchctl, ["print", "gui/\(uid)/\(label)"], timeout: 10))?.exitCode == QueueAgent.notFound
-        return gone && !exists ? SwitchAtOutcome(exit: .switched, line: "cancelled: \(Self.unreadable)")
-            : SwitchAtOutcome(exit: .agentFailed, line: QueueAgent.notStopped)
+        // The file goes last: until then, it is what shows that something is left.
+        guard launchctl.end(target) else { return failed(QueueAgent.notStopped) }
+        guard unlink(plistURL.path) == 0 || errno == ENOENT else { return failed("\(plistURL.path) cannot be removed") }
+        return SwitchAtOutcome(exit: .switched, line: "cancelled: \(Self.unreadable)")
     }
 
     /// Runs the program that the LaunchAgent names, but only one that the wrapper installed.

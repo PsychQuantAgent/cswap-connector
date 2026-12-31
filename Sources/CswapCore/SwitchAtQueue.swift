@@ -6,7 +6,7 @@ extension QueueSwitch {
     /// Why nothing more can be registered now, or nil. It is said before anything about the usage.
     public func registered() -> SwitchAtOutcome? {
         func no(_ why: String) -> SwitchAtOutcome { SwitchAtOutcome(exit: .agentFailed, line: why) }
-        if old.exists { return no(OldRegistration.refusal) }
+        if let why = old.refusal() { return no(why) }
         switch store.read() {
         case .unreadable(let why): return no(Self.unreadable(why).line)
         case .queue(let queue) where queue.state != .ended:
@@ -18,7 +18,8 @@ extension QueueSwitch {
 
     /// The accounts and the end time of the options are set. Nothing else of the read that set them counts here.
     public func register(_ options: SwitchAtOptions) -> SwitchAtOutcome {
-        if old.exists, let there = registered() { return there }
+        // Before the folder of the queue is made.
+        if let there = registered() { return there }
         return store.withLock(waiting: Self.wait, creating: true) { () -> SwitchAtOutcome in
             if let there = registered() { return there }
             guard case .success(let accounts) = reader.accounts() else {
@@ -28,6 +29,7 @@ extension QueueSwitch {
             var queue = Queue(ids, inUse: ids[0], now: now())
             queue.accounts = ids.map { Queue.Entry($0, accounts, now()) }
             queue.once = true
+            queue.edition = UUID()
             // The switches before this one count too: they are what gets accounts flagged.
             queue.switches = Set((store.queue?.switches ?? []) + recent).sorted()
             queue.until = options.until
@@ -39,36 +41,50 @@ extension QueueSwitch {
             // The first look here, so that it is known at once whether the switch was due already.
             queue = advance(queue, before: nil, accounts)
             if queue.state == .ended { return SwitchAtOutcome(exit: .switched, line: "ended at once: \(queue.stopped?.text ?? "")") }
-            if let error = store.queue == nil ? "the switch cannot be stored" : agent.register(every: options.interval) {
-                return SwitchAtOutcome(exit: .agentFailed, line: store.remove() ? error : "\(error); it is still stored, so end it with `switch-at --cancel`")
+            // The file of an ended queue can still be there.
+            guard store.queue?.edition == queue.edition else { return SwitchAtOutcome(exit: .agentFailed, line: "nothing is registered, because the switch cannot be stored") }
+            if let error = agent.register(every: options.interval) {
+                keepOpen(queue, now())
+                let tried = queue.attempt.map { attempt in
+                    let name = queue.name(attempt.to)
+                    return "the switch to \(name) " + (attempt.isSettled == true ? "failed: \(attempt.failed ?? "")" : "was tried before that, and it is not known whether it worked; look at `cswap list`")
+                }
+                let left = store.remove() ? nil : "it is still stored, so end it with `switch-at --cancel`"
+                return SwitchAtOutcome(exit: .agentFailed, line: [error, tried, left].compactMap(\.self).joined(separator: "; "))
             }
             return SwitchAtOutcome(exit: .switched, line: "registered: " + SwitchAt.announcement(options.with(interval: max(options.interval, QueueAgent.shortest)), options.until ?? now()))
         } ?? Self.busy
     }
 
     public func status(estimate: (_ account: AccountID, _ name: String) -> String? = { _, _ in nil }) -> String {
-        if let text = old.status() { return text }
-        guard let queue = store.queue, queue.isSingleSwitch else {
-            return "nothing is registered" + (store.queue.map { $0.state == .ended ? "" : "; there is a queue, see `queue show`" } ?? "")
+        let older = old.status()
+        guard let queue = store.queue, queue.isSingleSwitch, queue.state != .ended || older == nil else {
+            return older ?? "nothing is registered" + (store.queue.map { $0.state == .ended ? "" : "; there is a queue, see `queue show`" } ?? "")
         }
         guard queue.state != .ended else { return "nothing is registered; the last one ended with:\n  \(queue.stopped?.text ?? "")" }
         let time = now()
         var lines = ["registered\(agent.isRegistered ? "" : ", but its LaunchAgent is missing; the next session start brings it back"): \(queue.singleText), until \(queue.until.map(SwitchAt.timestamp) ?? "no end time")"]
         lines.append(QueueText.show(queue, time))
         if let account = queue.accounts.first?.id, let estimate = estimate(account, queue.name(account)) { lines.append(estimate) }
-        return lines.joined(separator: "\n")
+        return (lines + [older].compactMap(\.self)).joined(separator: "\n")
     }
 
+    /// Ends the switch of this version and what an older one registered. It says so only when launchd has confirmed both.
     public func cancel() -> SwitchAtOutcome {
-        if let outcome = old.cancel() { return outcome }
-        let nothing = SwitchAtOutcome(exit: .switched, line: "nothing is registered")
+        let ended = [cancelOwn(), old.cancel()].compactMap(\.self)
+        guard let worst = ended.first(where: { $0.exit != .switched }) ?? ended.first else { return SwitchAtOutcome(exit: .switched, line: "nothing is registered") }
+        return SwitchAtOutcome(exit: worst.exit, line: ended.map(\.line).joined(separator: "\n"))
+    }
+
+    /// nil when there is nothing.
+    private func cancelOwn() -> SwitchAtOutcome? {
         guard let queue = store.queue, queue.isSingleSwitch, queue.state != .ended else {
             // What is left when an earlier removal was not confirmed. Only launchd knows it when the file is gone.
-            guard store.queue?.needsAgent != true, !agent.remove() else { return nothing }
+            guard store.queue?.needsAgent != true, !agent.remove() else { return nil }
             return SwitchAtOutcome(exit: .agentFailed, line: QueueAgent.notStopped)
         }
-        return store.withLock(waiting: Self.wait) { () -> SwitchAtOutcome in
-            guard let queue = store.queue, queue.isSingleSwitch, queue.state != .ended else { return nothing }
+        return store.withLock(waiting: Self.wait) { () -> SwitchAtOutcome? in
+            guard let queue = store.queue, queue.isSingleSwitch, queue.state != .ended else { return nil }
             var ended = queue
             ended.stop("cancelled", now())
             if let error = commit(ended, before: queue) { return SwitchAtOutcome(exit: .agentFailed, line: error) }

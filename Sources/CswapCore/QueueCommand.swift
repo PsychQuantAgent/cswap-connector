@@ -128,7 +128,7 @@ extension QueueSwitch {
         func only(_ text: String, _ state: String) -> (text: String, json: String) { (text, jsonString(["state": state, "text": text])) }
         let stored: Queue
         switch store.read() {
-        case .none: return only(QueueText.howToBegin + (old.exists ? "\n\(QueueText.capitalized(OldRegistration.refusal))." : ""), "none")
+        case .none: return only(QueueText.howToBegin + (old.refusal().map { "\n\(QueueText.capitalized($0))." } ?? ""), "none")
         case .unreadable(let why): return only(Self.unreadable(why).line, "unreadable")
         case .queue(let queue): stored = queue
         }
@@ -157,7 +157,7 @@ extension QueueSwitch {
     /// Without `consent` nothing is asked: who runs the command has decided.
     public func change(_ change: QueueChange, dryRun: Bool = false, consent: Consent = { _, _ in nil }) -> SwitchAtOutcome {
         if let wrong = change.wrongNumber { return SwitchAtOutcome(exit: .badArguments, line: wrong) }
-        if case .set = change, old.exists { return SwitchAtOutcome(exit: .agentFailed, line: OldRegistration.refusal) }
+        if case .set = change, let why = old.refusal() { return SwitchAtOutcome(exit: .agentFailed, line: why) }
         // Nothing is created for a dry run or for a change to a queue that is not there.
         if dryRun { return changeLocked(change, dryRun: true, consent) }
         if case .set = change {} else if case .none = store.read() { return SwitchAtOutcome(exit: .badArguments, line: "there is no queue; set one first with `queue set`") }

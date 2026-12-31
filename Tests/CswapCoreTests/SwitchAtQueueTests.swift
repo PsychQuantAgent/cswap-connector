@@ -93,6 +93,41 @@ struct SwitchAtQueueTests {
         #expect(h.store.read() == .none && !h.agent.isRegistered)
     }
 
+    // spectra-scenario: switch-at / It cannot be stored / The file of an ended one
+    @Test func `What cannot be stored is not called registered`() throws {
+        _ = register()
+        _ = h.subject.cancel()
+        let folder = h.store.folder.path
+        #expect(chmod(folder, 0o500) == 0)
+        defer { chmod(folder, 0o700) }
+        let outcome = register()
+        #expect(outcome.exit == .agentFailed && outcome.line.contains("cannot be stored"))
+        #expect(h.queue?.state == .ended && !h.agent.isRegistered && !h.launchctl.loaded)
+    }
+
+    // spectra-scenario: switch-at / launchd refuses it / Tried and then refused
+    @Test func `A switch that was tried before launchd refused is not forgotten`() {
+        h.used[a] = 97
+        h.behaviour = [.timesOut]
+        h.launchctl.bootstrapExit = 5
+        let outcome = register()
+        #expect(outcome.exit == .agentFailed && outcome.line.contains("switch to \(b)") && outcome.line.contains("not known whether"))
+        #expect(h.switches == [b] && h.history.map(\.to.stored) == [b] && h.store.read() == .none)
+        h.set()
+        h.pass(minutes: 2)
+        #expect(h.subject.answer(c).line.contains("less than 3 minutes ago"))
+        h.pass(minutes: 2)
+        #expect(h.subject.answer(c).exit == .switched)
+    }
+
+    @Test func `A switch that failed for certain is named, but does not count`() {
+        h.used[a] = 97
+        h.behaviour = [.fails]
+        h.launchctl.bootstrapExit = 5
+        #expect(register().line.contains("the switch to \(b) failed: "))
+        #expect(h.history.isEmpty)
+    }
+
     @Test func `It ends when it can no longer be made`() {
         func end(_ change: (QueueHarness) -> Void) -> String {
             let h = QueueHarness()

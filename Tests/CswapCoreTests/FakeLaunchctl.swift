@@ -23,7 +23,7 @@ final class FakeLaunchctl: CommandRunner, @unchecked Sendable {
     private(set) var calls: [[String]] = []
 
     func run(_ executable: String, _ arguments: [String], timeout: TimeInterval) throws -> CommandResult {
-        #expect(executable == "/bin/launchctl")
+        #expect(executable == "launchctl")
         Thread.sleep(forTimeInterval: delay)
         lock.lock(); defer { lock.unlock() }
         calls.append(arguments)
