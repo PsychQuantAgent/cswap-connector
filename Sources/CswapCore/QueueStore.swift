@@ -97,8 +97,8 @@ public struct QueueStore: Sendable {
 
     /// Writes each switch once, also when a crash made the queue find it again.
     func add(_ record: SwitchRecord) {
-        guard !lastSwitches(Queue.pauseAfter.switches).contains(where: record.isSame) else { return }
-        put(record)
+        let old = lastSwitches(Queue.pauseAfter.switches).first(where: record.isSame)
+        if old == nil || old?.confirmed == nil && record.confirmed != nil { put(record, inPlaceOf: old) }
     }
 
     /// Writes `record` at the end of the history, or in place of `old`. Without a record, `old` is only removed.

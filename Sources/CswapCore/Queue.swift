@@ -196,8 +196,8 @@ extension SwitchRecord {
         self.init(at: attempt.at, from: attempt.from, to: attempt.to, why: attempt.why, by: attempt.by, confirmed: confirmed)
     }
 
-    /// An attempt that nobody will look after any more. It counts, because it may have worked.
-    init(unknown attempt: Queue.Attempt, _ now: Date) {
-        self.init(at: attempt.at, from: attempt.from, to: attempt.to, why: attempt.why + Self.unknown, by: attempt.by, confirmed: now)
+    /// An attempt that nobody will look after any more. It counts from its start, because it may have worked.
+    init(unknown attempt: Queue.Attempt) {
+        self.init(at: attempt.at, from: attempt.from, to: attempt.to, why: attempt.why + Self.unknown, by: attempt.by)
     }
 }

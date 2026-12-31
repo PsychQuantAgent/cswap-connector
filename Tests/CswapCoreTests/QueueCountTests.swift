@@ -81,12 +81,13 @@ struct QueueCountTests {
     }
 
     // spectra-scenario: account-queue / Stopped in the middle / Everything but the queue was stored
-    @Test func `A crash after the history and the notice repeats neither`() {
+    @Test(arguments: [1.0, 1440])
+    func `A crash after the history and the notice repeats neither`(minutes: Double) {
         h.set()
         switchAndCrash(to: b)
         let reader = NoticeReader(session: "s1"), notices = NoticeStore(root: h.data)
         #expect(notices.take(reader, now: h.clock) != nil)
-        h.pass(minutes: 1)
+        h.pass(minutes: minutes)
         h.subject.note(h.list)
         #expect(h.queue?.state == .running && h.queue?.inUse.stored == b)
         #expect(h.history.count == 1 && h.queue?.switches == [start])
@@ -98,11 +99,14 @@ struct QueueCountTests {
         h.behaviour = [.timesOut]
         h.set()
         #expect(h.subject.answer(b).exit == .switchFailed)
+        h.pass(minutes: 1)
         #expect(h.subject.change(.stop).exit == .switched)
-        #expect(h.history.map(\.to.stored) == [b])
+        #expect(h.history.map(\.to.stored) == [b] && h.history[0].confirmed == nil)
         #expect(h.subject.change(.set([a, b, c], once: false)).exit == .switched)
-        h.pass(minutes: 2)
+        h.pass(minutes: 1)
         #expect(h.subject.answer(c).line.contains("less than 3 minutes ago"))
+        h.pass(minutes: 1)
+        #expect(h.subject.answer(c).exit == .switched)
     }
 
     // spectra-scenario: account-queue / The account in use is not in the queue / Its target was removed meanwhile

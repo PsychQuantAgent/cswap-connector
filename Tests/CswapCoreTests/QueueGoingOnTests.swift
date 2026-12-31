@@ -60,6 +60,8 @@ struct QueueGoingOnTests {
                 $0.rules.goOnWithoutAnswer = true
                 $0.attempt = Queue.Attempt(from: AccountID(a), to: AccountID(b), at: start, why: "x", by: .queue, toUsed: "", limits: LimitErrors())
             }
+            // As when the program was stopped after it wrote down that the result is unknown.
+            if !isOwn { h.store.add(SwitchRecord(unknown: h.queue!.attempt!)) }
             h.pass(minutes: minutes)
             h.active = b
             h.subject.note(h.list)

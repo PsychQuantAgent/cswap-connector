@@ -361,14 +361,14 @@ An account SHALL be switched only by `queue switch`, which Claude runs after the
 ##### Example: Everything but the queue was stored
 
 - **GIVEN** the program ended after it wrote the history and the notice of a switch to b
-- **WHEN** the next look sees b in use
+- **WHEN** the next look, a minute or a day later, sees b in use
 - **THEN** the queue goes on with b, the history still has one line, and no session gets the notice twice
 
 ##### Example: Stopped while a switch may still be running
 
 - **GIVEN** `cswap switch b` did not end in time, and it is not known whether it worked
-- **WHEN** `queue stop` runs, a new queue is set, and `queue switch c` runs 2 minutes later
-- **THEN** the history has the switch to b, and the one to c is refused, because 3 minutes have not passed
+- **WHEN** `queue stop` runs, a new queue is set, and `queue switch c` runs 2 and 3 minutes after the start of the switch to b
+- **THEN** the history has the switch to b as one of unknown result, and the one to c is refused the first time and made the second time
 
 #### Scenario: No active account
 
@@ -435,7 +435,7 @@ An account SHALL be switched only by `queue switch`, which Claude runs after the
 
 ### Requirement: A switch by hand pauses the queue
 
-When cswap reports another account in use than the queue holds, the queue SHALL pause and ask, and SHALL NOT switch back. When cswap reports none, nothing SHALL change. A change after a switch that has certainly failed is one by hand; only when it was not known whether the switch worked can the change be its late effect, for 10 minutes from its start at most. After that it is one by hand, also when the program was stopped before it stored any result. When the account in use is not in the queue, the queue SHALL pause, and nothing SHALL be switched without an answer.
+When cswap reports another account in use than the queue holds, the queue SHALL pause and ask, and SHALL NOT switch back. When cswap reports none, nothing SHALL change. A change after a switch that has certainly failed is one by hand; only when it was not known whether the switch worked can the change be its late effect, for 10 minutes from its start at most. After that it is one by hand, also when the program was stopped before it stored any result. A switch that the history already has as seen is never one by hand. When the account in use is not in the queue, the queue SHALL pause, and nothing SHALL be switched without an answer.
 
 #### Scenario: Switched by hand
 

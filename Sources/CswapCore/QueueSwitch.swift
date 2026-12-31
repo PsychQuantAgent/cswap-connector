@@ -58,7 +58,7 @@ public struct QueueSwitch: Sendable {
         let (next, made) = queue.noting(accounts, now, confirmed: found?.confirmed)
         guard let made else {
             // Someone switched to a third account before it was known whether the attempt had worked.
-            if next.attempt == nil, let open = queue.openAttempt(now) { store.add(SwitchRecord(unknown: open, now)) }
+            if next.attempt == nil, let open = queue.openAttempt(now) { store.add(SwitchRecord(unknown: open)) }
             return (next, nil)
         }
         store.add(SwitchRecord(made, confirmed: now))
@@ -96,7 +96,7 @@ public struct QueueSwitch: Sendable {
 
     /// A switch of which it is not known whether it worked counts, also when its queue is gone.
     func keepOpen(_ queue: Queue, _ time: Date) {
-        if let open = queue.openAttempt(time) { store.add(SwitchRecord(unknown: open, time)) }
+        if let open = queue.openAttempt(time) { store.add(SwitchRecord(unknown: open)) }
     }
 
     /// For a read of cswap that begins now, without the lock. Its list also brings the queue up to date, unless the queue
