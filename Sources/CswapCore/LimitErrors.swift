@@ -29,13 +29,11 @@ public struct LimitErrors: Codable, Equatable, Sendable {
         return LimitErrors(weekly: merged(weekly, other.weekly), session: merged(session, other.session))
     }
 
-    /// Whether one of them belongs to this account: it names the current reset of a window that shows at least 99%.
+    /// Whether one of them belongs to this window of the account: it names its current reset, and the window shows at least 99%.
     /// Both are needed, because two accounts can reset at the same time.
-    func stopped(_ account: Account?, _ now: Date) -> Bool {
-        [(weekly, \Usage.sevenDay), (session, \Usage.fiveHour)].contains { named, path in
-            guard let window = PlanDecision.window(path, account, now), let used = window.used, used >= LeaveCondition.standardLimit else { return false }
-            return named.contains { abs($0.timeIntervalSince(window.reset)) <= Self.tolerance }
-        }
+    func stopped(_ account: Account?, _ path: KeyPath<Usage, UsageWindow?>, _ now: Date) -> Bool {
+        guard let window = account?.window(path, now), let used = window.used, used >= LeaveRule.full else { return false }
+        return (path == \.fiveHour ? session : weekly).contains { abs($0.timeIntervalSince(window.reset)) <= Self.tolerance }
     }
 }
 
@@ -65,7 +63,7 @@ extension LimitErrors {
     private static let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 }
 
-/// Looks for new limit errors in Claude Code's session logs. Only the watcher of a plan uses it, and only while an error
+/// Looks for new limit errors in Claude Code's session logs. Only what switches without an answer uses it, and only while an error
 /// could make a difference. It remembers in memory how far each file was read; after a restart it starts over.
 public final class LimitErrorSearch {
     private let folder: SessionLogFolder

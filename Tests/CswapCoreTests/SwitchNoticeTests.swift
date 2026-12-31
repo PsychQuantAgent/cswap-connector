@@ -114,17 +114,18 @@ struct SwitchNoticeTests {
     }
 }
 
-/// Which notice a switch gives, for one switch and for a plan.
+/// Which notice `switch-at` gives. For the queue see `QueueSwitchTests`.
 struct AnnouncedSwitchTests {
     @Test func `A single switch gives one notice with the reason, the usage and the resets of both windows`() {
-        let harness = SwitchAtHarness(ScriptedCswap([.result(0, usage(50)), .result(0, usage(99)), .result(0, usage(99, active: b))]))
+        let harness = SwitchAtHarness(ScriptedCswap([.result(0, usage(50)), .result(0, usage(99)), .result(0, usage(99)), .result(0, usage(99, active: b))]))
         _ = harness.run()
         #expect(harness.notices == [SwitchNotice(
-            from: a, to: b, why: "a@example.com had used 99%", toUsed: "5%", at: start + 60, limits: LimitErrors(weekly: [AccountsBlock.parseDate(weeklyReset)!]))])
+            from: a, to: b, why: "a@example.com had used 99%", toUsed: "5%", at: start + 60, limits: LimitErrors(weekly: [AccountsBlock.parseDate(weeklyReset)!]),
+            fromAccount: AccountID(a), toAccount: AccountID(b))])
     }
 
     @Test func `A switch at the limit names the limit, a switch that did not happen gives nothing`() {
-        let harness = SwitchAtHarness(ScriptedCswap([.result(0, usage(100)), .result(0, usage(100)), .result(0, usage(100, active: b))]))
+        let harness = SwitchAtHarness(ScriptedCswap([.result(0, usage(100)), .result(0, usage(100)), .result(0, usage(100)), .result(0, usage(100, active: b))]))
         harness.stop(at: start + 1)
         _ = harness.run(at: 100)
         #expect(harness.notices.map(\.why) == ["a@example.com had reached its limit"])
@@ -135,38 +136,8 @@ struct AnnouncedSwitchTests {
     }
 
     @Test func `A switch that only a later read confirms gives its notice then`() {
-        let harness = SwitchAtHarness(ScriptedCswap([.result(0, usage(99)), .result(0, usage(99)), .result(0, usage(99, active: b))]))
+        let harness = SwitchAtHarness(ScriptedCswap([.result(0, usage(99)), .result(0, usage(99)), .result(0, usage(99)), .result(0, usage(99, active: b))]))
         _ = harness.run()
         #expect(harness.notices.count == 1)
-    }
-
-    @Test func `A plan gives a notice for each switch`() {
-        let harness = PlanHarness()
-        harness.five[a] = (20, start + 3 * 3600)
-        harness.beforeRead = {
-            if harness.at(1) { harness.used[0] = 99 }
-            if harness.at(2) { harness.used[1] = 99 }
-        }
-        harness.resume()
-        #expect(harness.notices.map(\.from) == [a, b])
-        #expect(harness.notices.map(\.to) == [b, c])
-        #expect(harness.notices[0].why == "a@example.com had used 99%")
-        #expect(harness.notices[0].limits == LimitErrors(weekly: [AccountsBlock.parseDate(farReset)!], session: [start + 3 * 3600]))
-    }
-
-    @Test func `A plan names a planned time, a reset and a limit as the reason`() {
-        let timed = PlanHarness()
-        timed.resume(makePlan([.time(start + 3600), .usage(99), .usage(99)]))
-        #expect(timed.notices.first?.why == "the time to leave a@example.com had come")
-    }
-
-    @Test func `A switch that a crash cut off is announced after the restart`() {
-        let made = PlannedSwitch(from: a, to: b, startedAt: start - 30, fromUsed: "99%", toUsed: "5%", skipped: [], why: "x", limits: LimitErrors(weekly: [start + 60]))
-        let harness = PlanHarness()
-        harness.active = b
-        harness.store.save(PlanProgress(plan: makePlan(), startedAt: start - 3600).trying(made))
-        harness.beforeRead = { if harness.at(1) { harness.used[1] = 99 } }
-        harness.resume()
-        #expect(harness.notices.first == SwitchNotice(from: a, to: b, why: "x", toUsed: "5%", at: start - 30, limits: LimitErrors(weekly: [start + 60])))
     }
 }

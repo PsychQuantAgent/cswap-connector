@@ -1,0 +1,9 @@
+Every Example of a requirement has a test with the marker `spectra-scenario: <capability> / <Scenario> / <Example>`.
+
+- [x] 1.1 Registrations; it covers "A registration of an older version still ends" and "It can outlive the terminal and the session". Verify: `OldRegistrationTests` and `SwitchAtQueueTests` pass.
+- [x] 1.2 [after: 1.1] `switch-at` in a terminal; it covers "It switches once when the account reaches the threshold", "A failed switch is tried again", "It keeps a distance to the last switch", "The end is reported at the next session start" and "The user names an account by number, alias or email address". Verify: `SwitchAtStartTests`, `SwitchAtTests`, `SwitchAtCLITests` and `QueueIdentityTests` pass.
+- [x] 1.3 [after: 1.2] Questions, prompts and texts; it covers "The queue asks for a reason and once", "The user sees one line", "Claude learns of the question with the next prompt", "SessionStart tells the state of the queue" and "A switch by hand pauses the queue". Verify: `QueueGoingOnTests` and `QueueHookTests` pass.
+- [x] 1.4 [after: 1.3] Reads and changes; it covers "An ordinary end of an answer costs almost nothing", "Showing the queue is always possible", "A switch needs an answer or a queue that goes on" and "The user changes the queue at any time". Verify: `QueueReadingTests` and `QueueGoingOnTests` pass.
+- [x] 1.5 [after: 1.4] The dialog; it covers "cswap_queue_change does what the command does" and "The user confirms going on without an answer in a dialog". Verify: `QueueIdentityTests` and `QueueConsentTests` pass.
+- [x] 1.6 [after: 1.5] Random sequences with `switch-at` in a terminal, unknown results and switches by hand at any moment, following "Random sequences". Verify: `QueueRandomTests` passes with 3000 sequences, and fails when an old behaviour is put back.
+- [x] 1.7 [after: 1.6] README, CHANGELOG, CLAUDE.md and the skill. Verify: content review against the specs.

@@ -76,26 +76,20 @@ extension WrapperInstallTests {
         let old = registered == "0.6.0"
         _ = try run(old ? oldPlugin() : otherPlugin(registered), "mcp")
         let program = data.appendingPathComponent(old ? "bin/cswap-connector" : "versions/\(registered)/cswap-connector")
-        let launchctl = FakeLaunchctl()
-        let agent = SwitchAgent(label: "com.example.update", launchAgents: root.appendingPathComponent("LaunchAgents"), dataRoot: data,
-                                runner: launchctl, uid: 501, sleep: { _ in })
-        let options = SwitchAtOptions(from: from, to: to, at: 99, until: Date() + 3600, interval: 60, dryRun: false)
-        _ = try agent.register(options, binary: program.path, cswap: "/opt/tools/cswap", environment: [:]).get()
+        let arguments = [program.path, "switch-at", "--from", from, "--to", to, "--at", "99", "--registered"]
 
         // The update: this version is installed and used.
         #expect(try wrapper("mcp").finish().out == "binary ran mcp\n")
         #expect(try wrapper("session-context").finish().out == "binary ran session-context\n")
 
         // What launchd does at the next login, or after a crash.
-        let file = try #require(try PropertyListSerialization.propertyList(from: Data(contentsOf: agent.plistURL), format: nil) as? [String: Any])
-        let arguments = try #require(file["ProgramArguments"] as? [String])
         #expect(try start(arguments[0], Array(arguments.dropFirst())).finish().out.hasPrefix("\(registered) ran switch-at --from "))
     }
 
     @Test func `Every run of the program notes that its version is used`() throws {
         _ = try wrapper("mcp").finish()
         let note = folder.appendingPathComponent("last-used").path
-        for command in ["mcp", "session-context", "stop-failure", "pending-hint", "switch-at"] {
+        for command in ["mcp", "session-context", "stop-failure", "pending-hint", "switch-at", "queue"] {
             FileManager.default.createFile(atPath: note, contents: nil)
             try FileManager.default.setAttributes([.modificationDate: Date() - 86400], ofItemAtPath: note)
             _ = try wrapper(command).finish()
@@ -115,7 +109,8 @@ extension WrapperInstallTests {
     }
 
     /// As when the clean-up of another session removes the file at that moment: it is there, but does not start.
-    @Test(arguments: [("session-context", Int32(0)), ("stop-failure", 0), ("pending-hint", 0), ("mcp", 0), ("switch-at", 7)])
+    // spectra-scenario: program-install / Removed at that moment / A hook passes, a command fails
+    @Test(arguments: [("session-context", Int32(0)), ("stop-failure", 0), ("pending-hint", 0), ("mcp", 0), ("switch-at", 7), ("queue", 7)])
     func `A program that is gone when it is started does not make a hook fail`(command: String, code: Int32) throws {
         _ = try wrapper("mcp").finish()
         try write("data/versions/9.9.9/cswap-connector", "#!/nonexistent\n")

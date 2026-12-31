@@ -8,16 +8,16 @@ The cswap reader is the only part of cswap-connector that runs cswap. It invokes
 
 ### Requirement: Reader invokes only read-only cswap commands
 
-The reader SHALL invoke only `cswap list --json`, `cswap auto --once --dry-run --json` and `cswap config list --json`. The plugin MUST NOT invoke any other cswap command, including `cswap switch`, `cswap run`, `cswap add`, `cswap remove`, `cswap import`, `cswap threshold`, `cswap disable`, `cswap enable`, `cswap priority`, `cswap config set`, `cswap config unset`, or `cswap auto` without `--dry-run`. The reader SHALL take the call to run from a closed list of these three, so that no other argument list can be passed to cswap, and cswap SHALL be started from one place in the source.
+The reader SHALL invoke only `cswap list --json`, `cswap auto --once --dry-run --json` and `cswap config list --json`. The plugin MUST NOT invoke any other cswap command, including `cswap run`, `cswap add`, `cswap remove`, `cswap import`, `cswap threshold`, `cswap disable`, `cswap enable`, `cswap priority`, `cswap config set`, `cswap config unset`, or `cswap auto` without `--dry-run`. The one exception is `cswap switch <number> --json`, which only `AccountSwitcher` SHALL invoke, for `switch-at` and for the switch of a queue. The reader SHALL take the call to run from a closed list of these three, so that it can pass no other argument list to cswap, and cswap SHALL be started from two places in the source: the reader and `AccountSwitcher`.
 
 #### Scenario: Source contains no state-changing invocation
 
 - **WHEN** the plugin source is searched for cswap invocations
-- **THEN** every invocation is `cswap list --json`, `cswap auto --once --dry-run --json` or `cswap config list --json`
+- **THEN** every invocation is `cswap list --json`, `cswap auto --once --dry-run --json` or `cswap config list --json`, except one `cswap switch` in `AccountSwitcher`
 
 ##### Example: argument lists the source guard accepts and rejects
 
-| Argument list in a source file | Guard |
+| Argument list in a source file other than `AccountSwitcher.swift` | Guard |
 | --- | --- |
 | `["config", "list", "--json"]` | accepted |
 | `["config", "set", "autoswitch.threshold", "80"]` | rejected |
@@ -28,6 +28,11 @@ The reader SHALL invoke only `cswap list --json`, `cswap auto --once --dry-run -
 | `["disable", "2"]` | rejected |
 | `["auto", "--once", "--json"]` | rejected |
 | `["switch" /* target follows */, "2"]` | rejected |
+
+#### Scenario: Switch invocation in another file
+
+- **WHEN** any other source file builds a `cswap switch` argument list
+- **THEN** the source-scanning test fails
 
 
 <!-- @trace
@@ -74,7 +79,7 @@ code:
 ---
 ### Requirement: Reader fails open with one message per failure
 
-The reader SHALL map each failure to exactly one message and SHALL NOT raise or exit non-zero on behalf of a hook. The messages are fixed per condition. A message SHALL be one line: control characters and line separators in text that comes from cswap SHALL be written as `\uXXXX`.
+The reader SHALL map each failure to exactly one message and SHALL NOT raise or exit non-zero on behalf of a hook. The messages are fixed per condition. A message SHALL be one line: text that comes from cswap SHALL follow "Texts from cswap are one line".
 
 #### Scenario: Each failure condition maps to its message
 
@@ -95,7 +100,7 @@ The reader SHALL map each failure to exactly one message and SHALL NOT raise or 
 
 - **GIVEN** cswap prints an error payload whose message is `first`, a line break and `second`, and exits 1
 - **WHEN** the reader maps the failure
-- **THEN** the message is `cswap error: first\u000asecond`
+- **THEN** the message is `cswap error: first second`
 
 
 <!-- @trace
@@ -275,3 +280,19 @@ code:
   - Tests/CswapCoreTests/SettingsTests.swift
   - Tests/CswapCoreTests/SkillTests.swift
 -->
+
+---
+### Requirement: Texts from cswap are one line
+
+In every text that cswap reports, the reader SHALL put one space in place of control characters, line breaks and characters that change the direction of the text. So no alias, name or message can add a line to an output or a prompt. Only the values of cswap's settings SHALL be passed on unchanged; `cswap_settings` keeps each of them on its line.
+
+#### Scenario: Texts with control characters
+
+- **WHEN** an alias or an error message has such characters
+- **THEN** one space is there instead
+
+##### Example: A line break in an alias
+
+- **GIVEN** the alias of b has a line break, an escape sequence and a right-to-left mark
+- **WHEN** the accounts are read
+- **THEN** the alias is one line without them, and everything else is the same

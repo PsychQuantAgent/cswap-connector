@@ -72,7 +72,7 @@ struct SettingsTests {
             "cswap switch settings",
             #"autoswitch.model: Fable\u000aSonnet (set)"#,
             "accounts",
-            #"- 1 a\u2028b@example.com · no settings of its own"#,
+            "- 1 a b@example.com · no settings of its own",
             "cswap does not report whether auto-switch is running.",
         ])
         #expect(SettingsBlock.json(settings, accounts: accounts).contains(#""value":"Fable\nSonnet""#))

@@ -1,0 +1,329 @@
+## MODIFIED Requirements
+
+### Requirement: Arguments are checked before watching starts
+
+`switch-at` SHALL require `--from`, `--to` and `--at`, and SHALL accept `--until`, `--interval`, and one of `--dry-run` and `--background`. It SHALL print one line to stderr and exit 2, without switching, when an argument is missing, unknown, repeated or invalid. `--at` SHALL be from 40 to 99.9, or 100 for the limit itself. `--interval` SHALL be from 1 to 3600 seconds and defaults to 60. `--until` SHALL be an ISO 8601 time with an offset, in the future; it defaults to the 7-day reset time of the `--from` account read at the start.
+
+#### Scenario: Invalid arguments
+
+- **WHEN** `switch-at` starts with one of the arguments below
+- **THEN** it exits 2 with one line that names the problem, and never runs `cswap switch`
+
+##### Example: rejected arguments
+
+| Argument | Reason |
+| --- | --- |
+| `--to` equal to `--from` | same account |
+| `--to nobody@example.com` | not in `cswap list` |
+| `--at 39` or `--at 99.95` | neither from 40 to 99.9 nor 100 |
+| `--until 2026-12-28T14:00:00` | no offset |
+| `--until` one hour ago | in the past |
+
+##### Example: An option given twice
+
+- **GIVEN** valid arguments and `--dry-run --dry-run`
+- **WHEN** `switch-at` starts
+- **THEN** it exits 2 and says that `--dry-run` is given twice
+
+---
+### Requirement: It switches once when the account reaches the threshold
+
+`switch-at` SHALL compare the higher of the `--from` account's 5-hour and 7-day percentages with `--at`. It SHALL NOT count per-model windows, nor a 5-hour window that resets within 1 hour or whose reset is not known. When the percentage is at or above `--at` and the `--to` account is below it, `switch-at` SHALL run `cswap switch` for `--to`, read the account list again, and exit 0 if `--to` is active. After that it SHALL NOT switch again. It SHALL NOT switch to any other account.
+
+#### Scenario: Threshold reached
+
+- **WHEN** `--at` is 99, the `--from` account goes from 98 to 99, and the `--to` account is at 5
+- **THEN** `cswap switch` runs once for `--to`, and `switch-at` exits 0 when `--to` is active
+
+##### Example: From 98 to 99 percent
+
+- **GIVEN** `--at 99`, and a at 98% at the first read and at 99% at the second
+- **WHEN** `switch-at` runs
+- **THEN** it switches once to b and exits 0
+
+#### Scenario: Account without a 5-hour window
+
+- **WHEN** the `--from` account reports only a 7-day window at 99 and a per-model window at 100
+- **THEN** its usage is 99
+
+---
+### Requirement: An unknown target is waited for
+
+When `--from` has reached `--at` and the usage of `--to` is unknown or outdated, `switch-at` SHALL log once that it is waiting and SHALL keep polling. With `--background`, each look SHALL use the same rule. It SHALL NOT switch until the usage of `--to` is known and below `--at`.
+
+#### Scenario: Target becomes readable
+
+- **WHEN** `--from` is at 99, the usage of `--to` is unknown in two polls, and the third shows it at 5
+- **THEN** `switch-at` logs the wait once and switches on the third poll
+
+##### Example: In the background too
+
+- **GIVEN** a at 96%, and b with a 5-hour window whose reset has passed
+- **WHEN** `switch-at --from a --to b --at 95 --background` runs, and cswap reports b as it is now 2 minutes later
+- **THEN** nothing is switched at first, and the next look switches to b
+
+---
+### Requirement: Failed and stale readings never cause a switch
+
+`switch-at` SHALL keep polling when a read fails, when no account is active, when the `--from` account's `usageStatus` is not `ok`, or when a counted window's reset time has passed. It SHALL ignore `lastGoodUsage` when it compares usage. When the first read fails, it SHALL try 3 times in total and then exit 7; a dry run tries once.
+
+#### Scenario: Stale reading above the threshold
+
+- **WHEN** `usageStatus` is `unavailable` and `lastGoodUsage` shows 100
+- **THEN** `switch-at` keeps polling and does not switch
+
+#### Scenario: Reads fail for a while
+
+- **WHEN** two polls fail and the third shows `--from` at 99
+- **THEN** `switch-at` switches on the third poll
+
+---
+### Requirement: Dry run reports one decision
+
+With `--dry-run`, `switch-at` SHALL read the list once, print what it would do now, and exit without running `cswap switch`. It SHALL exit 0 when it would switch, 8 when it would keep waiting, and otherwise with the code of the matching outcome.
+
+#### Scenario: Dry run at the threshold
+
+- **WHEN** `--from` is at 99, `--to` is at 5 and `--dry-run` is given
+- **THEN** the last line starts with `would switch:` and `cswap switch` is not run
+
+#### Scenario: Dry run without an answer
+
+- **WHEN** `--dry-run` is given and cswap does not answer
+- **THEN** `switch-at` exits 7 and does not try again
+
+##### Example: One read
+
+- **GIVEN** a cswap that does not answer in time
+- **WHEN** `switch-at --dry-run` runs
+- **THEN** cswap is read once, and the exit code is 7
+
+---
+### Requirement: It can outlive the terminal and the session
+
+With `--background`, `switch-at` SHALL check the arguments against the account list, read the list again with the lock, and store the switch as a queue of these two accounts that goes round once, goes on without an answer and asks nothing. It SHALL exit 0 with a line that starts with `registered:`, or with `ended at once:` when the switch was due already. launchd SHALL start one look every `--interval` seconds, 10 seconds at least. When the switch was made, or can no longer be made, nothing SHALL be left with launchd.
+
+#### Scenario: Registered in the background
+
+- **WHEN** `switch-at --from a@example.com --to b@example.com --at 95 --background` is run and a@example.com reaches 95% later
+- **THEN** b@example.com is in use, the LaunchAgent is gone, and the next session start reports it
+
+##### Example: It ends with its switch
+
+- **GIVEN** the switch from a to b at 95% is registered
+- **WHEN** a background look sees a at 95%
+- **THEN** cswap switched once to b, the LaunchAgent is gone, and one report waits
+
+#### Scenario: Changed between the check and the registration
+
+- **WHEN** another account is in use when the list is read again
+- **THEN** nothing is switched, and the output says why
+
+##### Example: Switched by hand
+
+- **GIVEN** a at 96% was active when the arguments were checked, and c is active now
+- **WHEN** the switch from a to b at 95% is registered
+- **THEN** it ends at once, cswap gets no `switch`, and the output names c
+
+---
+### Requirement: Only one can be registered
+
+`--background` SHALL exit 9 with one line that shows what is there when a queue, or a switch or plan of an older version, has not ended. It SHALL say so before it reads cswap. It SHALL replace one that has ended.
+
+#### Scenario: Second registration
+
+- **WHEN** one is registered and `--background` runs again
+- **THEN** it exits 9, and the existing one keeps running unchanged
+
+##### Example: A queue is there already
+
+- **GIVEN** a queue of a and b
+- **WHEN** `switch-at --background` runs
+- **THEN** it exits 9, names the queue, and the queue is unchanged
+
+##### Example: Said before anything about the usage
+
+- **GIVEN** a registered switch from a to b, and b that is in use now
+- **WHEN** `switch-at --from a --to b --at 99 --background` runs
+- **THEN** it exits 9 and names the registered switch, and cswap is not called
+
+---
+### Requirement: A registered switch can be inspected and cancelled
+
+`switch-at --status` SHALL print whether one is registered, its accounts, threshold and end time. When none is registered, it SHALL print how the last one ended, if there was one. `switch-at --cancel` SHALL remove the registered one, but not a queue that `queue set` made. It SHALL ask launchd also when no file is there, and SHALL leave a job that belongs to another Claude config folder. It SHALL exit 9 when launchd does not confirm that the job is gone.
+
+#### Scenario: Cancel
+
+- **WHEN** one is registered and `--cancel` runs
+- **THEN** its LaunchAgent is gone, and `--status` prints that nothing is registered
+
+##### Example: Cancelled and gone
+
+- **GIVEN** the switch from a to b is registered
+- **WHEN** `--cancel` and then `--status` run
+- **THEN** the first prints `cancelled:`, the second `nothing is registered`
+
+##### Example: Only launchd still has it
+
+- **GIVEN** a registered switch whose LaunchAgent file and `queue.json` were deleted
+- **WHEN** `--cancel` runs
+- **THEN** the job is gone from launchd
+
+---
+### Requirement: The status shows the estimate
+
+While a switch is registered, `--status` SHALL show the estimate for the account that it leaves, from the recorded percentages, when that account is the one in use and there is an estimate. It SHALL NOT call cswap for it.
+
+#### Scenario: Nothing is registered
+
+- **WHEN** `--status` runs and nothing is registered
+- **THEN** no estimate is shown
+
+##### Example: Not asked for
+
+- **GIVEN** nothing is registered
+- **WHEN** `--status` runs
+- **THEN** the estimate is not worked out
+
+##### Example: Shown below the switch
+
+- **GIVEN** a registered switch from a to b, and an estimate for a
+- **WHEN** `--status` runs
+- **THEN** the last line is the estimate, and cswap is not read
+
+#### Scenario: Another account is in use
+
+- **WHEN** the last recorded percentages are those of another account
+- **THEN** no estimate is shown
+
+##### Example: Its estimate is left out
+
+- **GIVEN** percentages of a that were recorded last
+- **WHEN** the estimate for a and the one for b are asked for
+- **THEN** there is a line for a and none for b
+
+---
+### Requirement: At 100 the limit itself is the threshold
+
+For a single switch, `--at` SHALL accept a percentage from 40 to 99.9, or 100, and nothing else. With `--at 100`, `--from` SHALL count as having reached the threshold only when it shows at least 99% and Claude Code logged the error of a request that this limit stopped. Errors SHALL count from the registration on, also after a restart, or without `--background` from the start of the command, before its first read. An error of the 5-hour limit SHALL count only when the 5-hour window is a reason, and one of the weekly limit only for the 7-day window. While only the error is missing, a run in a terminal SHALL say what `--from` shows and that no request stopped by its limit was found. The dry run SHALL NOT read the logs. The end time, the retries, the single success and the end after a manual switch SHALL be as for every other `--at`.
+
+#### Scenario: Shown but not reached
+
+- **WHEN** `--at` is 100, `--from` shows 100, and no request was stopped by its limit before `--until`
+- **THEN** `switch-at` never runs `cswap switch` and exits 5
+
+#### Scenario: Reached
+
+- **WHEN** `--at` is 100, `--from` shows 99 or 100, and its limit stops a request
+- **THEN** `cswap switch` runs once for `--to` at the next reading
+
+##### Example: The error, not the percentage
+
+- **GIVEN** `--at 100`, and a at 100% for several reads
+- **WHEN** Claude Code logs that the limit of a stopped a request
+- **THEN** the next read switches once to b, and none before it did
+
+##### Example: A request that fails during the first read
+
+- **GIVEN** `--at 100`, and a at 100%
+- **WHEN** the limit of a stops a request while the first read is running
+- **THEN** the next read switches to b
+
+#### Scenario: Between 99.9 and 100
+
+- **WHEN** `--at` is 99.95
+- **THEN** `switch-at` exits 2
+
+#### Scenario: The error of another window
+
+- **WHEN** the 5-hour limit stopped a request, and that window resets within 1 hour
+- **THEN** the 7-day window does not count as used up
+
+##### Example: The 5-hour limit
+
+- **GIVEN** a at 100% of its 5 hours, which reset in 30 minutes, and at 99% of its week
+- **WHEN** the logs have an error of the 5-hour limit, and in another case one of the weekly limit
+- **THEN** only in the second case the limit was reached
+
+---
+### Requirement: A registration keeps its version
+
+A LaunchAgent SHALL start the program of the version that registered it until a session of a newer version starts. That session start SHALL put its own version into the LaunchAgent and keep its interval. A session of an older version SHALL leave it alone. When the LaunchAgent of a registered switch or of a queue that goes on is missing, the next session start SHALL bring it back. What 0.7.0 or older registered SHALL go on with its own program ("A registration of an older version still ends").
+
+#### Scenario: Updated in between
+
+- **WHEN** the plugin was updated after the registration and a session starts
+- **THEN** the next look runs with the newer version
+
+##### Example: Newer takes over, older does not
+
+- **GIVEN** a LaunchAgent with the program of 0.8.0
+- **WHEN** a session of 0.7.9 starts, and then one of 0.10.0
+- **THEN** the LaunchAgent has 0.8.0 after the first, and 0.10.0 after the second
+
+##### Example: The interval stays
+
+- **GIVEN** a switch registered with `--interval 45`
+- **WHEN** a session of a newer version starts
+- **THEN** the LaunchAgent has the newer program and still looks every 45 seconds
+
+---
+### Requirement: One switch keeps its options and exit codes
+
+`switch-at --from <account> --to <account> --at <percentage>` SHALL keep its options and exit codes. The percentage SHALL hold exactly as the user named it, also in the last hour before a weekly reset. A 5-hour window that resets within 1 hour, or whose reset is not known, SHALL NOT be a reason to switch.
+
+#### Scenario: The 5-hour window resets soon
+
+- **WHEN** only the 5-hour window has reached the percentage and it resets within 1 hour
+- **THEN** nothing is switched
+
+##### Example: Fifty minutes to the reset
+
+- **GIVEN** the 5-hour window of a is at 99% and resets in 50 minutes, and its 7-day window is at 40%
+- **WHEN** `switch-at --at 95 --dry-run` runs
+- **THEN** it exits 8
+
+##### Example: Its reset is not known
+
+- **GIVEN** the 5-hour window of a is at 99% without a reset time, and its 7-day window is at 40%
+- **WHEN** it is compared with 95%
+- **THEN** it is no reason to switch
+
+---
+### Requirement: Removed options name their replacement
+
+`--account`, `--rules`, `--after-reset`, `--replace`, and a time as `--at` SHALL be refused with one line that names the `queue` command to use instead, with each argument quoted where a shell needs it.
+
+#### Scenario: A plan
+
+- **WHEN** `switch-at` gets the options of a plan
+- **THEN** it exits 2 and names the command for the same accounts
+
+##### Example: Two accounts of a plan
+
+- **GIVEN** the options `--account a@example.com --account b@example.com --dry-run`
+- **WHEN** `switch-at` runs with them
+- **THEN** it exits 2 and names `queue set a@example.com b@example.com --once`
+
+## ADDED Requirements
+
+### Requirement: It keeps a distance to the last switch
+
+A switch of `switch-at` SHALL come 3 minutes or more after the last switch in the history of the plugin, whoever made that one. Until then `switch-at` SHALL wait and say so once, and a dry run SHALL say that it would wait. Its own switch SHALL be written to the same history. The pause after three switches in 1 hour SHALL NOT hold for it, because the user named this one switch.
+
+#### Scenario: Shortly after another switch
+
+- **WHEN** the threshold is reached less than 3 minutes after the last switch
+- **THEN** `switch-at` waits until the 3 minutes have passed
+
+##### Example: One minute later
+
+- **GIVEN** a switch of the queue one minute ago, and a at 99%
+- **WHEN** `switch-at --at 99` runs with an interval of 60 seconds
+- **THEN** it says once that it waits, switches 2 minutes later, and the history has both switches
+
+##### Example: A dry run
+
+- **GIVEN** a switch of the queue one minute ago, and in another case four minutes ago
+- **WHEN** `switch-at --dry-run` runs
+- **THEN** it exits 8 in the first case and 0 in the second

@@ -70,9 +70,9 @@ public enum JSONValue: Codable, Equatable, Sendable {
     }
 }
 
-/// Keeps text that comes from cswap on one line: control characters and line
-/// separators are written as `\uXXXX`.
-func singleLine(_ text: String) -> String {
+/// Keeps a setting on one line and still shows what is in it: control characters
+/// and line separators are written as `\uXXXX`.
+private func singleLine(_ text: String) -> String {
     let breaking = CharacterSet.controlCharacters.union(.newlines)
     return text.unicodeScalars.reduce(into: "") { line, scalar in
         if breaking.contains(scalar) {

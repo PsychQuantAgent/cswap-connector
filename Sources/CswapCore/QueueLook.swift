@@ -1,0 +1,234 @@
+import Foundation
+
+/// What a look does with the queue: a function of the stored queue, one account list and the time.
+extension Queue {
+    static let week: TimeInterval = 7 * 86400
+    /// Reset times that differ by less are the same, or belong together.
+    static let sameReset: TimeInterval = 3600
+    static let pauseAfter = (switches: 3, time: TimeInterval(3600))
+
+    /// The queue after a successful read, and the attempt that turned out to have worked, if there was one.
+    /// `line`: what the history says about the attempt.
+    func noting(_ list: [Account], _ now: Date, line: SwitchRecord?) -> (queue: Queue, made: Attempt?) {
+        guard state != .ended else { return (self, nil) }
+        var next = self, made: Attempt?
+        next.nameAccounts(from: list)
+        next.takeOverIdentities(from: list, now)
+        // No active account means that cswap could not tell, not that someone switched.
+        if let active = list.active?.id {
+            // It is known that the attempt worked, so another account is in use because someone has changed it after that.
+            if let attempt = next.attempt, line?.confirmed != nil, !active.isSame(as: attempt.to) { next.inUse = attempt.to }
+            if !active.isSame(as: next.inUse) {
+                if let attempt = next.attempt, let line, line.explains(now), list.uses(attempt.to) {
+                    made = attempt
+                    next.confirm(attempt, line.confirmed ?? now)
+                } else {
+                    next.followHand(to: active, now, line)
+                }
+            } else if let attempt = next.attempt, attempt.failed == nil, now >= attempt.at + SwitchAt.switchTimeout {
+                next.fail(attempt, "it was interrupted", now)
+            }
+        }
+        next.readAt = now
+        next.update(with: list, now)
+        // The user or the queue has just left it, so there is no question to go back for what has passed.
+        if let made, let index = next.index(of: made.from) { next.accounts[index].asked.formUnion(next.accounts[index].passedPoints(now)) }
+        return (next, made)
+    }
+
+    // MARK: - Which account is which
+
+    private mutating func nameAccounts(from list: [Account]) {
+        let gone = names.all.filter { old in list.matching(old.id).isEmpty && (index(of: old.id) != nil || old.id.isSame(as: inUse)) }
+        listed = list.map(ListedAccount.init) + gone.map { var old = $0; old.number = nil; return old }
+    }
+
+    /// A file from before has only the email addresses. Once two accounts have one of them, it is never known again which one was meant.
+    private mutating func takeOverIdentities(from list: [Account], _ now: Date) {
+        guard isUnclear != true else { return }
+        if let unclear = (accounts.map(\.id) + [inUse]).first(where: { $0.organization == nil && Set(list.matching($0).map(\.id)).count > 1 }) {
+            isUnclear = true
+            if state == .running {
+                stop("\(unclear.email) fits more than one account in cswap now, and the queue does not know which one is meant; set the order again with their numbers", now)
+            }
+            return
+        }
+        func known(_ id: AccountID) -> AccountID { id.organization == nil ? list.one(id)?.id ?? id : id }
+        for index in accounts.indices { accounts[index].id = known(accounts[index].id) }
+        inUse = known(inUse)
+        if let attempt {
+            self.attempt?.from = known(attempt.from)
+            self.attempt?.to = known(attempt.to)
+        }
+        if let question { self.question?.to = known(question.to) }
+    }
+
+    // MARK: - Which account is in use
+
+    /// A switch of the queue has worked.
+    private mutating func confirm(_ attempt: Attempt, _ now: Date) {
+        use(attempt.to, since: now)
+        // Counted from its start while its result was unknown, it is still one switch.
+        switches = Set(switches.filter { $0 > now - Self.pauseAfter.time && $0 != attempt.at } + [now]).sorted()
+        retry = RetryWait()
+        // It was taken with this usage, so only a later question is of use.
+        if let index = index(of: attempt.to) { accounts[index].askedAt = accounts[index].used7d ?? accounts[index].askedAt }
+        if once, let index = index(of: attempt.from) { accounts.remove(at: index) }
+        if once, accounts.count == 1 {
+            stop("switched: \(name(attempt.to)) is now active, because \(attempt.why)", now)
+        } else if current == nil {
+            stop("\(name(attempt.to)) is in use and is not in the queue", now)
+        } else if switches.count >= Self.pauseAfter.switches {
+            stop("this was switch \(switches.count) within an hour, and frequent switching can get accounts flagged", now)
+        }
+    }
+
+    /// Someone switched with cswap. The queue never switches back.
+    private mutating func followHand(to active: AccountID, _ now: Date, _ line: SwitchRecord?) {
+        let left = name(inUse), new = name(active), hasWorked = line?.confirmed != nil
+        // A look that has seen the account from before makes it a change by hand.
+        let tried = !hasWorked && attempt?.failed == nil ? attempt.map { "\(new) is in use after a switch to \(name($0.to))" } : nil
+        use(active, since: now)
+        guard state == .running else { return }
+        if let tried, line != nil { return stop("\(tried) of which nobody has seen the result", now) }
+        stop(once && !hasWorked ? "not switched: the active account is \(new), not \(left)" : tried ?? QueueText.byHand(left, new), now)
+    }
+
+    private mutating func use(_ id: AccountID, since: Date) {
+        inUse = id
+        inUseSince = since
+        attempt = nil
+        question = nil
+        limitErrors = LimitErrors()
+        logsReadAt = nil
+    }
+
+    /// Where another queue pauses, one that goes round once ends.
+    mutating func stop(_ text: String, _ now: Date) {
+        state = once ? .ended : .paused
+        stopped = Notice(at: now, text: text)
+        question = nil
+    }
+
+    mutating func fail(_ attempt: Attempt, _ error: String, _ now: Date) {
+        self.attempt = attempt
+        self.attempt?.failed = error
+        retry = retry.failing(at: now)
+    }
+
+    func index(of id: AccountID) -> Int? { accounts.firstIndex { $0.id == id } ?? accounts.firstIndex { $0.id.isSame(as: id) } }
+
+    // MARK: - Usage and resets
+
+    private mutating func update(with list: [Account], _ now: Date) {
+        var over: Set<AccountID> = []
+        var unexpected = false
+        for index in accounts.indices {
+            let account = list.one(accounts[index].id)
+            accounts[index].read(account, now)
+            accounts[index].known = !list.matching(accounts[index].id).isEmpty
+            let reset = account?.weeklyReset(now)
+            guard let old = accounts[index].resetsAt else {
+                accounts[index].resetsAt = reset
+                continue
+            }
+            switch Self.compare(old, reset, now) {
+            case .same: accounts[index].resetsAt = reset ?? old
+            case .over(let new):
+                over.insert(accounts[index].id)
+                accounts[index].begin(new)
+            case .unexpected:
+                unexpected = true
+                accounts[index].begin(reset)
+            }
+        }
+        // By the next reset, which is a week after the last one: after a long time without a look, several can have passed.
+        let moved = Self.byReset(accounts.filter { over.contains($0.id) })
+        accounts = accounts.filter { !over.contains($0.id) } + moved
+        if moved.contains(where: { isInUse($0) || $0.id == question?.to }) { question = nil }
+        if unexpected, !isSingleSwitch { compareOrder(now) }
+    }
+
+    private enum Reset { case same, over(Date), unexpected }
+
+    private static func compare(_ old: Date, _ new: Date?, _ now: Date) -> Reset {
+        guard let new else {
+            guard old <= now else { return .same }
+            // cswap gives no time before the account is used again.
+            return .over(old + (((now.timeIntervalSince(old)) / week).rounded(.down) + 1) * week)
+        }
+        let shift = new.timeIntervalSince(old)
+        if abs(shift) <= sameReset { return .same }
+        let weeks = (shift / week).rounded()
+        // Before its time, a reset is not over, even if the new one is a week later.
+        return old <= now + LimitErrors.tolerance && weeks >= 1 && abs(shift - weeks * week) <= sameReset ? .over(new) : .unexpected
+    }
+
+    private mutating func compareOrder(_ now: Date) {
+        let old = accounts.map(\.id), proposed = Self.byReset(accounts).map(\.id)
+        newOrder = proposed == old ? nil : Notice(at: now, text: QueueText.newOrder(from: old.map(name), to: proposed.map(name)))
+    }
+
+    /// Accounts that reset together keep their order, and so do those without a known reset.
+    static func byReset(_ accounts: [Entry]) -> [Entry] {
+        accounts.reduce(into: []) { $0.insert($1, at: place(of: $1, in: $0)) }
+    }
+
+    /// Before the first account that resets later.
+    static func place(of entry: Entry, in accounts: [Entry]) -> Int {
+        guard let reset = entry.resetsAt else { return accounts.count }
+        return accounts.firstIndex { ($0.resetsAt ?? .distantPast) > reset + sameReset } ?? accounts.count
+    }
+
+    /// Neighbours whose resets are too close to say which one is first.
+    var together: [(AccountID, AccountID)] {
+        let known = accounts.filter { $0.resetsAt != nil }.sorted { $0.resetsAt! < $1.resetsAt! }
+        return zip(known, known.dropFirst()).filter { $1.resetsAt! <= $0.resetsAt! + Self.sameReset }.map { ($0.id, $1.id) }
+    }
+
+    // MARK: - The next look
+
+    static let lookEvery: TimeInterval = 600
+
+    /// nil when there is nothing to look for: a session then does not even start the program.
+    func nextLook(_ now: Date) -> Date? {
+        if untold != nil { return now }
+        guard state == .running, !isSingleSwitch else { return nil }
+        // After a read that failed, the wait begins now, whatever the old usage would ask.
+        guard isFresh(now), let readAt else { return now + Self.lookEvery }
+        var copy = self
+        return copy.ask(now) != nil ? now : readAt + Self.lookEvery
+    }
+
+    /// Whether the stored usage still counts for a question.
+    func isFresh(_ now: Date) -> Bool { readAt.map { now < $0 + Self.lookEvery } ?? false }
+}
+
+extension Queue.Entry {
+    /// Only what cswap reports as current counts.
+    mutating func read(_ account: Account?, _ now: Date) {
+        func used(_ path: KeyPath<Usage, UsageWindow?>) -> Double? {
+            guard account?.usageStatus == "ok", let window = account?.usage?[keyPath: path] else { return nil }
+            let reset = window.resetsAt.flatMap(AccountsBlock.parseDate) ?? .distantFuture
+            return reset > now ? window.pct : nil
+        }
+        known = account != nil
+        used7d = used(\.sevenDay)
+        used5h = used(\.fiveHour)
+        resets5hAt = account?.window(\.fiveHour, now)?.reset
+    }
+
+    /// A new 7-day window.
+    fileprivate mutating func begin(_ reset: Date?) {
+        resetsAt = reset
+        asked = []
+        askedAt = nil
+    }
+}
+
+extension Account {
+    /// A reset time stays valid when the percentage next to it is stale.
+    func weeklyReset(_ now: Date) -> Date? {
+        (usage?.sevenDay ?? lastGoodUsage?.sevenDay)?.resetsAt.flatMap(AccountsBlock.parseDate).flatMap { $0 > now ? $0 : nil }
+    }
+}

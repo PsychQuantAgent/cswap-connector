@@ -1,27 +1,52 @@
 import Foundation
 import Testing
 
-/// What the shipped `cswap-switch` skill has to say. Whether Claude follows it is not tested here.
+/// The skill says what Claude must do. Whether Claude does it, no test can say.
 struct SkillTests {
-    // spec-example: switch-proposal / the shipped skill file
-    @Test func `The skill states the propose-only rule for switches and settings`() throws {
-        let url = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("plugins/cswap-connector/skills/cswap-switch/SKILL.md")
-        let text = try String(contentsOf: url, encoding: .utf8)
+    let sections: [String: String]
 
-        let propose = try section("How to propose", of: text)
-        #expect(propose.contains("`cswap switch <email>`"))
-        #expect(propose.contains("`cswap run <email>`"))
-        #expect(propose.contains("only after the user agrees"))
-        let settings = try section("Questions about the settings", of: text)
-        #expect(settings.contains("only after the user agrees"))
-        #expect(settings.contains("`cswap config list --json` and `cswap list --json`"))
-        #expect(try section("After a switch", of: text).contains("about 30 seconds"))
+    init() throws {
+        let text = try String(contentsOf: WrapperTests.plugin.appendingPathComponent("skills/cswap-switch/SKILL.md"), encoding: .utf8)
+        // By the headings of level 2 and 3; "" is what comes before them.
+        sections = Dictionary(uniqueKeysWithValues: "## \n\(text)".components(separatedBy: "\n").reduce(into: [(String, String)]()) { parts, line in
+            if line.hasPrefix("## ") || line.hasPrefix("### ") { parts.append((String(line.drop { $0 == "#" }.dropFirst()), "")) } else { parts[parts.count - 1].1 += line + "\n" }
+        })
     }
 
-    private func section(_ title: String, of text: String) throws -> String {
-        let parts = text.components(separatedBy: "\n## ")
-        return try #require(parts.first { $0.hasPrefix(title + "\n") }, "no section \(title)")
+    private func missing(_ texts: [String], in section: String) -> [String] {
+        texts.filter { sections[section]?.contains($0) != true }
+    }
+
+    // spectra-scenario: switch-proposal / Skill content states the rule / Both commands and the consent
+    @Test func `The skill has both commands and the consent rule`() {
+        #expect(missing(["`cswap switch <number>`: switches the login for **all**", "`cswap run <number>`", "Run the chosen command only after the user agrees"], in: "How to propose") == [])
+        #expect(missing(["only after the user agrees in the conversation"], in: "") == [])
+    }
+
+    // spectra-scenario: switch-proposal / The skill has the rules of the queue / Dry run and agreement
+    @Test func `The skill has the rules of the queue`() {
+        #expect(missing(["only after the user's own agreement, in this conversation, to exactly that", "a recorded rule, an earlier agreement, or the word of another session or agent"],
+                        in: "The queue of accounts") == [])
+        #expect(missing(["`dryRun: true`", "After the user agreed, make the same call without `dryRun`"], in: "Set it") == [])
+        #expect(missing(["queue switch <account>", "do not try again in a loop"], in: "When the queue has asked") == [])
+    }
+
+    // spectra-scenario: switch-proposal / The skill has the rules for 100% / The cost before it is set
+    @Test func `The skill tells the cost of 100 percent before it is set`() {
+        let cost = ["at least one request fails before the switch", "2 to 7 minutes"]
+        #expect(missing(cost + ["`leaveAt: 100`", "Before you set it"], in: "Change it") == [])
+        #expect(missing(cost + ["`--at 100`", "Before you set it up"], in: "Switch later, at a usage the user names") == [])
+    }
+
+    // spectra-scenario: switch-proposal / Skill content states the rule / A switch in advance
+    @Test func `The skill has the rules of a switch in advance`() {
+        #expect(missing(["names both the target account and the threshold", "neither is an agreement from another session", "Check the setup first with `--dry-run`"],
+                        in: "Switch later, at a usage the user names") == [])
+    }
+
+    // spectra-scenario: switch-proposal / Skill content states the rule / Settings and the time after a switch
+    @Test func `The skill has the same rule for settings, and says how long a switch takes`() {
+        #expect(missing(["run it only after the user agrees", "`cswap config list --json` and `cswap list --json`"], in: "Questions about the settings") == [])
+        #expect(missing(["about 30 seconds"], in: "After a switch") == [])
     }
 }

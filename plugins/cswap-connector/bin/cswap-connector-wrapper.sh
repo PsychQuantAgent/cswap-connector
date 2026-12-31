@@ -2,8 +2,8 @@
 # Resolves the cswap-connector binary and runs one subcommand.
 # Fail open: on any problem, `session-context` prints one line, `mcp` prints
 # one line to stderr, every other hook prints nothing, and the script exits 0.
-# `switch-at` and `plan-rules` are not hooks: they print one line to stderr and
-# exit 7, so a switch or a rule that was never stored cannot look like one that was.
+# `queue`, `switch-at` and `plan-rules` are not hooks: they print one line to stderr
+# and exit 7, so a change that was never stored cannot look like one that was.
 #
 # Lookup order:
 #   1. $CSWAP_CONNECTOR_BIN (development override, e.g. a local `swift build`)
@@ -16,9 +16,9 @@
 # The binary is about 11 MB; one measured download took 8.7 s, longer than the
 # 8 s SessionStart hook budget. So hooks never download in the foreground:
 # they start a background install and fail open for that session. The MCP
-# server, switch-at and plan-rules, which may wait, join or start the same background
+# server and those three commands, which may wait, join or start the same background
 # install and wait for it: the MCP server for at most 25 s, under Claude
-# Code's MCP startup timeout, and the other two for at most 150 s.
+# Code's MCP startup timeout, and the commands for at most 150 s.
 
 # switch-notice runs after the tool calls of every session, so it starts no
 # program, not even a subshell, unless this session or agent has a notice to get.
@@ -40,6 +40,15 @@ if [ "${1:-}" = "switch-notice" ]; then
   fi
 fi
 
+# queue-ask runs at the end of every answer. Without a queue, or before its next
+# look is due, it starts no program: the date of `next-look` is the time of that look.
+if [ "${1:-}" = "queue-ask" ]; then
+  QUEUE="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/.cswap"
+  [ -e "$QUEUE/next-look" ] || exit 0
+  { : > "$QUEUE/now"; } 2>/dev/null
+  [ "$QUEUE/now" -nt "$QUEUE/next-look" ] || exit 0
+fi
+
 # Starts the program with the whole input: the part that was read, then the rest.
 # Only through stdin, because every user of this Mac can read arguments.
 hand_over() {
@@ -58,7 +67,7 @@ REPO="PsychQuantAgent/cswap-connector"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DATA="${CLAUDE_PLUGIN_DATA:-$HOME/.claude/plugins/data/cswap-connector}"
 
-case "$SUB" in switch-at|plan-rules) COMMAND=1 ;; *) COMMAND="" ;; esac
+case "$SUB" in queue|switch-at|plan-rules) COMMAND=1 ;; *) COMMAND="" ;; esac
 
 fail() {
   [ "$SUB" = "session-context" ] && echo "cswap-connector: $1"
@@ -178,11 +187,11 @@ fi
 
 if ! installed; then
   case "$SUB" in
-    pending-hint|switch-notice)
-      # Run before every prompt and after tool calls; nothing to deliver until
-      # stop-failure or switch-at (which need the binary) has run.
+    pending-hint|switch-notice|queue-ask)
+      # Run before every prompt and after tool calls and answers; nothing to deliver until
+      # stop-failure, queue or switch-at (which need the binary) has run.
       exit 0 ;;
-    mcp|switch-at|plan-rules)
+    mcp|queue|switch-at|plan-rules)
       # These never download in the foreground either: they start the same
       # background install as the hooks (or join the one already running,
       # usually the SessionStart hook's) and wait until DEADLINE. If Claude

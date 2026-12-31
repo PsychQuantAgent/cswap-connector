@@ -4,7 +4,7 @@ import Testing
 
 /// Runs the built binary with a fake `cswap` on PATH. The real cswap is never reachable.
 final class SwitchAtCLITests {
-    let dir = temporaryDirectory()
+    let dir = programFolder()
 
     /// The fake lists `list` until `switch` is called, and `after` from then on.
     func installFakeCswap(list: String, after: String) throws {
@@ -49,13 +49,40 @@ final class SwitchAtCLITests {
         return listJSON(active: active, [Row(email: from, seven: a, sevenResets: far), Row(email: to, seven: 5, sevenResets: far)])
     }
 
+    // spectra-scenario: switch-at / Second registration / Said before anything about the usage
+    @Test func `What is registered already is said before cswap is read`() throws {
+        try installFakeCswap(list: Self.list(99, active: to), after: Self.list(99))
+        var queue = Queue([from, to], inUse: from, now: Date())
+        queue.once = true
+        queue.rules = Queue.Rules(leaveAt: 95, goOnWithoutAnswer: true, exact: true)
+        let store = QueueStore(environment: ["HOME": dir.path])
+        _ = store.withLock(waiting: 1, creating: true) { store.save(queue) }
+        let result = try run(["switch-at", "--from", from, "--to", to, "--at", "99", "--background"])
+        #expect(result.code == 9 && result.err.contains("one is already registered: from \(from) to \(to) at 95%"))
+        #expect(calls.isEmpty)
+    }
+
     @Test func `Switches and exits 0`() throws {
         try installFakeCswap(list: Self.list(99), after: Self.list(99, active: to))
         let result = try run(["switch-at", "--from", from, "--to", to, "--at", "99"])
         #expect(result.code == 0)
         let last = try #require(result.out.split(separator: "\n").last)
         #expect(last.wholeMatch(of: /\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\S+ switched: b@example.com is now active .*/) != nil)
-        #expect(calls == ["list --json", "switch b@example.com --json", "list --json"])
+        #expect(calls == ["list --json", "list --json", "switch 2 --json", "list --json"])
+    }
+
+    // spectra-scenario: account-identity / The numbers changed since they were shown / One switch by number
+    @Test func `A number that the queue has shown for another account is refused once`() throws {
+        let far = "2099-01-01T00:00:00+00:00"
+        func list(_ keys: [String]) -> String { listJSON(active: from, keys.map { Row(email: $0, seven: 50, sevenResets: far) }) }
+        try installFakeCswap(list: list([from, to, third]), after: "")
+        #expect(try run(["queue", "set", "1", "2", "3"]).code == 0)
+        try installFakeCswap(list: list([from, third, to]), after: "")
+        let arguments = ["switch-at", "--from", "1", "--to", "3", "--at", "99", "--dry-run"]
+        let refused = try run(arguments)
+        #expect(refused.code == 2 && refused.err.contains("the numbers have changed"))
+        let second = try run(arguments)
+        #expect(second.code == 8 && second.out.contains("\(to) 50%"))
     }
 
     @Test func `Dry run does not switch`() throws {
@@ -66,83 +93,8 @@ final class SwitchAtCLITests {
         #expect(calls == ["list --json"])
     }
 
-    // MARK: - Plans
-
-    /// No test gives a plan the default label, and none reaches launchd with a change.
-    var planEnvironment: [String: String] { ["CSWAP_CONNECTOR_AGENT_LABEL": "com.example.unused", "CLAUDE_PLUGIN_DATA": dir.path] }
-
-    @Test func `Dry run of a plan shows it and does not switch`() throws {
-        try installFakeCswap(list: Self.list(99), after: Self.list(99))
-        let result = try run(["switch-at", "--account", from, "--account", to, "--at", "95", "--until", "2098-01-01T00:00:00+00:00", "--dry-run"],
-                             environment: planEnvironment)
-        #expect(result.code == 0)
-        #expect(result.out.contains("\n  1. a@example.com: 99% now, 7-day reset "))
-        #expect(result.out.contains(", leaves at 95%\n"))
-        #expect(result.out.contains("\n  R10 the end time passes: "))
-        #expect(result.out.contains(" would switch: to b@example.com now\n"))
-        #expect(calls == ["list --json"])
-    }
-
-    @Test func `A plan whose first account is not active registers nothing`() throws {
-        try installFakeCswap(list: Self.list(50, active: to), after: Self.list(50))
-        let result = try run(["switch-at", "--account", from, "--account", to, "--until", "2098-01-01T00:00:00+00:00", "--background"],
-                             environment: planEnvironment)
-        #expect(result.code == 4)
-        #expect(result.out.contains("not started: the active account is b@example.com, not a@example.com"))
-        #expect(calls == ["list --json"])
-    }
-
-    /// A plan of three accounts with one switch to make, so this run never reaches its end, where it would call `launchctl`.
-    /// The end is tested in SwitchAgentTests with a fake launchctl.
-    @Test func `A registered plan that is killed goes on without repeating its switch`() throws {
-        let far = "2099-01-01T00:00:00+00:00"
-        let list = { (active: String) in
-            listJSON(active: active, [(from, 99.0), (to, 5), (third, 5)].map { Row(email: $0.0, seven: $0.1, sevenResets: far) })
-        }
-        try installFakeCswap(list: list(from), after: list(to))
-        let store = PlanProgressStore(root: dir, label: "com.example.unused")
-
-        try runUntil { store.load()?.current == to }
-        let before = calls.count
-        try runUntil { calls.count >= before + 2 }
-        #expect(calls.filter { $0.hasPrefix("switch") } == ["switch b@example.com --json"])
-        #expect(store.load()?.switches.map(\.to) == [to])
-        #expect(store.load()?.ended == nil)
-    }
-
-    /// Runs what launchd runs, with three accounts, until `done`, then kills it.
-    func runUntil(rules: PlanRules = .expiringFirst, _ done: () -> Bool) throws {
-        let process = Process()
-        process.executableURL = MCPTests.binary
-        process.arguments = ["switch-at", "--rules", rules.rawValue, "--account", from, "--account", to, "--account", third,
-                             "--until", "2099-01-01T00:00:00+00:00", "--interval", "1", "--registered"]
-        process.environment = ["PATH": "\(dir.path):/usr/bin:/bin", "HOME": dir.path].merging(planEnvironment) { $1 }
-        process.standardOutput = FileHandle.nullDevice
-        try process.run()
-        for _ in 0..<600 where !done() { Thread.sleep(forTimeInterval: 0.05) }
-        kill(process.processIdentifier, SIGKILL)
-        process.waitUntilExit()
-        #expect(done())
-    }
-
-    /// HOME is the temporary folder, so the logs it reads are the ones written here.
-    @Test func `A registered plan leaves an account at 100 percent only once its limit stopped a request`() throws {
-        let far = "2099-01-01T00:00:00+00:00"
-        let list = { (active: String) in
-            listJSON(active: active, [(from, 100.0), (to, 5), (third, 5)].map { Row(email: $0.0, seven: $0.1, sevenResets: far) })
-        }
-        try installFakeCswap(list: list(from), after: list(to))
-        let project = dir.appendingPathComponent(".claude/projects/p")
-        try FileManager.default.createDirectory(at: project, withIntermediateDirectories: true)
-        let store = PlanProgressStore(root: dir, label: "com.example.unused")
-
-        try runUntil(rules: .everything) { store.load()?.notStopped == "100%" && calls.count >= 3 }
-        #expect(!calls.contains { $0.hasPrefix("switch") })
-        let error = FakeLogs.limitError("You've hit your weekly limit · resets Jan 1, 2099 at 8am (Asia/Taipei)", at: Date())
-        try (error + "\n").write(to: project.appendingPathComponent("s.jsonl"), atomically: true, encoding: .utf8)
-        try runUntil(rules: .everything) { store.load()?.current == to }
-        #expect(calls.filter { $0.hasPrefix("switch") } == ["switch b@example.com --json"])
-    }
+    /// A label nobody uses. No test registers anything with launchd through the built program.
+    var trialEnvironment: [String: String] { ["CSWAP_CONNECTOR_AGENT_LABEL": "com.example.unused", "CLAUDE_PLUGIN_DATA": dir.path] }
 
     @Test func `One switch at 100 percent waits for the logged error`() throws {
         try installFakeCswap(list: Self.list(100), after: Self.list(100, active: to))
@@ -157,39 +109,23 @@ final class SwitchAtCLITests {
         try (error + "\n").write(to: log, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.modificationDate: Date() + 60], ofItemAtPath: log.path)
         #expect(try run(arguments + ["2098-01-01T00:00:00+00:00"]).code == 0)
-        #expect(calls.filter { $0.hasPrefix("switch") } == ["switch b@example.com --json"])
-    }
-
-    @Test func `A question about a plan reaches the next prompt once, without cswap`() throws {
-        try installFakeCswap(list: Self.list(50), after: Self.list(50))
-        PlanQuestion(root: dir, label: "com.example.unused").write("the question")
-        #expect(try run(["pending-hint"], environment: planEnvironment).out == "the question\n\n\(PlanQuestion.instruction)\n")
-        #expect(try run(["pending-hint"], environment: planEnvironment).out == "")
-        #expect(calls.isEmpty)
+        #expect(calls.filter { $0.hasPrefix("switch") } == ["switch 2 --json"])
     }
 
     @Test func `Rules are recorded without cswap, and mistakes have an exit code`() throws {
-        #expect(try run(["plan-rules", "--add", "leave b at 90", "--account", to, "--at", "90"], environment: planEnvironment).code == 0)
-        #expect(try run(["plan-rules", "--list"], environment: planEnvironment).out.hasPrefix("1. leave b at 90 [carried out with: --account b@example.com --at 90, "))
-        let wrong = try run(["plan-rules", "--remove", "7"], environment: planEnvironment)
+        #expect(try run(["plan-rules", "--add", "leave b at 90", "--account", to, "--at", "90"], environment: trialEnvironment).code == 0)
+        #expect(try run(["plan-rules", "--list"], environment: trialEnvironment).out.hasPrefix("1. leave b at 90 [stands for: --account b@example.com --at 90, "))
+        let wrong = try run(["plan-rules", "--remove", "7"], environment: trialEnvironment)
         #expect(wrong.code == 2)
         #expect(wrong.err == "cswap-connector: there is no rule 7\n")
         #expect(calls.isEmpty)
     }
 
-    @Test func `Only a registered plan can be replaced`() throws {
-        try installFakeCswap(list: Self.list(50), after: Self.list(50))
-        let result = try run(["switch-at", "--account", from, "--account", to, "--replace", "--dry-run"], environment: planEnvironment)
-        #expect(result.code == 9)
-        #expect(result.err.contains("no plan is running that could be replaced"))
-        #expect(calls.isEmpty)
-    }
-
     @Test func `The session start hook reports an ended run once`() throws {
         try installFakeCswap(list: Self.list(50), after: Self.list(50))
-        EndReports(root: dir, label: "com.example.unused").write("the plan ended")
-        #expect(try run(["session-context"], environment: planEnvironment).out.contains("the plan ended"))
-        #expect(try !run(["session-context"], environment: planEnvironment).out.contains("the plan ended"))
+        EndReports(root: dir, label: "com.example.unused").write("the queue ended")
+        #expect(try run(["session-context"], environment: trialEnvironment).out.contains("the queue ended"))
+        #expect(try !run(["session-context"], environment: trialEnvironment).out.contains("the queue ended"))
     }
 
     /// Everything the estimate stores must follow `HOME`, or tests would write to the real plugin data.
@@ -202,8 +138,10 @@ final class SwitchAtCLITests {
 
         #expect(try run(["session-context"]).out.contains("    estimate: "))
         #expect(try run(["usage-update"]).code == 0)
+        // The session start has started one too. While that one reads, ours leaves the work to it.
+        for _ in 0..<200 where UsageStore(root: data).log()?.until == nil { usleep(50_000) }
         #expect(UsageStore(root: data).log()?.until != nil)
-        #expect(UsageStore(root: data).readings().entries.map(\.email) == [from])
+        #expect(UsageStore(root: data).readings().entries.map(\.id.stored) == [from])
         #expect(try !FileManager.default.contentsOfDirectory(atPath: data.path).joined().contains("secret"))
     }
 
@@ -234,7 +172,7 @@ final class SwitchAtCLITests {
         #expect(result.err == "cswap-connector: cswap not found; install claude-swap to see account usage\n")
     }
 
-    @Test(arguments: [["session-context"], ["stop-failure"], ["pending-hint"], ["nonsense"], ["--help"], ["switch-at", "--help"]])
+    @Test(arguments: [["session-context"], ["stop-failure"], ["pending-hint"], ["nonsense"], ["--help"], ["switch-at", "--help"], ["queue", "--help"], ["queue-ask"]])
     func `Everything else still exits 0`(arguments: [String]) throws {
         #expect(try run(arguments).code == 0)
     }
@@ -250,7 +188,7 @@ struct WrapperTests {
         let process = Process()
         process.executableURL = Self.plugin.appendingPathComponent("bin/cswap-connector-wrapper.sh")
         process.arguments = [subcommand]
-        let home = temporaryDirectory()
+        let home = programFolder()
         // First on PATH, so that no download can reach the network.
         try FileManager.default.createSymbolicLink(at: home.appendingPathComponent("curl"), withDestinationURL: URL(fileURLWithPath: "/usr/bin/false"))
         process.environment = ["PATH": "\(home.path):/usr/bin:/bin:/usr/sbin", "HOME": home.path].merging(environment) { $1 }
@@ -263,8 +201,8 @@ struct WrapperTests {
         return (process.terminationStatus, String(decoding: err.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self))
     }
 
-    @Test(arguments: [("switch-at", Int32(7)), ("session-context", 0), ("stop-failure", 0), ("pending-hint", 0), ("mcp", 0)])
-    func `Only switch-at reports a failure in its exit code`(subcommand: String, code: Int32) throws {
+    @Test(arguments: [("switch-at", Int32(7)), ("session-context", 0), ("stop-failure", 0), ("pending-hint", 0), ("mcp", 0), ("queue-ask", 0), ("queue", 7)])
+    func `Only the commands report a failure in its exit code`(subcommand: String, code: Int32) throws {
         // A recent failed download, so the wrapper gives up without trying again.
         let data = temporaryDirectory()
         let manifest = try JSONSerialization.jsonObject(with: Data(contentsOf: Self.plugin.appendingPathComponent(".claude-plugin/plugin.json")))
@@ -275,7 +213,7 @@ struct WrapperTests {
 
         let result = try run(subcommand, environment: ["CLAUDE_PLUGIN_DATA": data.path])
         #expect(result.code == code)
-        if subcommand == "switch-at" {
+        if code != 0 {
             #expect(result.err == "cswap-connector: binary download failed recently; retry in under 15 min\n")
         }
     }
@@ -294,6 +232,7 @@ struct WrapperTests {
 
     @Test func `No hook starts switch-at`() throws {
         let hooks = try String(contentsOf: Self.plugin.appendingPathComponent("hooks/hooks.json"), encoding: .utf8)
-        #expect(!hooks.contains("switch-at"))
+        #expect(!hooks.contains("switch-at") && !hooks.contains("queue-step"))
+        #expect(!hooks.contains(#"wrapper.sh\" queue"#) && !hooks.contains(#"["queue"]"#))
     }
 }

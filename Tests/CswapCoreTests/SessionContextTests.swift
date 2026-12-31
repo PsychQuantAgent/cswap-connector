@@ -77,19 +77,20 @@ struct SessionContextTests {
         #expect(context == "cswap-connector: cswap not found; install claude-swap to see account usage")
     }
 
-    // MARK: - How a registered switch or plan ended
+    // MARK: - How a registered switch or queue ended
 
     static let label = "com.example.report-test"
 
     func reports() -> EndReports { EndReports(root: temporaryDirectory(), label: Self.label) }
 
+    // spectra-scenario: session-usage-context / Two sessions start / Only the first one
     @Test func `A report is shown at one session start, after the accounts`() throws {
         let reports = reports()
-        reports.write("cswap switch report: the switch plan ended")
+        reports.write("cswap switch report: the queue ended")
         let (r, _) = reader(list: .result(0, Fixture.text("list_ok.json")))
         let first = try additionalContext(SessionContext.output(reader: r, block: block, reports: reports))
         #expect(first.hasPrefix("cswap accounts\n"))
-        #expect(first.hasSuffix("\n\ncswap switch report: the switch plan ended\n\n" + EndReports.instruction))
+        #expect(first.hasSuffix("\n\ncswap switch report: the queue ended\n\n" + EndReports.instruction))
         let second = try additionalContext(SessionContext.output(reader: r, block: block, reports: reports))
         #expect(second == block.render(try accounts()))
         #expect(try FileManager.default.contentsOfDirectory(atPath: reports.root.path).isEmpty)
@@ -119,6 +120,7 @@ struct SessionContextTests {
         #expect(all == ["the end"])
     }
 
+    // spectra-scenario: switch-at / Cancelled after it ended by itself / One report for one run
     @Test func `A new run keeps an unseen report, and the first report of a run stays`() {
         let reports = reports()
         reports.write("first run")

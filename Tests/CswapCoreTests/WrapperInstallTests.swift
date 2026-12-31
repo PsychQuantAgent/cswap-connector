@@ -21,7 +21,7 @@ final class WrapperInstallTests {
         try files.copyItem(at: WrapperTests.plugin.appendingPathComponent("bin/cswap-connector-wrapper.sh"),
                            to: plugin.appendingPathComponent("bin/cswap-connector-wrapper.sh"))
         try write("a plugin/.claude-plugin/plugin.json", #"{ "version": "\#(version)" }"#)
-        try write("release/cswap-connector", "#!/bin/sh\necho \"binary ran $*\"\ncase \"$1\" in switch-at|plan-rules) exit 5 ;; esac\nexit 0\n")
+        try write("release/cswap-connector", "#!/bin/sh\necho \"binary ran $*\"\ncase \"$1\" in queue|switch-at|plan-rules) exit 5 ;; esac\nexit 0\n")
         try stub("curl", """
         for last; do :; done
         for arg; do case "$arg" in https:*) url="$arg" ;; esac; done
@@ -153,7 +153,7 @@ final class WrapperInstallTests {
 
     // MARK: - switch-at
 
-    @Test(arguments: ["switch-at", "plan-rules"])
+    @Test(arguments: ["queue", "switch-at", "plan-rules"])
     func `A command waits for the install and passes its arguments and exit code on`(command: String) throws {
         try write("delay", "1")
         let result = try wrapper(command, "--status").finish()
@@ -161,7 +161,8 @@ final class WrapperInstallTests {
         #expect(result.code == 5)
     }
 
-    @Test(arguments: ["switch-at", "plan-rules"])
+    // spectra-scenario: switch-at / Binary cannot be installed / No download
+    @Test(arguments: ["queue", "switch-at", "plan-rules"])
     func `A failed download is reported`(command: String) throws {
         try FileManager.default.removeItem(at: root.appendingPathComponent("release/cswap-connector"))
         let result = try wrapper(command, "--status").finish()
@@ -194,8 +195,11 @@ final class WrapperInstallTests {
         let hooks = try #require(try JSONSerialization.jsonObject(
             with: Data(contentsOf: WrapperTests.plugin.appendingPathComponent("hooks/hooks.json"))) as? [String: [String: [[String: Any]]]])
         try switchNow()
+        try FileManager.default.createDirectory(at: root.appendingPathComponent(".claude/.cswap"), withIntermediateDirectories: true)
+        try write(".claude/.cswap/next-look", "")
+        try FileManager.default.setAttributes([.modificationDate: Date() - 60], ofItemAtPath: root.appendingPathComponent(".claude/.cswap/next-look").path)
         let declared = hooks["hooks"]!.values.joined().flatMap { $0["hooks"] as! [[String: Any]] }
-        #expect(declared.count == 4)
+        #expect(declared.count == 5)
         for hook in declared {
             let command = hook["command"] as! String
             // With `args`, Claude Code fills in the paths and starts the program without a shell.

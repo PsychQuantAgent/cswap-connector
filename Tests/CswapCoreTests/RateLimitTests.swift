@@ -15,6 +15,7 @@ struct StopFailureTests {
         return try #require(object["terminalSequence"] as? String)
     }
 
+    // spectra-scenario: switch-proposal / Active account at its limit / No queue, so cswap proposes
     // spec-example: switch-proposal / first and second switch in one session
     @Test func `Switch writes the pending file and notifies`() throws {
         let output = StopFailureHook.handle(error: "rate_limit", sessionID: "s1", reader: switchReader(), store: store, now: now)
@@ -87,9 +88,9 @@ struct PendingHintTests {
         record(ageMinutes: 2)
         let output = PendingHintHook.handle(sessionID: "s1", store: store, now: now)
         #expect(output.contains("account 2 (b@example.com)"))
-        #expect(output.contains("cswap switch b@example.com"))
-        #expect(output.contains("cswap run b@example.com"))
-        #expect(output.hasSuffix(ProposalText.consentSentence))
+        #expect(output.contains("cswap switch 2"))
+        #expect(output.contains("cswap run 2"))
+        #expect(output.contains(ProposalText.consentSentence))
         #expect(!FileManager.default.fileExists(atPath: store.pendingURL("s1").path))
         #expect(PendingHintHook.handle(sessionID: "s1", store: store, now: now).isEmpty)
     }
@@ -125,7 +126,7 @@ struct PendingHintTests {
 
     @Test func `Pending hint never calls cswap`() {
         // The hook takes no Reader at all; this pins the signature.
-        let handle: (String?, PendingStore, PlanQuestion?, Date) -> String = PendingHintHook.handle
-        #expect(handle("none", store, nil, now).isEmpty)
+        let handle: (String?, String?, PendingStore, QueueHints?, Date) -> String = PendingHintHook.handle
+        #expect(handle("none", nil, store, nil, now).isEmpty)
     }
 }

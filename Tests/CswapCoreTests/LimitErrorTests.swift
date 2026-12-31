@@ -162,7 +162,7 @@ struct LimitErrorTests {
     /// The account at these percentages; its 5-hour window resets at 12:00, its 7-day window at 14:00.
     func stops(_ errors: LimitErrors, five: Double? = nil, seven: Double?, sevenResets: String = weeklyReset, fiveResets: String = "2026-12-28T12:00:00+08:00") -> Bool {
         let account = accounts(listJSON(active: a, [Row(email: a, five: five, seven: seven, fiveResets: fiveResets, sevenResets: sevenResets)])).first
-        return errors.stopped(account, now)
+        return errors.stopped(account, \.sevenDay, now) || errors.stopped(account, \.fiveHour, now)
     }
 
     @Test func `An error belongs to the account whose window has the same reset`() {

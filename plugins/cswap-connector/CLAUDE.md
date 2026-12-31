@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Shows [claude-swap](https://github.com/realiti4/claude-swap) (`cswap`) account usage to Claude at session start and proposes account switches. Propose-only: the one command that changes cswap's state is `switch-at`, which carries out a single switch, or a plan of several, that the user set up in advance. Design and decisions: PsychQuantAgent/claude-hot-limit#42.
+Shows [claude-swap](https://github.com/realiti4/claude-swap) (`cswap`) account usage to Claude at session start and proposes account switches. It keeps the user's queue of accounts, asks when it is time to switch, and switches only after the user agreed: `queue switch` after an answer, a queue that the user set to go on without one, or `switch-at`, a single switch set up in advance. Design and decisions: PsychQuantAgent/claude-hot-limit#42.
 
 ## Components
 
@@ -12,15 +12,18 @@ Shows [claude-swap](https://github.com/realiti4/claude-swap) (`cswap`) account u
 | SessionStart usage injection (`session-context`, `cswap list --json`) | hook | done |
 | StopFailure rate-limit proposal (`stop-failure`, `cswap auto --once --dry-run --json`; one notification per session) | hook | done |
 | UserPromptSubmit delivery of the proposal (`pending-hint`; never calls cswap) | hook | done |
-| MCP server `cswap` with `cswap_usage`, `cswap_switch_preview` and `cswap_settings` (`cswap config list --json` plus `cswap list --json`); no tool switches accounts or changes a setting | mcp | done |
+| MCP server `cswap`: `cswap_usage`, `cswap_switch_preview`, `cswap_settings` (`cswap config list --json` plus `cswap list --json`), `cswap_queue`, `cswap_queue_change` (`Tools`, `Settings`, `QueueTools`; no tool switches accounts or changes a setting of cswap) | mcp | done |
+| The queue: model and file (`Queue`, `QueueStore`), what a reading changes (`QueueLook`), reasons to ask or to leave (`QueueReasons`, `LeaveRule`), every text (`QueueText`) | shared | done |
+| Which account is meant, how it is shown, and what a typed name means (`AccountID`, `AccountNames`) | shared | done |
+| `queue`: show and change it (`QueueCommand`, `QueueChange`), and switch after an answer (`QueueSwitch`) | subcommand | done |
+| The question at a break (`queue-ask`, `QueueAskHook`, `Stop`), and what Claude is told about it (`QueueHints`; next prompt, session start, rate limit) | hook | done |
+| Looks of a queue that goes on without an answer (`queue-step`, `QueueAgent`): launchd starts one, and it ends by itself | subcommand, launchd | done |
 | `switch-at`: one switch to a named account at a given usage (`SwitchAt`, `SwitchDecision`, `AccountSwitcher`) | subcommand | done |
-| `switch-at --background`: keeps it running outside the session as a one-shot LaunchAgent (`SwitchAgent`) | subcommand, launchd | done |
-| `switch-at --account … --account …`: a plan of several switches in order (`SwitchPlan`, `PlanDecision`, `PlanProgress`, `SwitchPlanRun`) | subcommand, launchd | done |
-| Limit errors in the session logs, which decide whether an account at 100% is left (`LimitErrors`, `LimitErrorSearch`); read only by a running switch or plan | subcommand | done |
-| Rules, open questions and losses of a proposed plan (`PlanProposal`, `PlanOutlook`); shown by `--dry-run` | subcommand | done |
-| A question about a running plan, handed over once at a session start or prompt (`PlanQuestion`) | hook | done |
-| `plan-rules`: the user's own rules for plans, as local notes (`RecordedRules`) | subcommand | done |
-| How a registered switch or plan ended, shown once at the next session start (`EndReports`) | hook | done |
+| `switch-at --background`: a queue of two accounts that goes round once and asks nothing (`SwitchAtQueue`) | subcommand, launchd | done |
+| What 0.7.0 and older registered, reached through its own program (`OldRegistration`) | subcommand | done |
+| Limit errors in the session logs, which decide whether an account at 100% is left (`LimitErrors`, `LimitErrorSearch`); read only by `switch-at` and a queue that goes on | subcommand | done |
+| `plan-rules`: the user's own rules for the queue, as local notes (`RecordedRules`) | subcommand | done |
+| How a switch in advance or a queue ended, shown once at the next session start (`EndReports`) | hook | done |
 | The notice of a switch, for running sessions (`SwitchNotice`, `SwitchNoticeHook`; `switch-notice` after tool calls, `pending-hint` before a prompt) | hook | done |
 | Waking a main session that the limit of the account that was left stopped (`StoppedSession`, `WakeUp`, `SessionInbox`; `stop-failure` starts `wait-for-switch`) | hook, background process | done |
 | Estimate of when the active account runs out (`UsageTracker`; `usage-update` reads the session logs in its own process) | hook, mcp, subcommand | done |
@@ -32,21 +35,33 @@ All entry points are subcommands of one Swift binary (`Sources/`), reached throu
 ## Boundaries
 
 - Never reimplement cswap's switching or ranking; call its JSON interface.
-- Never switch accounts without the user's agreement. For `switch-at`, that means the user named the target account and the threshold in the conversation. For a plan, it means the user confirmed the whole plan, with its end time. The program never changes the accounts or their order; `PlanQuestion` only asks.
-- `PlanDecision.decide` is a pure function of the plan, its stored progress, one reading and the time. Keep it that way, and let nothing but cswap's usage and reset times and the logged limit errors reach it: no projection decides a switch.
-- 100% means that the limit was reached, not the percentage that is shown. An account is left at 100% only with at least 99% reported and a limit error whose reset is that of the same window. Both are needed: two accounts can reset at the same time, and sessions keep the old login for about 30 seconds after a switch, so errors of the first two minutes after a plan's switch are not counted either. `SwitchDecision` uses the same `PlanDecision.state`, so there is one rule for both.
-- An account at 99% or more is never switched to, whatever `--at` says (`LeaveCondition.fullFrom`).
-- A single switch stores nothing: the date of its LaunchAgent file tells from when on limit errors count.
-- A recorded rule is never agreement to a plan. `RecordedRulesTests` checks that nothing but the command line reads them.
-- `PlanOutlook` compares orders for the user, from reported usage and reset times only. It never reaches `PlanDecision`.
-- An account is left at the reset stored in `PlanProgress.resets`, because after a reset cswap reports the next one.
-- `--replace` stops the running plan first and restarts it if anything fails. Two watchers must never run at once.
-- A plan stores an attempt before it runs `cswap switch`. That is how it tells its own switch from a manual one after a crash.
-- Only `AccountSwitcher` runs `cswap switch`; `ReaderTests` scans the sources for it. No hook starts `switch-at`, and no MCP tool switches.
-- A registration starts the program of the version that wrote it, until it ends. `--status`, `--cancel` and `--replace` of a newer version read its arguments and its `*.plan.json`, so both must keep working.
+- Never switch accounts without the user's agreement: an answer to the question, a queue that the user set to go on without an answer, or a target and threshold that the user named for `switch-at`. A recorded rule is none of these. `RecordedRulesTests` checks that nothing but the command line reads them.
+- The program never changes the accounts of the queue. It changes their order only when a week resets at the expected time (the account goes to the end). Any other new order is a question.
+- Two accounts can have one email address. Compare, store and look up accounts by `AccountID` (email address and organization), with `isSame`, `matching` or `one`, never by `email` or number. A missing organization (older cswap, older file) fits any; an empty one is the personal account. `SameEmailTests` covers this.
+- Show an account with `AccountNames.name`, never its organization, and put `shellWord` around a name in a command. Look up what the user or Claude typed once, with `AccountNames.find`, and keep the `AccountID`: a name that is looked up again can mean another account. `find(shown:)` refuses a number whose account has changed since the queue was shown.
+- `Queue` and its extensions are pure functions of the stored queue, one reading and the time. Keep them that way, and let nothing but cswap's usage and reset times and the logged limit errors reach them: no projection decides a question or a switch.
+- Every way to change the queue goes through `QueueSwitch`, under one lock, and is stored before it is shown. The command and the MCP tool share that code. An MCP tool that switches must not exist.
+- A list of accounts that was read without the lock can be older than the queue. Take `QueueSwitch.updater()` before the read; it drops the list when the queue has changed. Before a switch, read with the lock.
+- `QueueRandomTests` checks the rules above with random sequences. Give it a new step when the queue learns something new, and run it with `CSWAP_RANDOM_SEQUENCES=2000` after a change to `QueueLook`, `QueueReasons` or `QueueSwitch`.
+- A prompt does not say who wrote it. `PromptOrigin` is the one place that recognises messages of other sessions, agents and this plugin by their first words; check them when Claude Code changes. A text that asks for the user's answer, also the proposal after a rate limit, waits for a prompt that is not one of these. Other prompts can have come in between, so such a text says when the question was shown, and not that it was the last answer.
+- A text that tells Claude how to carry out an agreement comes from `QueueText.howTo`: for a queue that goes on it names the tool with the dialog, and the command only for a client without one. While the queue is paused, a new order needs no dialog and starts no switch, so the texts about it promise neither.
+- A question is claimed in the file before it is shown, so that of several sessions one asks. Keep that order: a question that nobody sees is better than eight.
+- The `Stop` hook asks only when its input has `background_tasks` and `session_crons`, both empty. It answers with `systemMessage` alone, because anything else makes Claude go on.
+- `queue-ask` runs after every answer of every session. The lines at the top of the wrapper decide with files and builtins of the shell. The date of `next-look` is the time of the next look; `QueueStore` removes the file when no look is needed. Measure after a change.
+- `queue.json` is in the Claude config folder and not in the plugin's data, because the user looks at it. A file that cannot be read or that a newer version wrote is never overwritten.
+- 100% means that the limit was reached, not the percentage that is shown. An account is left at 100% only with at least 99% reported and a limit error whose reset is that of the same window. Both are needed: two accounts can reset at the same time, and sessions keep the old login for about 30 seconds after a switch, so errors of the first two minutes after a switch are not counted either. `LeaveRule` is the one place for this; `SwitchDecision` and the queue use it.
+- An account is never switched to when it is full (99%). One at the percentage at which it would be left again is not offered, and not taken by a queue that goes on without an answer; `LeaveRule.takesBelow` is the one place for this. When a queue waits for answers, the user's own choice of such an account counts (`Queue.refusal`). `Queue.asksAt` is the one place for the percentages of the week at which the queue asks.
+- Every switch has a line in the history before `cswap switch` runs, and that line says what is known: `confirmed` (cswap reported it, or the target was seen in use), without `confirmed` nobody knows, and a switch that failed for certain has no line. `AccountSwitcher.attempt` keeps it true, for the queue and for `switch-at` in a terminal, and stores cswap's answer before it reads the list. `SwitchRecord.explains` is the one place that decides whether a change of the account comes from a switch: at any age when it is confirmed, for ten minutes from its start when nobody knows. Do not add a second rule or a second place for the result.
+- `switch-at` in a terminal decides again from a list that it read with the lock.
+- `cswap switch` gets the number from the list that was just read, because cswap refuses an email address of two accounts and a number can change. The check afterwards compares the identity.
+- `history.jsonl` also counts for the limits on frequent switches (`QueueStore.recentSwitches`), because it outlasts `queue stop`. One attempt gives one line (`SwitchRecord.isSame`), and a new attempt takes the place of the one before that has not worked. A switch counts from its start until its result is known.
+- Only `AccountSwitcher` runs `cswap switch`; `ReaderTests` scans the sources for it, and only `SwitchAt` and `QueueSwitch` may use it.
+- The LaunchAgent of the queue names the program of one version. `usage-update` moves it to the running version, so a look must work with a queue that another version stored; `Queue.currentFormat` guards this. launchd has one job per user, and not per Claude config folder: `QueueAgent` leaves a job alone that is not of its own folder.
+- A registration of 0.7.0 or older starts its own program until it ends. Only that program knows its files, so `--status` and `--cancel` go through it, and only if it lies in the plugin's data. launchd can still have the job when its file is gone, so `OldRegistration` asks launchd too, and says that nothing is registered only when launchd says so.
 - `${CLAUDE_PLUGIN_DATA}/bin` belongs to 0.6.0 and older: their open sessions replace the program there, and their registrations start it. Never read, write or remove it.
 - When the wrapper makes a new file in a version folder, add it to `ProgramVersions.remove`, or no old version is removed any more. Never let the clean-up run at a prompt.
-- Never try `--background` out under the default label. Set `CSWAP_CONNECTOR_AGENT_LABEL` and put a fake `cswap` first on `PATH`.
+- A change through the MCP server after which the queue can switch by itself needs the user's yes in a dialog, unless it could do so before and can do no more now (`QueueText.agreement`, `MCPServer.changeQueue`). So `resume`, another account, another order and a lower percentage ask; removing an account and a higher percentage do not. Since protocol revision 2026-07-28 the client repeats the call with the answer; an older client gets a request during the call. `QueueConsentTests` covers both. Do not hold the lock while the dialog is open.
+- Never try `--background` or `queue rules --go-on` out under the default label. Set `CSWAP_CONNECTOR_AGENT_LABEL` and put a fake `cswap` first on `PATH`.
 - Failed switches are spaced out by `RetryWait` (1, 2, 5, then every 10 minutes), because frequent switching can get accounts flagged. Never retry a switch at every read. For the same reason, tests and manual checks never run a real switch; see the root `CLAUDE.md`.
 - The estimate is for display. `UsageEstimateTests` checks that no deciding file names it.
 - `SessionLogReader` is the only code that sees session logs. For the estimate it passes on a time, a hash and a number. For a limit error it passes the text to `LimitErrors`, which keeps only the reset time it names. Never store or print anything else from them, also not in an error message.
@@ -60,7 +75,7 @@ All entry points are subcommands of one Swift binary (`Sources/`), reached throu
 - Before you change the method, bins or bandwidths of `UsagePace`, run `replay-evaluation`. Publish only relative errors, never your own totals or dates.
 - Kernel regression and GCV come from `StatSwiftNonparametricRegression`. Do not copy them here. When its revision changes, check `THIRD-PARTY-NOTICES.md`.
 - No dependency from claude-hot-limit on this plugin (limiter integration is claude-hot-limit#43).
-- Fail open: missing cswap, errors, timeouts or a `schemaVersion` mismatch produce at most one line, never a blocked session. `switch-at` and `plan-rules` are not hooks: they have their own exit codes, and the wrapper exits 7 for them instead of 0.
+- Fail open: missing cswap, errors, timeouts or a `schemaVersion` mismatch produce at most one line, never a blocked session. `queue`, `switch-at` and `plan-rules` are not hooks: they have their own exit codes, and the wrapper exits 7 for them instead of 0.
 
 ## Development
 

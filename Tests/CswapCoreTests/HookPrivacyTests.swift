@@ -5,7 +5,7 @@ import Testing
 /// What a hook gets must not reach the arguments or the environment of a process that it starts:
 /// every user of the Mac can read arguments, and what a program inherits it passes on.
 struct HookPrivacyTests {
-    let root = temporaryDirectory()
+    let root = programFolder()
 
     private func executable(_ name: String, _ body: String) throws -> String {
         let file = root.appendingPathComponent(name)
@@ -70,5 +70,53 @@ struct HookPrivacyTests {
         let line = try #require(waiting.first)
         #expect(!line.contains("secret"))
         if let process = pid_t(line.split(separator: " ")[0]) { kill(process, SIGTERM) }
+    }
+
+    /// From the command to the question to the switch, with the built program and scripts named `cswap` and `claude`.
+    @Test func `The question at a break shows neither the token nor the input to other programs or files`() throws {
+        let list = { (active: String) in queueList(active: active, [a: 85, b: 40], resets: [a: Date() + 4 * 86400, b: Date() + 5 * 86400], missing: [c]) }
+        try list(a).write(to: root.appendingPathComponent("list"), atomically: true, encoding: .utf8)
+        try list(b).write(to: root.appendingPathComponent("after"), atomically: true, encoding: .utf8)
+        let record = #"echo "$*" >> "\#(root.path)/seen"; env >> "\#(root.path)/seen""#
+        _ = try executable("cswap", """
+        \(record)
+        cd "\(root.path)" || exit 9
+        case "$1" in
+          list) if [ -f switched ]; then cat after; else cat list; fi ;;
+          switch) touch switched; echo '{"schemaVersion":1,"switched":true}' ;;
+          *) exit 99 ;;
+        esac
+        """)
+        _ = try executable("claude", "\(record)\necho '[{\"sessionId\":\"s1\",\"status\":\"busy\"},{\"sessionId\":\"s2\",\"status\":\"busy\"}]'")
+
+        func run(_ arguments: [String], input: String = "") throws -> String {
+            let process = Process(), stdin = Pipe(), out = Pipe()
+            process.executableURL = MCPTests.binary
+            process.arguments = arguments
+            process.environment = ["PATH": "\(root.path):/usr/bin:/bin", "HOME": root.path, "CLAUDE_PLUGIN_DATA": root.appendingPathComponent("data").path,
+                                   "CSWAP_CONNECTOR_AGENT_LABEL": "com.example.unused", "CLAUDE_CODE_MESSAGING_TOKEN": "secret-token"]
+            process.standardInput = stdin
+            process.standardOutput = out
+            try process.run()
+            stdin.fileHandleForWriting.write(Data(input.utf8))
+            try stdin.fileHandleForWriting.close()
+            let data = out.fileHandleForReading.readDataToEndOfFile()
+            process.waitUntilExit()
+            #expect(process.terminationStatus == 0, "\(arguments)")
+            return String(decoding: data, as: UTF8.self)
+        }
+        #expect(try run(["queue", "set", a, b]).contains("After:"))
+        let input = #"{"session_id":"s1","background_tasks":[],"session_crons":[],"last_assistant_message":"secret-answer","prompt":"secret-prompt"}"#
+        let shown = try run(["queue-ask"], input: input)
+        #expect(shown.contains("systemMessage") && shown.contains("1 other session is working"))
+        #expect(try run(["queue-ask"], input: input).isEmpty)
+        #expect(try run(["pending-hint"], input: input).contains("queue switch \(b)"))
+        #expect(try run(["queue", "switch", b]).hasPrefix("switched: \(b)"))
+        #expect(try run(["queue", "show"]).contains("\(a) -> \(b)"))
+
+        #expect(text("seen").components(separatedBy: "switch 2 --json").count == 2)
+        let files = try #require(FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil)?.allObjects as? [URL])
+        #expect(files.contains { $0.lastPathComponent == "history.jsonl" })
+        for file in files { #expect((try? String(contentsOf: file, encoding: .utf8))?.contains("secret") != true, "\(file.lastPathComponent)") }
     }
 }

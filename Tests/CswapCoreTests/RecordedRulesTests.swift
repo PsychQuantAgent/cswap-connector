@@ -9,18 +9,20 @@ struct RecordedRulesTests {
 
     var time: String { SwitchAt.timestamp(start) }
 
+    // spectra-scenario: plan-rules / A rule with options / Read for the next proposal
     @Test func `A rule with options is stored in the user's words and shown back`() {
         #expect(run("--list").line == "no rules are recorded")
         let added = run("--add", "keep b for  Mondays", "--account", b, "--at", "90", "--after-reset", "end")
         #expect(added.exit == .switched)
-        #expect(added.line == "recorded: 1. keep b for Mondays [carried out with: --account b@example.com --at 90 --after-reset end, recorded \(time)]")
+        #expect(added.line == "recorded: 1. keep b for Mondays [stands for: --account b@example.com --at 90 --after-reset end, which Claude reads before it proposes a queue; recorded \(time)]")
         #expect(run("--add", "use all of it", "--rules", "use-everything-up").line.hasPrefix("recorded: 2. "))
         #expect(run("--list").line.split(separator: "\n").count == 2)
     }
 
-    @Test func `A rule the program cannot carry out is a note, and says so`() {
+    // spectra-scenario: plan-rules / A rule without an option / Only the words
+    @Test func `A rule without options is its words`() {
         #expect(run("--add", "never switch during a meeting").line
-            == "recorded: 1. never switch during a meeting [note only: the program cannot carry this out, recorded \(time)]")
+            == "recorded: 1. never switch during a meeting [recorded \(time)]")
     }
 
     @Test func `Rules can be removed, and numbers are not used again`() {
@@ -56,8 +58,9 @@ struct RecordedRulesTests {
         #expect(run("--list").line.split(separator: "\n").count == 8)
     }
 
-    /// A stored rule must never be taken as agreement to a plan.
-    @Test func `Nothing that runs a plan reads the recorded rules`() throws {
+    /// A stored rule must never be taken as agreement to a queue.
+    // spectra-scenario: plan-rules / There is a queue / Only the command itself reads them
+    @Test func `Nothing that sets a queue or switches reads the recorded rules`() throws {
         let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Sources")
         let users = try FileManager.default.subpathsOfDirectory(atPath: sources.path).filter { $0.hasSuffix(".swift") }.filter {

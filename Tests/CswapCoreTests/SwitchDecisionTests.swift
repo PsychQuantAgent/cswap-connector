@@ -6,7 +6,7 @@ struct SwitchDecisionTests {
     let until = start + 6 * 3600
 
     func decide(_ json: String, at: Double = 99, errors: LimitErrors? = nil, now: Date = start) -> SwitchDecision {
-        SwitchDecision.decide(accounts: accounts(json), from: from, to: to, at: .usage(at), errors: errors, until: until, now: now)
+        SwitchDecision.decide(accounts: accounts(json), from: AccountID(from), to: AccountID(to), at: LeaveRule(percent: at, exact: true), errors: errors, until: until, now: now)
     }
 
     func decide(_ a: Row, _ b: Row = Row(email: to, seven: 5)) -> SwitchDecision {
@@ -27,7 +27,7 @@ struct SwitchDecisionTests {
             #expect(decide(usage(shown), at: 100, errors: error) == .switchNow)
         }
         #expect(decide(usage(98.9), at: 100, errors: error) == .wait)
-        #expect(decide(usage(100, active: third), at: 100, errors: error) == .stop(.activeChanged(third)))
+        #expect(decide(usage(100, active: third), at: 100, errors: error) == .stop(.activeChanged(AccountID(third))))
         #expect(decide(usage(100), at: 100, errors: error, now: until) == .stop(.untilPassed))
     }
 
@@ -87,7 +87,7 @@ struct SwitchDecisionTests {
 
     @Test(arguments: [to, third])
     func `Another active account stops`(active: String) {
-        #expect(decide(usage(100, active: active)) == .stop(.activeChanged(active)))
+        #expect(decide(usage(100, active: active)) == .stop(.activeChanged(AccountID(active))))
     }
 
     @Test func `No active account waits`() {

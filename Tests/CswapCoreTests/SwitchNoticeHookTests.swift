@@ -147,6 +147,7 @@ struct SwitchNoticeHookTests {
         #expect(hook.secondStart(input(prompt: continuation), now: reset) != nil)
     }
 
+    // spectra-scenario: switch-notice / Proposed, then switched / Before, just after and long after
     @Test func `A proposal from before the switch is dropped, one from after it stays`() throws {
         for (after, kept) in [(-600.0, false), (60, false), (600, true)] {
             let (r, _) = reader(auto: .result(0, Fixture.text("dryrun_switch.jsonl")))

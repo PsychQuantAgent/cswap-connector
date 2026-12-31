@@ -7,9 +7,11 @@ struct ProgramVersionsTests {
     let root = temporaryDirectory()
     var data: URL { root.appendingPathComponent("data") }
     var launchAgents: URL { root.appendingPathComponent("LaunchAgents") }
-    var agent: SwitchAgent {
-        SwitchAgent(label: "com.example.versions", launchAgents: launchAgents, dataRoot: data, runner: FakeLaunchctl(), uid: 501, sleep: { _ in })
+    let environment = [QueueAgent.labelVariable: "com.example.versions"]
+    var agent: QueueAgent {
+        QueueAgent(dataRoot: data, environment: environment, binary: nil, cswap: nil, launchAgents: launchAgents, runner: FakeLaunchctl(), uid: 501, sleep: { _ in })
     }
+    var old: OldRegistration { OldRegistration(dataRoot: data, environment: environment, launchAgents: launchAgents, runner: FakeLaunchctl(), uid: 501) }
     let day: TimeInterval = 86400
 
     func path(_ version: String) -> URL { data.appendingPathComponent("versions/\(version)") }
@@ -39,7 +41,7 @@ struct ProgramVersionsTests {
 
     @discardableResult
     func cleanUp(running: Set<String>? = ["/bin/sh"]) -> [String] {
-        ProgramVersions(agent: agent, running: { running }).removeUnused()
+        ProgramVersions(agent: agent, old: old, running: { running }).removeUnused()
     }
 
     @Test func `A version is removed after 14 days without use`() throws {
@@ -77,12 +79,13 @@ struct ProgramVersionsTests {
 
     // MARK: - Used
 
+    // spectra-scenario: program-install / A registration that runs longer than 14 days / Kept while it is registered
     @Test func `A registered version stays, under every label, until its registration is gone`() throws {
         for version in ["0.7.0", "0.8.0", "0.9.0"] { try install(version, used: 100) }
         try register("com.example.versions", program("0.7.0").path)
         try register("com.example.another", program("0.8.0").path)
         #expect(cleanUp() == ["0.9.0"])
-        try FileManager.default.removeItem(at: agent.plistURL)
+        try FileManager.default.removeItem(at: old.plistURL)
         #expect(cleanUp() == ["0.7.0"])
         #expect(exists("0.8.0"))
     }
@@ -96,7 +99,7 @@ struct ProgramVersionsTests {
     /// The wrapper sets the date before it starts the program.
     @Test func `A version that is started during the clean-up stays`() throws {
         try install("0.7.0", used: 100)
-        let removed = ProgramVersions(agent: agent, running: {
+        let removed = ProgramVersions(agent: agent, old: old, running: {
             try? date(path("0.7.0").appendingPathComponent("last-used"), 0)
             return ["/bin/sh"]
         }).removeUnused()
@@ -149,13 +152,15 @@ struct ProgramVersionsTests {
         #expect(cleanUp().isEmpty)
     }
 
-    /// `--replace` puts the old registration back when the new one fails, so it is not gone before the lock is free.
+    /// 0.7.0 holds this lock while it changes its registration.
     @Test(arguments: ["com.example.versions", "com.example.another"])
     func `Nothing goes while a registration is being changed`(label: String) throws {
         try install("0.7.0", used: 100)
         let file = open(data.appendingPathComponent("\(label).lock").path, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
         try #require(flock(file, LOCK_EX) == 0)
         #expect(cleanUp().isEmpty)
+        // Closing alone is not enough while another test starts a process, which has a copy of the file until its program runs.
+        flock(file, LOCK_UN)
         close(file)
         #expect(cleanUp() == ["0.7.0"])
     }

@@ -34,7 +34,7 @@ public enum UsageReading: Equatable, Sendable {
 public enum SwitchDecision: Equatable, Sendable {
     public enum Stop: Equatable, Sendable {
         case untilPassed
-        case activeChanged(String)
+        case activeChanged(AccountID)
         case targetUnavailable(UsageReading)
     }
 
@@ -46,22 +46,39 @@ public enum SwitchDecision: Equatable, Sendable {
     case switchNow
     case stop(Stop)
 
-    public static func decide(accounts: [Account], from: String, to: String, at condition: LeaveCondition, errors: LimitErrors?, until: Date, now: Date) -> SwitchDecision {
+    static func decide(accounts: [Account], from: AccountID, to: AccountID, at rule: LeaveRule, errors: LimitErrors?, until: Date, now: Date) -> SwitchDecision {
         if now >= until { return .stop(.untilPassed) }
         // No active account means cswap could not tell, not that someone switched.
-        guard let active = accounts.first(where: { $0.active == true }) else { return .wait }
-        guard active.email == from else { return .stop(.activeChanged(active.email)) }
-        switch PlanDecision.state(condition, active, reset: nil, errors: errors, now) {
+        guard let active = accounts.active else { return .wait }
+        guard active.id.isSame(as: from) else { return .stop(.activeChanged(active.id)) }
+        switch rule.state(active, errors: errors, now) {
         case .notMet: return .wait
         case .limitNotReached: return .waitForLimit
         case .met: break
         }
 
-        let account = accounts.first { $0.email == to }
+        let account = accounts.one(to)
         let target = UsageReading(account, now: now)
         switch target {
-        case .known(let pct): return pct < condition.fullFrom ? .switchNow : .stop(.targetUnavailable(target))
+        case .known(let pct): return pct < rule.takesBelow ? .switchNow : .stop(.targetUnavailable(target))
         case .outdated, .unknown: return account == nil ? .stop(.targetUnavailable(target)) : .waitForTarget
         }
+    }
+}
+
+extension SwitchDecision {
+    /// Why nothing was switched when the end time passed. `last` is the decision then, without the end time, or nil when cswap
+    /// could not be read. `why` says what else stood in the way.
+    static func overdue(_ until: Date, _ last: SwitchDecision?, from: String, to: String, at rule: LeaveRule, because why: String? = nil) -> String {
+        let reached = "\(from) had reached \(rule.text)"
+        let reason = switch last {
+        case nil: "and cswap could not be read at the end"
+        case .wait?, .waitForLimit?, .stop(.untilPassed)?: "before \(from) reached \(rule.text)"
+        case .waitForTarget?: "while the usage of \(to) was unknown"
+        case .switchNow?: "before the switch was possible, although \(reached)\(why.map { ": \($0)" } ?? "")"
+        case .stop(.targetUnavailable(let target))?: "after \(reached), but \(to) is at \(target.text)"
+        case .stop(.activeChanged)?: "and \(from) was not in use any more"
+        }
+        return "not switched: \(SwitchAt.timestamp(until)) passed \(reason)"
     }
 }

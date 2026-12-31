@@ -5,7 +5,7 @@ import Testing
 /// Drives the built `cswap-connector mcp` binary over stdio, with a fake `cswap` on PATH.
 @Suite(.serialized)
 final class MCPTests {
-    let dir = temporaryDirectory()
+    let dir = programFolder()
 
     static var binary: URL {
         URL(fileURLWithPath: #filePath)
@@ -94,8 +94,8 @@ final class MCPTests {
         return responses
     }
 
-    func call(_ id: Int, _ name: String) -> [String: Any] {
-        ["jsonrpc": "2.0", "id": id, "method": "tools/call", "params": ["name": name, "arguments": [:] as [String: Any]]]
+    func call(_ id: Int, _ name: String, _ arguments: [String: Any] = [:]) -> [String: Any] {
+        ["jsonrpc": "2.0", "id": id, "method": "tools/call", "params": ["name": name, "arguments": arguments]]
     }
 
     func texts(_ response: [String: Any]?) throws -> (texts: [String], isError: Bool) {
@@ -103,20 +103,6 @@ final class MCPTests {
         let content = try #require(result["content"] as? [[String: Any]])
         #expect(content.allSatisfy { $0["type"] as? String == "text" })
         return (content.compactMap { $0["text"] as? String }, (result["isError"] as? Bool) ?? false)
-    }
-
-    // spec-example: usage-mcp-tools / exact tool list
-    @Test func `Tool list has exactly the three read-only tools`() throws {
-        try installFakeCswap()
-        let responses = try exchange([["jsonrpc": "2.0", "id": 1, "method": "tools/list"]])
-        let result = try #require(responses[1]?["result"] as? [String: Any])
-        let tools = try #require(result["tools"] as? [[String: Any]])
-        #expect(Set(tools.compactMap { $0["name"] as? String }) == ["cswap_usage", "cswap_switch_preview", "cswap_settings"])
-        #expect(tools.count == 3)
-        for tool in tools {
-            let schema = try #require(tool["inputSchema"] as? [String: Any])
-            #expect((schema["required"] as? [String] ?? []).isEmpty)
-        }
     }
 
     // spec-example: usage-mcp-tools / three accounts through cswap_usage
@@ -139,7 +125,7 @@ final class MCPTests {
         #expect(responses[2]?["result"] != nil)
     }
 
-    // spec-example: usage-mcp-tools / a proposed switch to account 2
+    // spectra-scenario: usage-mcp-tools / Preview proposes without switching / The commands have the number
     @Test func `Switch preview proposes without switching`() throws {
         try installFakeCswap()
         let (out, isError) = try texts(exchange([call(1, "cswap_switch_preview")])[1])
@@ -147,8 +133,8 @@ final class MCPTests {
         let text = try #require(out.first)
         #expect(text.hasPrefix("switch\n"))
         #expect(text.contains("account 2 (b@example.com)"))
-        #expect(text.contains("cswap switch b@example.com"))
-        #expect(text.contains("cswap run b@example.com"))
+        #expect(text.contains("cswap switch 2"))
+        #expect(text.contains("cswap run 2"))
         #expect(text.hasSuffix("Switching happens only after the user agrees."))
         // The only cswap call was the dry run: nothing that could switch accounts.
         let calls = try String(contentsOf: callLog, encoding: .utf8).split(separator: "\n").map(String.init)

@@ -15,7 +15,7 @@ struct StoppedSession: Codable, Equatable {
     /// Whether `notice` tells of leaving the account whose limit stopped this session: it names the same window and reset.
     /// After a switch, sessions go on with the old login for a while, so the stop can be a little later than the switch.
     func stopped(byLeft notice: SwitchNotice) -> Bool {
-        at <= notice.at + PlanProgress.oldLogin
+        at <= notice.at + SwitchNotice.oldLogin
             && (Self.same(limits.weekly, notice.limits.weekly) || Self.same(limits.session, notice.limits.session))
     }
 
@@ -65,7 +65,7 @@ struct WakeUp {
 
     /// Two minutes, until no session uses the old login any more. Then five more minutes over which the sessions are
     /// spread: each one sends its whole conversation again, and together they would load the new account at one moment.
-    static func randomDelay() -> TimeInterval { PlanProgress.oldLogin + .random(in: 0...300) }
+    static func randomDelay() -> TimeInterval { SwitchNotice.oldLogin + .random(in: 0...300) }
 
     let stopped: StoppedSession.Store
     let notices: NoticeStore
@@ -82,7 +82,7 @@ struct WakeUp {
               now() < reset - LimitErrors.tolerance {
             let current = notices.current()
             // The account whose limit stopped the session is in use again, so going on would fail.
-            if let left = wake?.notice.from, current?.to == left { wake = nil }
+            if let left = wake?.notice, current?.led(to: left.fromAccount ?? AccountID(email: left.from)) == true { wake = nil }
             if wake == nil, let current, session.stopped(byLeft: current) { wake = (current, now() + delay) }
             let left = wake.map { $0.at.timeIntervalSince(now()) } ?? .infinity
             if let wake, left <= 0 {

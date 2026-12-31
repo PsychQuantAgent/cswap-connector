@@ -8,12 +8,20 @@ public enum ReaderFailure: Error, Equatable, Sendable {
     case unsupportedSchema(String)
     case unsupportedPlatform
 
+    /// Another try can work.
+    var mayPass: Bool {
+        switch self {
+        case .timedOut, .cswapError: true
+        default: false
+        }
+    }
+
     public var message: String {
         switch self {
         case .cswapNotFound:
             return "cswap not found; install claude-swap to see account usage"
         case .cswapError(let detail):
-            return "cswap error: \(singleLine(detail))"
+            return "cswap error: \(CleanText.line(detail))"
         case .timedOut:
             return "cswap did not answer within 5 s"
         case .unsupportedSchema(let version):
@@ -40,8 +48,8 @@ enum Invocation: CaseIterable {
 
 /// Runs cswap's read-only commands. Nothing here changes cswap's state.
 public struct Reader: Sendable {
-    /// The plugin's only cswap invocations, apart from the one switch that
-    /// `switch-at` makes. `ReaderTests` scans the sources for any other.
+    /// The plugin's only cswap invocations, apart from one `cswap switch` in a file
+    /// of its own. `ReaderTests` scans the sources for any other.
     public static let listArguments = ["list", "--json"]
     public static let dryRunArguments = ["auto", "--once", "--dry-run", "--json"]
     public static let configArguments = ["config", "list", "--json"]
@@ -50,6 +58,8 @@ public struct Reader: Sendable {
     let runner: CommandRunner
     let executable: String
     let platformSupported: Bool
+    /// When all reads together must have ended. nil: each has its own `timeout`.
+    private var deadline: Date?
     /// Gets every account list that was read, for the estimate. It has no way to change what the caller decides.
     let onRead: @Sendable ([Account]) -> Void
 
@@ -69,6 +79,13 @@ public struct Reader: Sendable {
         #endif
     }
 
+    /// The same reader, whose reads take no more than these seconds together.
+    func within(_ seconds: TimeInterval) -> Reader {
+        var next = self
+        next.deadline = Date() + seconds
+        return next
+    }
+
     // MARK: - cswap list
 
     public func accounts() -> Result<[Account], ReaderFailure> {
@@ -81,6 +98,13 @@ public struct Reader: Sendable {
         }
     }
 
+    /// Tries once more when the first try fails and another one can work: 5 more seconds at most.
+    func accountsTwice() -> Result<[Account], ReaderFailure> {
+        let first = accounts()
+        if case .failure(let failure) = first, failure.mayPass { return accounts() }
+        return first
+    }
+
     /// Runs a command that prints one JSON object and returns its bytes once the
     /// schema version, the error payload and the exit code have been checked.
     func payload(_ invocation: Invocation) -> Result<Data, ReaderFailure> {
@@ -88,7 +112,8 @@ public struct Reader: Sendable {
         case .failure(let failure):
             return .failure(failure)
         case .success(let result):
-            let data = result.stdout
+            // The values of settings are passed on as they are; `SettingsBlock` keeps each on its line.
+            let data = invocation == .config ? result.stdout : CleanText.json(result.stdout)
             guard let envelope = try? JSONDecoder().decode(Envelope.self, from: data) else {
                 return .failure(result.exitCode == 0
                     ? .cswapError("output was not JSON")
@@ -115,7 +140,7 @@ public struct Reader: Sendable {
             var events: [AutoEvent] = []
             var errorMessage: String?
             for line in lines {
-                let data = Data(line.utf8)
+                let data = CleanText.json(Data(line.utf8))
                 guard let envelope = try? JSONDecoder().decode(Envelope.self, from: data) else { continue }
                 if let failure = schemaFailure(envelope.schemaVersion) { return .failure(failure) }
                 if let error = envelope.error { errorMessage = error.message }
@@ -138,8 +163,10 @@ public struct Reader: Sendable {
 
     private func invoke(_ invocation: Invocation) -> Result<CommandResult, ReaderFailure> {
         guard platformSupported else { return .failure(.unsupportedPlatform) }
+        let time = min(deadline?.timeIntervalSinceNow ?? Self.timeout, Self.timeout)
+        guard time > 0 else { return .failure(.timedOut) }
         do {
-            return .success(try runner.run(executable, invocation.arguments, timeout: Self.timeout))
+            return .success(try runner.run(executable, invocation.arguments, timeout: time))
         } catch CommandFailure.notFound {
             return .failure(.cswapNotFound)
         } catch CommandFailure.timedOut {

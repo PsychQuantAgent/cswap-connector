@@ -20,6 +20,16 @@ public struct EndReports: Sendable {
     var url: URL { root.appendingPathComponent("\(prefix).txt") }
     var hasCurrent: Bool { FileManager.default.fileExists(atPath: url.path) }
 
+    /// The report of a run that ends now. One that nobody has seen stays beside it, and after a crash the same one is not repeated.
+    func add(_ text: String) {
+        guard (try? String(contentsOf: url, encoding: .utf8)) != text else { return }
+        setAside()
+        write(text)
+    }
+
+    /// The run goes on, because its end could not be stored.
+    func takeBack() { unlink(url.path) }
+
     /// Keeps the first report of a run: one that is started again after its end knows less.
     func write(_ text: String) {
         guard !hasCurrent else { return }

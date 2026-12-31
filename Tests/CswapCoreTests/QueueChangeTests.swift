@@ -1,0 +1,209 @@
+import Foundation
+import Testing
+@testable import CswapCore
+
+/// The `queue` command.
+struct QueueChangeTests {
+    let h = QueueHarness()
+
+    @discardableResult
+    func run(_ line: String) -> SwitchAtOutcome {
+        h.subject.run(line.split(separator: " ").map { ["a": a, "b": b, "c": c][String($0)] ?? String($0) })
+    }
+
+    // spectra-scenario: account-queue / One account is added / Placed by its reset
+    @Test func `An account without a place goes where its reset puts it`() {
+        run("set a c")
+        let outcome = run("add b")
+        #expect(outcome.exit == .switched)
+        #expect(h.queue?.emails == [a, b, c])
+        #expect(outcome.line.contains("Before:") && outcome.line.contains("After:"))
+    }
+
+    // spectra-scenario: account-queue / Two accounts reset together / Both are named
+    @Test func `Accounts that reset together are named`() {
+        h.resets[c] = resetOf[b]! + 1200
+        #expect(run("set a b c").line.contains("\(b) and \(c) reset at about the same time"))
+    }
+
+    // spectra-scenario: account-queue / The new order after an extra reset / The proposed order is set
+    @Test func `Setting the proposed order ends the question`() {
+        run("set a b c")
+        run("rules --ask-at 70")
+        h.resets[c] = start + 86400
+        h.pass(minutes: 11)
+        _ = h.breakLine()
+        #expect(h.queue?.newOrder != nil)
+        #expect(run("set c a b").exit == .switched)
+        #expect(h.queue?.emails == [c, a, b])
+        #expect(h.queue?.newOrder == nil && h.queue?.rules.askAt == 70)
+        #expect(h.breakLine() != nil, "the quota of c expires soon")
+    }
+
+    // spectra-scenario: account-queue / A dry run / Nothing is written
+    @Test func `A dry run stores nothing`() {
+        let outcome = run("set a b --dry-run")
+        #expect(outcome.exit == .switched && outcome.line.contains("1. \(a)") && outcome.line.contains("nothing is stored"))
+        #expect(!FileManager.default.fileExists(atPath: h.store.folder.path))
+        run("set a b c")
+        let before = h.queue
+        for line in ["set b a --dry-run", "remove c --dry-run", "move c 1 --dry-run", "rules --go-on --dry-run"] { #expect(run(line).exit == .switched, "\(line)") }
+        #expect(h.queue == before && !h.agent.isRegistered)
+    }
+
+    // spectra-scenario: account-queue / cswap does not answer / The stored usage with its time
+    @Test func `Without cswap the stored usage is shown with its time`() {
+        run("set a b")
+        let read = QueueText.format(start, "HH:mm")
+        h.pass(minutes: 6)
+        h.readable = false
+        let outcome = run("show")
+        #expect(outcome.exit == .switched)
+        #expect(outcome.line.contains("\(a)  account 1  in use  50% left") && outcome.line.contains("\(b)  account 2  60% left") && outcome.line.contains("Rules: asks at 80%"))
+        #expect(outcome.line.contains("Usage as of \(read); it cannot be read now: cswap did not answer"))
+        #expect(outcome.line.contains("<- next"))
+    }
+
+    @Test func `Stored usage from before a reset is not shown as if it were current`() {
+        h.resets[b] = start + 2 * 3600
+        run("set b a")
+        h.readable = false
+        h.pass(minutes: 3 * 60)
+        let line = run("show").line
+        #expect(line.contains("\(b)  account 2  has reset since then") && !line.contains("60% left") && !line.contains("<- next"))
+        h.pass(minutes: 30 * 60)
+        #expect(run("show").line.contains("Usage as of \(QueueText.time(start, now: h.clock));"))
+    }
+
+    // spectra-scenario: account-queue / No queue / How to begin
+    @Test func `Without a queue it says how to set one`() {
+        let outcome = run("show")
+        #expect(outcome.exit == .switched && outcome.line.contains("`queue set"))
+        #expect(h.reads == 0)
+        for line in ["add b", "pause", "resume", "stop", "rules --wait"] { #expect(run(line).exit == .badArguments, "\(line)") }
+        #expect(!FileManager.default.fileExists(atPath: h.store.folder.path))
+    }
+
+    @Test func `What is shown`() {
+        run("set a b c")
+        run("switch b")
+        h.used[b] = 85
+        h.pass(minutes: 11)
+        _ = h.breakLine()
+        h.pass(minutes: 1)
+        let text = run("show").line
+        #expect(text.hasPrefix("Queue: running, switches only after your answer. Usage as of "))
+        #expect(text.contains("\n> 2. \(b)  account 2  in use  15% left  resets "))
+        #expect(text.contains("\n  1. \(a)  account 1  50% left  resets \(QueueText.time(resetOf[a]!, now: h.clock))  <- next"))
+        #expect(text.contains("Open question since "))
+        #expect(text.contains("Next question: \(b) at 95%"))
+        #expect(text.contains("Last switches: ") && text.contains("\(a) -> \(b)"))
+        #expect(!text.contains("  passed over"))
+    }
+
+    // spectra-scenario: account-queue / The place is not the number / Account 3 comes first
+    @Test func `The number for a command is shown beside the place`() {
+        run("set c a b")
+        let text = run("show").line
+        #expect(text.contains(" 1. \(c)  account 3  ") && text.contains("> 2. \(a)  account 1  in use") && text.contains(" 3. \(b)  account 2  "), "\(text)")
+        run("stop")
+        h.shareOneEmail(teamPlan: "Max 20x")
+        run("set 3 1 2")
+        let same = run("show").line
+        #expect(same.contains(" 1. \(a) (account 3)  "), "\(same)")
+        #expect(same.components(separatedBy: "account 3").count == 2 && same.contains("  account 2  "), "\(same)")
+    }
+
+    // spectra-scenario: account-queue / Read a moment ago / Four minutes and six
+    @Test func `Usage of the last five minutes is not read again`() {
+        run("set a b")
+        h.pass(minutes: 4)
+        run("show")
+        #expect(h.reads == 1)
+        h.pass(minutes: 2)
+        run("show")
+        #expect(h.reads == 2)
+    }
+
+    @Test func `Adding, moving and removing`() {
+        run("set a b")
+        #expect(run("add c --at 1").exit == .switched)
+        #expect(h.queue?.emails == [c, a, b])
+        run("move c 3")
+        #expect(h.queue?.emails == [a, b, c])
+        run("remove b")
+        #expect(h.queue?.emails == [a, c])
+    }
+
+    @Test(arguments: [
+        ("set a", "two or more"), ("set a a", "named twice"), ("set b c", "\(a) is in use and must be in the queue"), ("set a nobody@example.com", "is not in `cswap list`"),
+        ("add b", "in the queue already"), ("add c --at 4", "from 1 to 3"), ("remove a", "in use"), ("remove b", "needs two accounts"), ("remove c", "not in the queue"),
+        ("move b 3", "from 1 to 2"), ("move c 1", "not in the queue"), ("set a b --once", "already"), ("rules", "at least one rule"), ("rules --ask-at 39", "from 40 to 99"),
+        ("rules --leave-at 99.95", "from 40 to 99.9, or 100"), ("rules --go-on --wait", "cannot be combined"), ("rules --ask-at x", "needs a percentage"),
+        ("move b", "its new place"), ("add", "needs one account"), ("add c --at one", "must be a place"), ("switch", "needs one account"), ("set a b --at 3", "does not know --at"),
+        ("pause now", "needs nothing else"), ("", "say what to do"), ("jump", "does not know `jump`"),
+    ])
+    func `Wrong input changes nothing`(line: String, error: String) {
+        run("set a b")
+        let before = h.queue
+        let outcome = run(line)
+        #expect(outcome.exit == .badArguments)
+        #expect(outcome.line.contains(error), "\(outcome.line)")
+        #expect(h.queue?.emails == before?.emails && h.queue?.rules == before?.rules && h.queue?.state == .running)
+    }
+
+    @Test func `Pause and resume`() {
+        h.used[a] = 85
+        run("set a b")
+        run("pause")
+        #expect(h.queue?.state == .paused)
+        #expect(h.breakLine() == nil)
+        #expect(run("set b a").line.contains("still paused"))
+        #expect(run("resume").exit == .switched)
+        #expect(h.breakLine() != nil)
+        h.active = c
+        h.pass(minutes: 1)
+        let outcome = run("resume")
+        #expect(outcome.exit == .badArguments && outcome.line.contains("queue add \(c)"))
+        run("add c")
+        #expect(run("resume").exit == .switched)
+        #expect(h.queue?.inUse.stored == c && h.queue?.state == .running)
+    }
+
+    @Test func `A higher percentage asks again only when it is reached`() {
+        h.used[a] = 82
+        run("set a b")
+        #expect(h.breakLine() != nil)
+        run("rules --ask-at 90")
+        #expect(h.breakLine() == nil)
+        h.used[a] = 91
+        h.pass(minutes: 11)
+        #expect(h.breakLine() != nil)
+    }
+
+    @Test func `Going on is said in plain words, and stop ends everything`() {
+        run("set a b")
+        #expect(run("rules --go-on").line.contains(QueueText.goesOn(LeaveRule(percent: 98))))
+        #expect(h.agent.isRegistered)
+        #expect(run("stop").line.hasSuffix("After:\nNo queue."))
+        #expect(!h.agent.isRegistered && h.store.read() == .none)
+        #expect(h.switches.isEmpty)
+    }
+
+    @Test func `Without cswap only the changes that need it are refused`() {
+        run("set a b c")
+        h.readable = false
+        #expect(run("set b a").exit == .cannotRead)
+        #expect(run("resume").exit == .cannotRead)
+        #expect(run("move c 1").exit == .switched)
+        #expect(run("rules --ask-at 70").exit == .switched)
+        #expect(run("pause").exit == .switched)
+        #expect(run("stop").exit == .switched)
+    }
+
+    /// Never the switch itself: another process may hold the lock for as long as `cswap switch` takes.
+    @Test func `A change waits for another process and then gives up`() {
+        run("set a b")
+        #expect(h.store.withLock(waiting: 0) { h.store.withLock(waiting: 0) { true } } == .some(nil))
+    }
+}

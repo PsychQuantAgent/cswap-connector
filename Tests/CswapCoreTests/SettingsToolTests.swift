@@ -79,7 +79,7 @@ extension MCPTests {
         let (_, isError) = try texts(exchange([call(1, "cswap_settings")])[1])
         #expect(!isError)
         let entries = UsageStore(root: dir.appendingPathComponent(".claude/plugins/data/cswap-connector")).readings().entries
-        #expect(entries.map(\.email) == ["a@example.com"])
+        #expect(entries.map(\.id.email) == ["a@example.com"])
         #expect(entries.map(\.sevenDay?.pct) == [40])
     }
 

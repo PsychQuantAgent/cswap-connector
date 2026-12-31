@@ -16,7 +16,7 @@ struct UsageEstimate: Equatable {
         let outcome: Outcome
     }
 
-    let email: String
+    let account: AccountID
     let windows: [Window]
     /// The percentage rose more than the logs of this Mac explain.
     let missesUse: Bool
@@ -34,8 +34,8 @@ struct UsageEstimate: Equatable {
             guard window.pct < 100 else { return (Window(kind: kind, outcome: .full), false) }
             guard let log, let until = log.until, now.timeIntervalSince(until) <= oldestPace, let pace = log.pace,
                   let stretch = UsageCalibration.stretches(readings, kind).last,
-                  let perPercent = UsageCalibration.unitsPerPercent(readings, log, entry.email, kind)
-                    ?? log.calibration[UsageCalibration.key(entry.email, kind)]
+                  let perPercent = UsageCalibration.unitsPerPercent(readings, log, entry.id, kind)
+                    ?? log.calibration[UsageCalibration.key(entry.id, kind)]
             else { return (Window(kind: kind, outcome: .notEnoughData), false) }
 
             // What was used since the last change is still hidden in the percentage, but it is less than 1%.
@@ -48,7 +48,7 @@ struct UsageEstimate: Equatable {
             return (Window(kind: kind, outcome: outcome), missing)
         }
         guard !results.isEmpty else { return nil }
-        return UsageEstimate(email: entry.email, windows: results.map(\.0), missesUse: results.contains(where: \.1))
+        return UsageEstimate(account: entry.id, windows: results.map(\.0), missesUse: results.contains(where: \.1))
     }
 
     private static func project(_ left: Double, _ pace: UsagePace, from now: Date, reset: Date) -> Outcome {

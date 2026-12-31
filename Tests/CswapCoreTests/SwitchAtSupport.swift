@@ -9,6 +9,7 @@ let start = ISO8601DateFormatter().date(from: "2026-12-28T08:00:00+08:00")!
 let weeklyReset = "2026-12-28T14:00:00+08:00"
 
 /// One account row in the shape `cswap list --json` prints.
+/// `email` can have the organization after a space, as `AccountID` stores it: two accounts can share an email address.
 struct Row {
     var email: String
     var five: Double?
@@ -17,17 +18,25 @@ struct Row {
     var status = "ok"
     var fiveResets = "2026-12-28T12:00:00+08:00"
     var sevenResets: String? = weeklyReset
+    var plan: String?
+    var alias: String?
 
     var json: [String: Any] {
         var usage: [String: Any] = [:]
-        if let five { usage["fiveHour"] = ["pct": five, "resetsAt": fiveResets] }
+        // cswap leaves the time out while a window has not begun.
+        if let five { usage["fiveHour"] = fiveResets.isEmpty ? ["pct": five] : ["pct": five, "resetsAt": fiveResets] as [String: Any] }
         if let seven {
             var window: [String: Any] = ["pct": seven]
             if let sevenResets { window["resetsAt"] = sevenResets }
             usage["sevenDay"] = window
         }
         if let scoped { usage["scoped"] = [["name": "Fable", "pct": scoped]] }
-        return ["email": email, "usageStatus": status, status == "ok" ? "usage" : "lastGoodUsage": usage]
+        let id = email.split(separator: " ", maxSplits: 1).map(String.init)
+        var row: [String: Any] = ["email": id[0], "usageStatus": status, status == "ok" ? "usage" : "lastGoodUsage": usage]
+        if id.count > 1 { row["organizationUuid"] = id[1] }
+        if let plan { row["plan"] = ["label": plan] }
+        if let alias { row["alias"] = alias }
+        return row
     }
 }
 
@@ -64,6 +73,11 @@ final class ScriptedCswap: CommandRunner, @unchecked Sendable {
         self.onSwitch = onSwitch
     }
 
+    /// Answers `before` to every `list` until that many switches were made, and `after` from then on.
+    func lists(until count: Int, _ before: String, then after: String) {
+        onRead = { [unowned self] in lists = [.result(0, switches.count < count ? before : after)] }
+    }
+
     var switches: [[String]] { calls.filter { $0.first != "list" } }
     var reads: Int { calls.count - switches.count }
 
@@ -96,6 +110,8 @@ final class SwitchAtHarness {
     /// Claude Code's session logs. Empty until `stop`.
     let logs = FakeLogs()
     private(set) lazy var limits = LimitErrorSearch(folder: logs.folder)
+    /// The switches of the queue and of `switch-at`. Empty.
+    let store = QueueStore(folder: temporaryDirectory().appendingPathComponent(".cswap"))
 
     init(_ cswap: ScriptedCswap) {
         self.cswap = cswap
@@ -121,6 +137,7 @@ final class SwitchAtHarness {
             now: { self.clock },
             sleep: { self.sleeps.append($0); self.clock += $0 },
             log: { self.lines.append($0) },
+            store: store,
             announce: { self.notices.append($0) }
         )
     }

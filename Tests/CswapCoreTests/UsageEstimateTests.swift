@@ -53,7 +53,7 @@ struct UsageReadingsTests {
 
     @Test func `Old entries are dropped`() {
         let readings = adding(adding(UsageReadings(), usage(50), 0), usage(5, active: to).replacingOccurrences(of: "2026-12-28T14", with: "2027-02-28T14"), 9 * 24 * 60)
-        #expect(readings.entries.map(\.email) == [b])
+        #expect(readings.entries.map(\.id.stored) == [b])
     }
 
     @Test func `Readings from several processes are all kept`() {
@@ -78,7 +78,7 @@ struct UsageEstimateTests {
 
     @Test func `Units per percent come from the use between changes`() throws {
         let line = calibrated()
-        let units = try #require(UsageCalibration.unitsPerPercent(line.readings, line.log, a, .sevenDay))
+        let units = try #require(UsageCalibration.unitsPerPercent(line.readings, line.log, AccountID(a), .sevenDay))
         #expect(abs(units - 60) < 0.5)
     }
 
@@ -112,7 +112,7 @@ struct UsageEstimateTests {
         line.read(0, 95)
         #expect(line.outcome() == .notEnoughData)
         #expect(line.estimate?.text { _ in "T" } == "estimate: 7d not enough data yet")
-        line.log.calibration = [UsageCalibration.key(a, .sevenDay): 60]
+        line.log.calibration = [UsageCalibration.key(AccountID(a), .sevenDay): 60]
         guard case .reaches = line.outcome() else { Issue.record("no time"); return }
     }
 
@@ -120,7 +120,7 @@ struct UsageEstimateTests {
         var line = Timeline()
         for (minutes, pct, email) in [(300.0, 50.0, a), (240, 51, a), (200, 10, b), (150, 51, a), (100, 53, a)] { line.read(minutes, pct, email) }
         #expect(UsageCalibration.stretches(line.readings, .sevenDay).map(\.changes.count) == [1, 0, 1])
-        #expect(UsageCalibration.unitsPerPercent(line.readings, line.log, a, .sevenDay) == nil)
+        #expect(UsageCalibration.unitsPerPercent(line.readings, line.log, AccountID(a), .sevenDay) == nil)
 
         line = Timeline()
         line.read(300, 98)
@@ -135,10 +135,32 @@ struct UsageEstimateTests {
         #expect(UsageCalibration.stretches(line.readings, .sevenDay).map(\.changes.count) == [0, 0])
     }
 
+    // spectra-scenario: account-identity / The estimate / Two keys
+    @Test func `Two accounts with one email address are measured apart`() throws {
+        var line = Timeline()
+        for (minutes, pct, key) in [(600.0, 50.0, aHome), (500, 51, aHome), (400, 52, aHome), (300, 60, aTeam), (200, 65, aTeam), (100, 70, aTeam)] { line.read(minutes, pct, key) }
+        #expect(UsageCalibration.stretches(line.readings, .sevenDay).map(\.changes.count) == [2, 2])
+        let all = UsageCalibration.all(line.readings, line.log)
+        let home = try #require(all[UsageCalibration.key(AccountID(aHome), .sevenDay)]), team = try #require(all[UsageCalibration.key(AccountID(aTeam), .sevenDay)])
+        #expect(abs(home - 100) < 2 && abs(team - 20) < 1)
+        #expect(line.estimate?.account == AccountID(aTeam))
+    }
+
+    @Test func `Readings from before take over the identity, unless two accounts have the email address`() {
+        func add(_ keys: [String]) -> [String] {
+            let before = adding(UsageReadings(), usage(50), 0)
+            let list = listJSON(active: keys[0], keys.map { Row(email: $0, seven: 50) })
+            return adding(before, list, 1).entries.map(\.id.stored)
+        }
+        func adding(_ readings: UsageReadings, _ json: String, _ minutes: Double) -> UsageReadings { readings.adding(accounts(json), now: start + minutes * 60) }
+        #expect(add([aHome, b]) == [aHome])
+        #expect(add([aHome, aTeam]) == [a, aHome])
+    }
+
     @Test func `Changes outside the counted time are not used`() {
         var line = calibrated()
         line.log = UsageLog().starting(at: line.now + 47.5 * 3600).complete(until: line.now)
-        #expect(UsageCalibration.unitsPerPercent(line.readings, line.log, a, .sevenDay) == nil)
+        #expect(UsageCalibration.unitsPerPercent(line.readings, line.log, AccountID(a), .sevenDay) == nil)
     }
 
     @Test func `A percentage that rises without local use is pointed out`() {
@@ -163,7 +185,7 @@ struct UsageEstimateTests {
     @Test func `No use now means not before the reset`() {
         #expect(Timeline(perMinute: 0).log.pace == UsagePace(rate: 0, error: 0))
         var line = Timeline(perMinute: 0)
-        line.log.calibration = [UsageCalibration.key(a, .sevenDay): 60]
+        line.log.calibration = [UsageCalibration.key(AccountID(a), .sevenDay): 60]
         line.read(0, 95)
         #expect(line.outcome() == .notBeforeReset(earliest: nil))
     }
@@ -207,7 +229,7 @@ struct UsageEstimateTests {
     @Test func `The block shows it below the account in use only`() {
         let line = calibrated()
         let block = AccountsBlock(timeZone: taipei)
-        let shown = { (active: String?) in block.render(accounts(planUsage(active: active, [95, 5, 5])), estimate: line.estimate).split(separator: "\n") }
+        let shown = { (active: String?) in block.render(accounts(queueList(active: active, [a: 95])), estimate: line.estimate).split(separator: "\n") }
         #expect(shown(a).count == 5)
         #expect(shown(a)[2].hasPrefix("    estimate: 7d reaches 100% about 12-29 "))
         #expect(shown(b).count == 4)
@@ -215,10 +237,11 @@ struct UsageEstimateTests {
     }
 
     /// The estimate must never reach what decides or carries out a switch.
+    // spectra-scenario: usage-estimate / A queue goes on without an answer / What decides does not know the estimate
     @Test func `Nothing that decides a switch knows the estimate`() throws {
         let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Sources/CswapCore")
-        for file in ["SwitchDecision", "SwitchAt", "SwitchAtOptions", "SwitchPlan", "PlanDecision", "PlanProgress", "SwitchPlanRun", "AccountSwitcher", "RetryWait", "AgentJob", "PlanOutlook", "PlanProposal", "PlanQuestion", "RecordedRules", "LimitErrors"] {
+        for file in ["SwitchDecision", "SwitchAt", "SwitchAtOptions", "AccountSwitcher", "RetryWait", "LeaveRule", "Queue", "QueueLook", "QueueReasons", "QueueSwitch", "QueueChange", "QueueStore", "QueueAgent", "SwitchAtQueue", "RecordedRules", "LimitErrors"] {
             let text = try String(contentsOf: sources.appendingPathComponent("\(file).swift"), encoding: .utf8)
             for name in ["UsageEstimate", "UsagePace", "UsageTracker", "UsageStore", "UsageLog", "UsageCalibration", "onRead"] {
                 #expect(!text.contains(name), "\(name) in \(file).swift")
@@ -239,6 +262,14 @@ struct UsageEstimateTests {
         #expect(waits.all == [UsageTracker.hookWait])
         _ = tracker.estimate(quick: false) {}
         #expect(waits.all == [UsageTracker.hookWait, UsageTracker.toolWait])
+    }
+
+    // spectra-scenario: switch-at / Another account is in use / Its estimate is left out
+    @Test func `The status has only the estimate of its own account`() {
+        let tracker = UsageTracker(root: temporaryDirectory()) { { _ in } }
+        tracker.record(accounts(listJSON(active: from, [Row(email: from, seven: 50, sevenResets: SwitchAt.timestamp(Date() + 86400)), Row(email: to)])))
+        #expect(tracker.statusLine(AccountID(from), "x")?.hasPrefix("x: ") == true)
+        #expect(tracker.statusLine(AccountID(to), "x") == nil)
     }
 
     final class Waits: @unchecked Sendable {

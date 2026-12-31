@@ -15,7 +15,7 @@ public struct AccountsBlock: Sendable {
     func render(_ accounts: [Account], estimate: UsageEstimate?) -> String {
         ([Self.header] + accounts.flatMap { account in
             // The last recorded account is another one when the usage of the active one cannot be read.
-            let shown = account.active == true && estimate?.email == account.email ? estimate : nil
+            let shown = account.active == true ? estimate.flatMap { $0.account.isSame(as: account.id) ? $0 : nil } : nil
             return [line(for: account)] + (shown.map { ["    \($0.text(format))"] } ?? [])
         }).joined(separator: "\n")
     }
@@ -60,17 +60,18 @@ public struct AccountsBlock: Sendable {
     }
 
     static func formatPercent(_ value: Double) -> String {
-        value.rounded() == value ? "\(Int(value))%" : String(format: "%.1f%%", value)
+        String(format: value.rounded() == value ? "%.0f%%" : "%.1f%%", value)
     }
 
     /// cswap writes ISO-8601 with up to microsecond fractions and an offset;
     /// fractions are dropped (display precision is minutes).
     static func parseDate(_ text: String) -> Date? {
-        let trimmed = text.replacingOccurrences(of: #"\.\d+"#, with: "", options: .regularExpression)
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime]
-        return formatter.date(from: trimmed)
+        let trimmed = text.contains(".") ? text.replacingOccurrences(of: #"\.\d+"#, with: "", options: .regularExpression) : text
+        return dates.date(from: trimmed)
     }
+
+    /// Making one takes far longer than using it. It may be used by several threads, and is never changed.
+    private nonisolated(unsafe) static let dates = ISO8601DateFormatter()
 }
 
 extension Account {

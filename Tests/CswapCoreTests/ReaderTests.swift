@@ -97,13 +97,13 @@ struct ReaderTests {
     }
 
     // spec-example: cswap-reader / a line break in cswap's message
-    @Test func `A line break in cswap's message stays on one line`() {
+    @Test func `A line break in cswap's message becomes a space`() {
         let (r, _) = reader(list: .result(1, #"{"schemaVersion":1,"error":{"message":"first\nsecond"}}"#))
         guard case .failure(let failure) = r.accounts() else {
             Issue.record("expected a failure")
             return
         }
-        #expect(failure.message == #"cswap error: first\u000asecond"#)
+        #expect(failure.message == "cswap error: first second")
     }
 
     // spec-example: cswap-reader / outcomes
@@ -140,9 +140,11 @@ struct ReaderTests {
         for file in files {
             #expect(try Self.violations(in: String(contentsOf: file, encoding: .utf8), file: file.lastPathComponent) == [])
         }
-        // One place each: `Reader` and the switcher run cswap, `SwitchAgent` runs launchctl.
+        // `Reader` and the switcher run cswap, each in one place. The others run launchctl, an old version of this program, and claude.
         let texts = try Dictionary(files.map { ($0.lastPathComponent, try String(contentsOf: $0, encoding: .utf8)) }, uniquingKeysWith: +)
-        #expect(try Self.occurrences(of: #"[Rr]unner(\(\))?\.run\("#, in: texts) == ["Reader.swift": 1, Self.switchingFile: 1, "SwitchAgent.swift": 1])
+        #expect(try Self.occurrences(of: #"[Rr]unner(\(\))?\.run\("#, in: texts) == [
+            "Reader.swift": 1, Self.switchingFile: 1, "Launchctl.swift": 1, "OldRegistration.swift": 1, "QueueAskHook.swift": 1,
+        ])
         #expect(try Self.occurrences(of: #"Process\(\)"#, in: texts) == ["CommandRunner.swift": 1])
     }
 
@@ -173,6 +175,7 @@ struct ReaderTests {
         #expect(try Self.violations(in: source, file: "Reader.swift").isEmpty == !rejected)
     }
 
+    // spectra-scenario: cswap-reader / Switch invocation in another file
     @Test func `The guard catches a switch call in any other file`() throws {
         let call = #"try runner.run("cswap", ["switch", email, "--json"], timeout: 5)"#
         #expect(try Self.violations(in: call, file: Self.switchingFile) == [])
@@ -189,19 +192,28 @@ struct ReaderTests {
         }
     }
 
+    // spectra-scenario: switch-at / Hooks and MCP tools never switch / Only two files may switch
     @Test func `The guard keeps the switcher out of the hooks and the MCP server`() throws {
         let use = "AccountSwitcher().switchTo(email)"
-        for file in ["Tools.swift", "MCPServer.swift", "Hooks.swift", "Reader.swift", "SwitchAgent.swift"] {
+        for file in ["Tools.swift", "MCPServer.swift", "Hooks.swift", "Reader.swift", "QueueTools.swift", "QueueAskHook.swift", "QueueCommand.swift", "main.swift"] {
             #expect(try Self.violations(in: use, file: file).count == 1, "\(file)")
         }
         #expect(try Self.violations(in: use, file: "SwitchAt.swift") == [])
-        #expect(try Self.violations(in: "SwitchAgent(label: label)", file: "Hooks.swift").count == 1)
+        #expect(try Self.violations(in: use, file: "QueueSwitch.swift") == [])
+        #expect(try Self.violations(in: "QueueAgent(dataRoot: root)", file: "Hooks.swift").count == 1)
+        for call in ["queue.answer(email)", "queue.runStep()", "queue.step()", "queueSwitch().run(arguments)", "queue.register(options)"] {
+            for file in ["MCPServer.swift", "QueueTools.swift", "QueueAskHook.swift", "Hooks.swift"] {
+                #expect(try Self.violations(in: call, file: file).count == 1, "\(call) in \(file)")
+            }
+        }
     }
 
     /// The only file that may build a `cswap switch` argument list, and the files that may use its type.
     static let switchingFile = "AccountSwitcher.swift"
-    static let agentUsers = ["SwitchAgent.swift", "main.swift"]
-    static let switcherUsers = [switchingFile, "SwitchAt.swift", "main.swift"]
+    static let agentUsers = ["QueueAgent.swift", "QueueSwitch.swift"]
+    static let switcherUsers = [switchingFile, "SwitchAt.swift", "QueueSwitch.swift"]
+    /// Hooks and tools show and ask. None of them may call what switches, or what makes a later switch possible without the user's request.
+    static let neverSwitch = ["MCPServer.swift", "QueueTools.swift", "QueueAskHook.swift", "Hooks.swift", "Tools.swift"]
 
     /// What a source file does that could change cswap's state without being allowed to.
     static func violations(in text: String, file: String) throws -> [String] {
@@ -210,7 +222,9 @@ struct ReaderTests {
         let switches = text.matches(of: try Regex(#"\["# + gap + #""switch""#)).count
         if switches > (file == switchingFile ? 1 : 0) { found.append("\(file) builds a cswap switch argument list") }
         if text.contains("--force") { found.append("\(file) mentions --force") }
-        if text.contains("SwitchAgent("), !agentUsers.contains(file) { found.append("\(file) uses SwitchAgent") }
+        if text.contains("QueueAgent("), !agentUsers.contains(file) { found.append("\(file) uses QueueAgent") }
+        let carriesOut = try Regex(#"\.(answer|runStep|step|advance|register)\(|ueue(Switch\(\))?\.run\("#)
+        if neverSwitch.contains(file), text.firstMatch(of: carriesOut) != nil { found.append("\(file) carries out a switch") }
         if text.contains("AccountSwitcher"), !switcherUsers.contains(file) { found.append("\(file) uses AccountSwitcher") }
         return found
     }
