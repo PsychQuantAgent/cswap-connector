@@ -1,7 +1,7 @@
 {
   "name": "cswap-connector",
   "description": "Shows claude-swap (cswap) account usage to Claude at session start and proposes account switches. Keeps a queue of accounts and asks when it is time to switch. Switches only as the user decided: after an answer, or as set up in advance. Requires cswap.",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "author": {
     "name": "Che Cheng"
   }

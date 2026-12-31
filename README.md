@@ -3,7 +3,7 @@
 A Claude Code plugin that connects to [claude-swap](https://github.com/realiti4/claude-swap) (`cswap`), a multi-account switcher for Claude Code subscriptions.
 
 - **At session start**, Claude sees which account is active and how much 5-hour, weekly and per-model quota each account has left, with reset times, and an estimate of when the active account runs out.
-- **Mid-session**, Claude can re-check through three read-only MCP tools: `cswap_usage`, `cswap_switch_preview`, and `cswap_settings`, which shows cswap's own auto-switch settings, such as its thresholds, and which accounts are disabled. `cswap_settings` needs a version newer than 0.7.0.
+- **Mid-session**, Claude can re-check through three read-only MCP tools: `cswap_usage`, `cswap_switch_preview`, and `cswap_settings`, which shows cswap's own auto-switch settings, such as its thresholds, and which accounts are disabled. `cswap_settings` came with 0.8.0.
 - **When you use several accounts in turn**, a queue keeps their order. It asks you when it is time to switch, and you can see and change it at any time through MCP or a command.
 - **After a rate-limit failure**, you get one desktop notification per session, and Claude proposes the next account of the queue on your next message. Without a queue it is the account that cswap's own strategy would choose, if there is one.
 - **When you ask for it**, Claude can set up one switch in advance: "when this account reaches 99%, switch to b@example.com". After such a switch or one of the queue, running sessions learn about it, and sessions that the old account's limit stopped go on.
