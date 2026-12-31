@@ -524,7 +524,7 @@ struct AccountLimitTests {
         #expect((try? h.store.readLimits().get().accounts)?.map(\.account.stored) == [c])
         run("set a b c")
         let line = run("show").line
-        #expect(line.contains("limit 60%, 100% from Wed 08:00, only this week"), "\(line)")
+        #expect(line.contains("limit 60%, 100% from \(QueueText.time(h.clock + 3 * day - hour, now: h.clock)), only this week"), "\(line)")
     }
 
     @Test func `An ended limit for a week does not count any more`() throws {
