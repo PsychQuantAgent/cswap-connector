@@ -17,7 +17,7 @@ extension Queue {
         // No active account means that cswap could not tell, not that someone switched.
         if let active = list.active?.id {
             // It is known that the attempt worked, so another account is in use because someone has changed it after that.
-            if let attempt = next.attempt, line?.confirmed != nil, !list.uses(attempt.to) { next.inUse = attempt.to }
+            if let attempt = next.attempt, line?.confirmed != nil, !active.isSame(as: attempt.to) { next.inUse = attempt.to }
             if !active.isSame(as: next.inUse) {
                 if let attempt = next.attempt, let line, line.explains(now), list.uses(attempt.to) {
                     made = attempt

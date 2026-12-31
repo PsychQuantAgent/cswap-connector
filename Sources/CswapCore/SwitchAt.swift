@@ -257,7 +257,7 @@ public struct SwitchAt {
     private func outcome(of start: Start?, _ accounts: [Account], _ options: SwitchAtOptions) -> SwitchAtOutcome? {
         let line = start?.line
         guard accounts.uses(options.toID) else {
-            guard line?.confirmed != nil, let active = accounts.active?.id else { return nil }
+            guard line?.confirmed != nil, let active = accounts.active?.id, !active.isSame(as: options.toID) else { return nil }
             return SwitchAtOutcome(exit: .activeChanged, line: "switched, but then \(QueueText.byHand(options.to, AccountNames(accounts).name(active)))")
         }
         guard let line, line.confirmed == nil else { return switched(options, start) }

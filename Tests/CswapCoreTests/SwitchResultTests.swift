@@ -125,6 +125,71 @@ struct SwitchResultTests {
         #expect(h.history.count == 1 && h.history[0].confirmed == start && !h.history[0].why.contains("not known"))
     }
 
+    // MARK: - The target is listed without its organization
+
+    /// b is in use, `cswap switch` to the first account works, and the list after it cannot be read.
+    /// Then that account is listed without the organization that is known, so it can be another one.
+    func unclearAfter(_ body: () -> Void) {
+        h.keys = [aHome, b]
+        h.active = b
+        h.used = [aHome: 20, b: 96]
+        h.onMoment = { if $0 == .switched { h.readable = false } }
+        body()
+        h.onMoment = { _ in }
+        #expect(h.switches == [aHome] && h.history.last?.confirmed == h.clock)
+        h.readable = true
+        h.keys = [a, b]
+        h.active = a
+        h.used = [a: 20, b: 96]
+        h.pass(minutes: 5)
+    }
+
+    /// Five days later both have a new week, and the first account is nearly used up.
+    func daysLater() {
+        h.pass(minutes: 5 * 1440)
+        h.keys = [aHome, b]
+        h.active = aHome
+        h.used = [aHome: 99, b: 5]
+        h.resets = [aHome: h.clock + 2 * 86400, b: h.clock + 6 * 86400]
+        h.subject.runStep()
+    }
+
+    @Test func `A queue pauses when it is not certain that the target is in use`() {
+        unclearAfter {
+            h.set { $0.rules.goOnWithoutAnswer = true }
+            #expect(h.subject.answer("1").exit == .switchFailed)
+        }
+        h.subject.note(h.list)
+        #expect(h.queue?.state == .paused)
+        daysLater()
+        #expect(h.switches == [aHome])
+    }
+
+    @Test func `The background switch never goes back when it is not certain that the target is in use`() {
+        unclearAfter {
+            let named = SwitchAtOptions(from: "2", to: "1", at: 95, until: start + 6 * 86400, interval: 60, dryRun: false)
+            #expect(h.subject.register(try! named.resolved(in: h.list).get()).exit == .switched)
+        }
+        h.subject.runStep()
+        #expect(h.queue?.state == .ended)
+        daysLater()
+        #expect(h.switches == [aHome])
+    }
+
+    @Test func `switch-at in a terminal does not say that someone went from an account to itself`() {
+        h.keys = [aHome, b]
+        h.active = b
+        h.used = [aHome: 20, b: 99]
+        h.onMoment = {
+            guard $0 == .listing else { return }
+            h.readable = h.reads != 3
+            if h.reads == 4 { h.keys = [a, b]; h.active = a }
+        }
+        let outcome = SwitchAt(reader: h.reader, switcher: AccountSwitcher(runner: h), now: { h.clock }, sleep: { h.clock += $0 }, log: { lines.all.append($0) }, store: h.store)
+            .run(SwitchAtOptions(from: "2", to: "1", at: 98, until: start + 86400, interval: 60, dryRun: false), limits: LimitErrorSearch(folder: h.logs.folder))
+        #expect(outcome.exit == .activeChanged && !outcome.line.contains("by hand") && h.switches == [aHome], "\(outcome.line)")
+    }
+
     // MARK: - switch-at in the background
 
     func register(until: Date) -> SwitchAtOutcome {
