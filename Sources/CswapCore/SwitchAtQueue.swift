@@ -41,9 +41,8 @@ extension QueueSwitch {
 
             // The first look here, so that it is known at once whether the switch was due already.
             queue = advance(queue, before: nil, accounts)
-            if queue.state == .ended { return SwitchAtOutcome(exit: .switched, line: "ended at once: \(queue.stopped?.text ?? "")") }
-            // The last change is this one now, and `switch-at --cancel` takes it back.
-            if var limits = try? store.readLimits().get(), limits.last != nil { limits.last = nil; _ = store.save(limits) }
+            // Only a switch that was made leaves one account. Otherwise nothing has changed, and `undo` is for the change before.
+            if queue.state == .ended { return SwitchAtOutcome(exit: .switched, line: "ended at once: \(queue.stopped?.text ?? "")" + (queue.accounts.count == 1 ? forgetLastChange() : "")) }
             // The file of an ended queue can still be there.
             guard store.queue?.edition == queue.edition else { return SwitchAtOutcome(exit: .agentFailed, line: "nothing is registered, because the switch cannot be stored") }
             if let error = agent.register(every: options.interval) {
@@ -54,8 +53,15 @@ extension QueueSwitch {
                 let left = store.remove() ? nil : "it is still stored, so end it with `switch-at --cancel`"
                 return SwitchAtOutcome(exit: .agentFailed, line: [error, tried, left].compactMap(\.self).joined(separator: "; "))
             }
-            return SwitchAtOutcome(exit: .switched, line: "registered: " + SwitchAt.announcement(options.with(interval: max(options.interval, QueueAgent.shortest)), options.until ?? now()))
+            return SwitchAtOutcome(exit: .switched, line: "registered: " + SwitchAt.announcement(options.with(interval: max(options.interval, QueueAgent.shortest)), options.until ?? now()) + forgetLastChange())
         } ?? Self.busy
+    }
+
+    /// The last change is this switch now, and `undo` is not for it. Returns what has to be said when that cannot be stored.
+    private func forgetLastChange() -> String {
+        guard var limits = try? store.readLimits().get(), limits.last != nil else { return "" }
+        limits.last = nil
+        return store.save(limits).map { ". But `queue undo` can still bring back what was there before, because \(store.limitsFile.path) cannot be written: \($0)" } ?? ""
     }
 
     public func status(estimate: (_ account: AccountID, _ name: String) -> String? = { _, _ in nil }) -> String {

@@ -140,6 +140,8 @@ public struct Queue: Codable, Equatable, Sendable {
     func isInUse(_ entry: Entry) -> Bool { entry.id.isSame(as: inUse) }
     /// The entry of the account in use. nil after a switch by hand to an account that is not in the queue.
     var current: Entry? { index(of: inUse).map { accounts[$0] } }
+    /// The weekly reset of an account of cswap, as far as this queue knows it.
+    func reset(of id: AccountID) -> Date? { index(of: id).flatMap { accounts[$0].resetsAt } ?? names.listed(id)?.resetsAt }
     /// Set up by `switch-at`, which has its own commands.
     var isSingleSwitch: Bool { rules.exact == true }
     /// Whether launchd has to start looks.
@@ -149,9 +151,9 @@ public struct Queue: Codable, Equatable, Sendable {
     /// A queue that has ended leaves a report for the next session start instead.
     var untold: Notice? { state == .ended ? nil : [stopped, newOrder].compactMap { $0 }.first { !$0.told } }
 
-    /// The first account that can be taken by itself.
+    /// The first account that can be taken by itself. One that has ended takes none.
     func next(_ now: Date) -> Entry? {
-        accounts.first { !isInUse($0) && obstacle(of: $0, now) == nil }
+        state == .ended ? nil : accounts.first { !isInUse($0) && obstacle(of: $0, now) == nil }
     }
 
     /// Why the queue does not offer this account by itself, or nil when it does.
@@ -177,10 +179,13 @@ public struct Queue: Codable, Equatable, Sendable {
     }
 
     /// Whether it is not offered because of what the user has set for it.
-    func isKeptBack(_ entry: Entry, _ now: Date) -> Bool {
-        guard skippedUntil(entry, now) == nil else { return true }
-        guard let own = ownLimit(entry, now)?.percent(reset: entry.resetsAt, now), own < LeaveRule.limit, let used = entry.used7d else { return false }
-        return own - used < Entry.leastLeft
+    func isKeptBack(_ entry: Entry, _ now: Date) -> Bool { keptBack(entry, now) != nil }
+
+    /// What the user has set, when that keeps it back. The account itself can have another obstacle too.
+    func keptBack(_ entry: Entry, _ now: Date) -> String? {
+        if let until = skippedUntil(entry, now) { return Entry.skipped(until, now) }
+        guard let own = ownLimit(entry, now)?.percent(reset: entry.resetsAt, now), own < LeaveRule.limit, let used = entry.used7d else { return nil }
+        return Entry.limited(used, own)
     }
 
     /// Whether a version that knows no limits would treat one of the accounts in another way. It can go on with a
@@ -192,6 +197,15 @@ public struct Queue: Codable, Equatable, Sendable {
 
     /// Whether the limit of one of its accounts counts for what it does, also for the target of a `switch-at`.
     var usesLimits: Bool { accounts.contains { limitsThen($0) != nil } }
+
+    /// For what is shown. A queue that has ended does not know whether the week of a limit is over, and offers nothing:
+    /// its limits are named below it, by what cswap says.
+    var withoutEndedLimits: Queue {
+        guard state == .ended else { return self }
+        var ended = self
+        ended.limits = []
+        return ended
+    }
 
     /// Whether a text about where accounts are left has to name their limits.
     var hasOwnLimits: Bool { !isSingleSwitch && accounts.contains { entry in limitsThen(entry).map { $0.always != nil || $0.week != nil } ?? false } }
@@ -219,17 +233,24 @@ extension Queue.Entry {
     /// The stored usage is from before the last reset, so it says nothing any more.
     func hasReset(_ now: Date) -> Bool { resetsAt.map { $0 <= now } ?? false }
 
+    fileprivate static func skipped(_ until: Date, _ now: Date) -> String { "skipped until \(QueueText.time(until, now: now))" }
+
+    /// nil while enough of the week may still be used.
+    fileprivate static func limited(_ used: Double, _ limit: Double) -> String? {
+        let text = "its limit of \(AccountsBlock.formatPercent(limit))"
+        return used >= limit ? "at \(text)" : limit - used < leastLeft ? "less than \(Int(leastLeft))% may still be used, up to \(text)" : nil
+    }
+
     fileprivate func obstacle(_ now: Date, _ rule: LeaveRule, skippedUntil: Date?, hasLimit: Bool) -> String? {
         if known == false { return "not in cswap any more" }
-        if let skippedUntil { return "skipped until \(QueueText.time(skippedUntil, now: now))" }
+        if let skippedUntil { return Self.skipped(skippedUntil, now) }
         guard let used7d else { return "usage unknown" }
         if used7d >= LeaveRule.full { return "full" }
         let five = (resets5hAt ?? .distantFuture) > now ? used5h ?? 0 : 0
         if five >= LeaveRule.full { return "5-hour limit" }
         if 100 - used7d < Self.leastLeft { return "less than \(Int(Self.leastLeft))% left" }
         if let resetsAt, resetsAt <= now + LeaveRule.hour { return "resets within an hour" }
-        if hasLimit, used7d >= rule.percent { return "at its limit of \(AccountsBlock.formatPercent(rule.percent))" }
-        if hasLimit, rule.percent - used7d < Self.leastLeft { return "less than \(Int(Self.leastLeft))% may still be used, up to its limit of \(AccountsBlock.formatPercent(rule.percent))" }
+        if hasLimit, let limited = Self.limited(used7d, rule.percent) { return limited }
         if used7d >= rule.takesBelow { return "at \(AccountsBlock.formatPercent(rule.takesBelow)) or more, where it would be left again" }
         if five >= rule.takesFiveHoursBelow { return "at \(AccountsBlock.formatPercent(rule.takesFiveHoursBelow)) or more, where it would be left again" }
         return nil

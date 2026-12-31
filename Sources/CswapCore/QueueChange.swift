@@ -95,8 +95,10 @@ extension Queue {
             case .limit(let account, let limit, let week): limiting(queue, account, limit, week: week, accounts, shown, limits.accounts, now)
             case .skip(let account): skipping(queue, account, accounts, shown, limits.accounts, now)
             case .undo where queue?.isSingleSwitch == true && queue?.state != .ended: .failure(QueueRefusal(text: waitingSwitch))
-            case .undo: limits.last.map { only(undoing($0, now: queue, limits.accounts, accounts, recent: recent, now), $0.accounts) }
-                ?? .failure(QueueRefusal(text: "there is no change to take back"))
+            case .undo: limits.last.map { last in
+                    let areBack = last.accounts.current(accounts, queue, now) == limits.accounts.current(accounts, queue, now)
+                    return only(undoing(last, now: queue, areBack: areBack, accounts, recent: recent, now), last.accounts)
+                } ?? .failure(QueueRefusal(text: "there is no change to take back"))
             default: changed(queue, change, accounts, shown, recent, now).map { var new = $0; new.limits = limits.accounts; return new }
             }
         }
@@ -111,11 +113,15 @@ extension Queue {
     }
 
     /// When the account in use is left at a lower percentage than before, and was asked about above it already, it would
-    /// never be asked about there.
+    /// never be asked about there. And what was told about the percentage from before says nothing about another one.
     private mutating func askAgain(after before: Queue?, _ now: Date) {
-        guard let index = index(of: inUse), let old = before?.current, let asked = accounts[index].askedAt else { return }
-        let percent = leave(accounts[index], now).percent
-        if percent < before!.leave(old, now).percent, asked >= percent { accounts[index].askedAt = nil }
+        guard let before else { return }
+        for index in accounts.indices {
+            guard let old = before.index(of: accounts[index].id).map({ before.accounts[$0] }) else { continue }
+            let percent = leave(accounts[index], now).percent, earlier = before.leave(old, now).percent
+            if percent != earlier { accounts[index].toldAt = nil }
+            if percent < earlier, isInUse(accounts[index]), let asked = accounts[index].askedAt, asked >= percent { accounts[index].askedAt = nil }
+        }
     }
 
     private static func limiting(_ queue: Queue?, _ text: String, _ limit: AccountLimit?, week: Bool, _ accounts: [Account], _ shown: AccountNames?,
@@ -125,13 +131,16 @@ extension Queue {
         switch names.find(text, as: "the account", shown: shown) {
         case .failure(let error):
             // cswap can have lost it since.
-            guard limit == nil, case .failure(.unknown) = names.find(text), let old = limits.first(where: { $0.name == text || $0.account.email == text }) else { return no(error.message) }
+            guard limit == nil, case .failure(.unknown) = names.find(text) else { return no(error.message) }
+            let found = limits.current(accounts, queue, now).named(text)
+            guard let old = found.first else { return no(error.message) }
+            guard found.count == 1 else { return no("the account \(text) fits more than one that cswap does not list any more; name it as it is written here: \(found.map { shellWord(limits.lostName($0)) }.joined(separator: ", "))") }
             id = old.account
         case .success(let found): id = found
         }
         let name = names.name(id), known = accounts.one(id)?.weeklyReset(now)
         // The queue can expect a reset that cswap does not report yet. One that has ended expects nothing.
-        let reset = known ?? undoable(queue).flatMap { queue in queue.index(of: id).flatMap { queue.accounts[$0].resetsAt } }
+        let reset = known ?? undoable(queue)?.reset(of: id)
         var entry = limits.of(id)?.current(reset, now) ?? AccountLimits.Entry(account: id)
         entry.name = name
         if week {
@@ -178,7 +187,9 @@ extension Queue {
         switch question.about {
         case .week: accounts[index].askedAt = nil
         case .fiveHours: accounts[index].asked5h = nil
-        case .expiry, nil: break
+        case .expiry: break
+        // Version 0.8.0 did not store it. One question too many is better than none.
+        case nil: (accounts[index].askedAt, accounts[index].asked5h) = (nil, nil)
         }
     }
 

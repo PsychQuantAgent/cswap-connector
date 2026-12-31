@@ -229,7 +229,7 @@ extension Queue.Entry {
 
 extension Account {
     /// A reset time stays valid when the percentage next to it is stale.
-    func weeklyReset(_ now: Date) -> Date? {
-        (usage?.sevenDay ?? lastGoodUsage?.sevenDay)?.resetsAt.flatMap(AccountsBlock.parseDate).flatMap { $0 > now ? $0 : nil }
-    }
+    func weeklyReset(_ now: Date) -> Date? { lastReset.flatMap { $0 > now ? $0 : nil } }
+    /// Also one that has passed.
+    var lastReset: Date? { (usage?.sevenDay ?? lastGoodUsage?.sevenDay)?.resetsAt.flatMap(AccountsBlock.parseDate) }
 }

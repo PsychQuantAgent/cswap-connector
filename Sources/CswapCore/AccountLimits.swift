@@ -106,10 +106,38 @@ struct AccountLimits: Codable, Equatable, Sendable {
 extension [AccountLimits.Entry] {
     func of(_ id: AccountID) -> AccountLimits.Entry? { first { $0.account == id } ?? first { $0.account.isSame(as: id) } }
 
-    /// With `entry` in place of the one for this account, or without it.
+    /// With `entry` in the place of the one for this account, or without it.
     func replacing(_ id: AccountID, with entry: AccountLimits.Entry?) -> Self {
-        let old = of(id)
-        return filter { $0 != old } + [entry].compactMap(\.self)
+        guard let old = of(id) else { return self + [entry].compactMap(\.self) }
+        return compactMap { $0 == old ? entry : $0 }
+    }
+
+    /// Whether the user has set the same. The name can be another one by now, and cswap can report one reset some seconds apart.
+    func isSame(as other: Self) -> Bool {
+        count == other.count && zip(self, other).allSatisfy { one, two in
+            one.account == two.account && one.always == two.always && one.week == two.week && one.isSkipped == two.isSkipped
+                && abs((one.until ?? .distantPast).timeIntervalSince(two.until ?? .distantPast)) <= Queue.sameReset
+        }
+    }
+
+    /// Without what has ended. cswap knows the resets, and when it was not read, a queue does that still looks.
+    func current(_ accounts: [Account], _ queue: Queue?, _ now: Date) -> Self {
+        let live = queue.flatMap { $0.state == .ended ? nil : $0 }
+        return compactMap { $0.current(accounts.one($0.account)?.weeklyReset(now) ?? live?.reset(of: $0.account), now) }
+    }
+
+    /// Those that `text` can mean, of accounts that cswap does not list any more.
+    func named(_ text: String) -> Self {
+        let ways: [(Element) -> Bool] = [{ $0.account.stored == text }, { lostName($0) == text }, { $0.account.email == text }]
+        return ways.lazy.map { filter($0) }.first { !$0.isEmpty } ?? []
+    }
+
+    /// What tells this account from the others here: its name from when the limit was set, or else what is stored.
+    func lostName(_ entry: Element) -> String {
+        let same = filter { $0.account.email == entry.account.email }
+        guard same.count > 1 else { return entry.name ?? entry.account.email }
+        guard let name = entry.name, name != entry.account.email, same.filter({ $0.name == name }).count == 1 else { return entry.account.stored }
+        return name
     }
 
     /// The limit of this account now, or nil when it has none.

@@ -75,10 +75,11 @@ enum QueueText {
         return limits.filter { limit in !queue.accounts.contains { $0.id == limit.account || limit.account.organization == nil && $0.id.isSame(as: limit.account) } }
     }
 
-    /// `accounts` is empty when cswap was not read. Then the names are those of the queue, or from when a limit was set.
+    /// `limits` without those that have ended. `accounts` is empty when cswap was not read. Then the names are those of the
+    /// queue, or from when a limit was set.
     static func limits(_ limits: [AccountLimits.Entry], _ accounts: [Account], outside queue: Queue?, _ now: Date) -> String? {
         let isLive = queue.map { $0.state != .ended } ?? false, names = accounts.isEmpty && isLive ? queue?.names ?? AccountNames([ListedAccount]()) : AccountNames(accounts)
-        let each = limits.compactMap { $0.current(accounts.one($0.account)?.weeklyReset(now), now) }.map { entry -> String in
+        let each = limits.map { entry -> String in
             let skip = entry.isSkipped ? entry.until.map { "skipped until \(time($0, now: now))" } : nil
             let texts = [entry.always?.text, entry.week.map { "\($0.text) this week" }, skip].compactMap(\.self)
             return "\(names.listed(entry.account) == nil ? entry.name ?? entry.account.email : names.name(entry.account)) \(texts.joined(separator: ", "))"
@@ -89,7 +90,13 @@ enum QueueText {
 
     /// The account in use has reached its own limit, and there is nothing to ask.
     static func stuck(_ queue: Queue, _ entry: Queue.Entry, _ limit: Double, _ now: Date) -> String {
-        "\(queue.name(entry.id)) has used \(percent(entry.used7d ?? 0)) of its week\(ownLimit(limit)). \(noOther(queue, now)) It stays in use. You can name one of them all the same, or change a limit."
+        "\(queue.name(entry.id)) has used \(percent(entry.used7d ?? 0)) of its week\(ownLimit(limit)). \(noOther(queue, now)) It stays in use. You can \(byName(queue, now).map { "name \($0) all the same, or " } ?? "")change a limit."
+    }
+
+    /// The accounts that are not offered and can still be named, or nil.
+    static func byName(_ queue: Queue, _ now: Date) -> String? {
+        let names = queue.canBeNamed(now).map { queue.name($0.id) }
+        return names.isEmpty ? nil : names.joined(separator: " or ")
     }
 
     static func noOther(_ queue: Queue, _ now: Date) -> String {
@@ -158,6 +165,7 @@ enum QueueText {
 
     /// `trouble` is why cswap could not be read, so the usage is that of the last look.
     static func show(_ queue: Queue, _ now: Date, trouble: String? = nil) -> String {
+        let queue = queue.withoutEndedLimits
         var lines = [heading(queue, now, trouble)]
         let next = queue.next(now).flatMap { $0.hasReset(now) ? nil : $0.id }
         let names = queue.accounts.map { queue.name($0.id) }, width = names.map(\.count).max() ?? 0
@@ -257,10 +265,11 @@ enum QueueText {
         let question = hasLimits ? "Let the queue switch accounts without asking you, at \(leaves) or the limits below?" : "Let the queue switch accounts on this Mac without asking you, at \(leaves)?"
         if let (entry, old) = onlyLimit(from: before, to: after, now) {
             let others = zip(zip(shortNames(after, if: true), after.accounts), limits).filter { $0.0.1.id != entry.id }.compactMap { one, limit in limit.map { "\(one.0) \($0)" } }
+            let all = "The rest stays: \(others.joined(separator: ", "))."
             return """
                 \(question)
                 \(after.name(entry.id)): \(limitInDialog(entry, after, now) ?? "no limit of its own"). Before: \(old ?? "no limit of its own")
-                \(others.isEmpty ? "The order and the rest stay." : "The rest stays: \(others.joined(separator: ", ")).") This holds until you change it.
+                \(others.isEmpty ? "The order and the rest stay." : all.count <= 76 ? all : "The limits of \(others.count == 1 ? "1 other account" : "\(others.count) other accounts") stay.") This holds until you change it.
                 """
         }
         let names = zip(shortNames(after, if: limits.contains { $0 != nil }), zip(after.accounts, limits)).map { name, account in
@@ -328,6 +337,7 @@ enum QueueText {
     // MARK: - JSON for the tools
 
     static func json(_ queue: Queue, _ now: Date, trouble: String?, last: [SwitchRecord], otherLimits: String? = nil) -> String {
+        let queue = queue.withoutEndedLimits
         func some(_ value: Any?) -> Any { value ?? NSNull() }
         func time(_ date: Date?) -> Any { some(date.map(SwitchAt.timestamp)) }
         let accounts: [[String: Any]] = queue.accounts.enumerated().map { index, entry in
