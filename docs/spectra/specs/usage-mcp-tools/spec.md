@@ -169,7 +169,7 @@ The plugin SHALL declare a stdio MCP server named `cswap` that exposes `cswap_us
 ---
 ### Requirement: cswap_queue_change does what the command does
 
-`cswap_queue_change` SHALL take one of the actions `set`, `add`, `remove`, `move`, `rules`, `pause`, `resume` and `stop`, and `dryRun` for the first five. It SHALL use the code and the lock of the command, and SHALL return the queue before and after. The same call twice can change the queue twice, so the tool SHALL NOT be marked as idempotent. Input that does not fit, also a parameter that is `null` or a number of any size, SHALL be an error of the tool with one sentence that says what is wrong. Going on without an answer SHALL have a parameter of its own, and its description SHALL say that it is only for a user who said this clearly in the conversation. The answer SHALL say in plain words that later switches are then made without asking.
+`cswap_queue_change` SHALL take one of the actions `set`, `add`, `remove`, `move`, `rules`, `pause`, `resume` and `stop`, and `dryRun` for the first five. It SHALL use the code and the lock of the command, and SHALL return the queue before and after. The same call twice can change the queue twice, so the tool SHALL NOT be marked as idempotent. Input that does not fit, also a parameter that is `null` or a number of any size, SHALL be an error of the tool with one sentence that says what is wrong. Going on without an answer SHALL have a parameter of its own, and its description SHALL say that it is only for a user who said this clearly in the conversation. The answer SHALL say in plain words that later switches are then made without asking, and at which percentage.
 
 #### Scenario: An account is moved
 
@@ -216,10 +216,16 @@ The plugin SHALL declare a stdio MCP server named `cswap` that exposes `cswap_us
 - **WHEN** `rules` is called with `goOnWithoutAnswer: true` and `dryRun: true`
 - **THEN** the answer says that later switches are made without asking, and nothing is stored
 
+##### Example: The percentage is named
+
+- **GIVEN** a queue that leaves an account at 98%, and one that leaves it at the limit
+- **WHEN** `rules` is called with `goOnWithoutAnswer: true`
+- **THEN** the answer names 98%, or 100% with the limit
+
 ---
 ### Requirement: The user confirms going on without an answer in a dialog
 
-When the queue after a call of `cswap_queue_change` can switch by itself, the tool SHALL ask the user in a dialog of the client. A queue can switch by itself when it is running and set to go on without an answer. No dialog is needed only when all of these hold: the queue could switch by itself before the call, the percentage at which it leaves an account is not lower, the accounts are the same or some of the same in the same order, and a queue that goes round once still does. The tool SHALL also ask when a call sets a paused queue to go on without an answer; `resume` then asks again. The dialog SHALL show the order, the account in use, the percentage, and that later switches are made without asking, in three lines. Only the user's yes there SHALL store the change. After a no, a closed dialog or no answer, nothing SHALL be changed. When the client cannot show a dialog, nothing SHALL be changed, and the answer SHALL say so and name the command with which the user can set it. No lock SHALL be held while the dialog is open. The yes SHALL count only for exactly this change and for the queue as it was then: the same accounts, order, rules and state, the same account in use, and no other change in between, not even one that was taken back. Otherwise nothing SHALL be changed. New usage does not matter. A dry run SHALL NOT ask. A new order that the queue makes itself after a reset SHALL NOT count as a change.
+When the queue after a call of `cswap_queue_change` can switch by itself, the tool SHALL ask the user in a dialog of the client. A queue can switch by itself when it is running and set to go on without an answer. No dialog is needed only when all of these hold: the queue could switch by itself before the call, the percentage at which it leaves an account is not lower, the accounts are the same or some of the same in the same order, and a queue that goes round once still does. The tool SHALL also ask when a call sets a paused queue to go on without an answer; `resume` then asks again. The dialog SHALL show the order, the account in use, the percentage, and that later switches are made without asking, in three lines. Only the user's yes there SHALL store the change. After a no, a closed dialog or no answer, nothing SHALL be changed. When the client cannot show a dialog, nothing SHALL be changed, and the answer SHALL say so and name the command with which the user can set it. No lock SHALL be held while the dialog is open. The yes SHALL count only for exactly this change and for the queue as it was then: the same accounts, order, rules and state, the same account in use, and no other change in between, not even one that was taken back. Otherwise nothing SHALL be changed. New usage does not matter. The yes SHALL count for one hour after the dialog was requested; after that nothing SHALL be changed. A dry run SHALL NOT ask. A new order that the queue makes itself after a reset SHALL NOT count as a change.
 
 This SHALL work with a client of protocol revision 2026-07-28, which repeats the call with the answer, and with an older one, which gets a request from the server.
 
@@ -345,3 +351,14 @@ This SHALL work with a client of protocol revision 2026-07-28, which repeats the
 - **GIVEN** a dialog about going on without an answer, for the order a, b, c
 - **WHEN** b resets and moves to the end, and the dialog is accepted after that
 - **THEN** the queue goes on without an answer in the order a, c, b
+
+#### Scenario: The yes comes late
+
+- **WHEN** the user answers the dialog more than one hour after it was requested
+- **THEN** nothing is changed, and Claude is told to ask again
+
+##### Example: After an hour
+
+- **GIVEN** a dialog about going on without an answer
+- **WHEN** the yes comes after 59 minutes, and in another case after 61
+- **THEN** the first is carried out, and the second changes nothing

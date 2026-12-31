@@ -134,7 +134,7 @@ To switch, the program SHALL find the identity in the account list that it has j
 ---
 ### Requirement: The user names an account by number, alias or email address
 
-`queue`, `cswap_queue_change` and `switch-at` SHALL take the number of an account in cswap, its alias, its email address or its shown name. The name SHALL be looked up once, first among the names that the queue has shown, and the identity SHALL be kept from then on. When cswap now has another account under that number or name, the change SHALL be refused once, and the output SHALL say that the numbers have changed. An email address that fits more than one account SHALL be refused, with the number and the plan of each.
+`queue`, `cswap_queue_change` and `switch-at` SHALL take the number of an account in cswap, its alias, its email address or its shown name. The name SHALL be looked up once, first among the names that the queue has shown, and the identity SHALL be kept from then on. When cswap now has another account under that number or name, the change SHALL be refused once, and the output SHALL say that the numbers have changed. This SHALL hold for `switch-at` too. The new numbers SHALL be stored then, also by a dry run, so that `queue show` shows them and the same name is refused only once. An email address that fits more than one account SHALL be refused, with the number and the plan of each.
 
 #### Scenario: An email address of two accounts
 
@@ -174,6 +174,23 @@ To switch, the program SHALL find the identity in the account list that it has j
 - **GIVEN** `switch-at --from 1 --to 3`, where 1 is the personal and 3 the team account of a
 - **WHEN** the two have changed places in cswap before it is registered
 - **THEN** the switch is registered from the personal to the team account
+
+#### Scenario: The numbers changed since they were shown
+
+- **WHEN** cswap has another account under a number than the queue has shown
+- **THEN** the number is refused once
+
+##### Example: A dry run
+
+- **GIVEN** a queue that has shown b as 2 and c as 3, and a cswap in which they have changed places
+- **WHEN** `queue set 1 3 2 --dry-run` runs twice
+- **THEN** the first is refused, `queue show` has the new numbers, and the second is not refused
+
+##### Example: One switch by number
+
+- **GIVEN** the same queue and cswap
+- **WHEN** `switch-at --to 3` runs twice
+- **THEN** the first exits 2 and says that the numbers have changed, and the second takes b
 
 ---
 ### Requirement: A name that is shown fits one account
