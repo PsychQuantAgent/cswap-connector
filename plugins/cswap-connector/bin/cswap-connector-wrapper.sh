@@ -42,11 +42,14 @@ fi
 
 # queue-ask runs at the end of every answer. Without a queue, or before its next
 # look is due, it starts no program: the date of `next-look` is the time of that look.
+# `next-look-2` is the same for a queue with limits, which a program before 0.9.0 cannot read.
 if [ "${1:-}" = "queue-ask" ]; then
   QUEUE="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/.cswap"
-  [ -e "$QUEUE/next-look" ] || exit 0
+  NEXT="$QUEUE/next-look-2"
+  [ -e "$NEXT" ] || NEXT="$QUEUE/next-look"
+  [ -e "$NEXT" ] || exit 0
   { : > "$QUEUE/now"; } 2>/dev/null
-  [ "$QUEUE/now" -nt "$QUEUE/next-look" ] || exit 0
+  [ "$QUEUE/now" -nt "$NEXT" ] || exit 0
 fi
 
 # Starts the program with the whole input: the part that was read, then the rest.

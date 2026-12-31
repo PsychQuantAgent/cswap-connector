@@ -61,7 +61,8 @@ enum QueueText {
         let rise = own.rises(reset: entry.resetsAt, now).first.map { "\(percent($0.to)) from \(time($0.at, now: now))" }
         // Without a time for the steps they are named without one.
         let later = entry.resetsAt == nil && own.usual < own.lastDay ? "\(percent(own.lastDay)) on its last day" : nil
-        let week = queue.limits.of(entry.id)?.current(entry.resetsAt, now)?.week != nil ? "only this week" : nil
+        let all = queue.limits.of(entry.id)?.current(entry.resetsAt, now)
+        let week = all?.week != nil ? "only this week\(all?.always.map { ", then \($0.text)" } ?? "")" : nil
         return (["limit \(percent(own.percent(reset: entry.resetsAt, now)))"] + [rise ?? later, week].compactMap(\.self)).joined(separator: ", ")
     }
 
@@ -70,9 +71,10 @@ enum QueueText {
 
     /// The limits while there is no queue, or nil.
     static func limits(_ limits: [AccountLimits.Entry], _ now: Date) -> String? {
-        let each = limits.compactMap { $0.current(nil, now) }.compactMap { entry -> String? in
-            let texts = [entry.always?.text, entry.week.map { "\($0.text) this week" }].compactMap(\.self)
-            return texts.isEmpty ? nil : "\(entry.account.email) \(texts.joined(separator: ", "))"
+        let each = limits.compactMap { $0.current(nil, now) }.map { entry -> String in
+            let skip = entry.isSkipped ? entry.until.map { "skipped until \(time($0, now: now))" } : nil
+            let texts = [entry.always?.text, entry.week.map { "\($0.text) this week" }, skip].compactMap(\.self)
+            return "\(entry.name ?? entry.account.email) \(texts.joined(separator: ", "))"
         }
         return each.isEmpty ? nil : "Limits of single accounts, which stay: \(each.joined(separator: "; "))."
     }
@@ -102,7 +104,7 @@ enum QueueText {
     }
 
     /// The one line that the user sees at a break. `working` is nil when it is not known.
-    static func line(_ text: String, working: Int?, asking: Bool, goesOnAt: LeaveRule? = nil) -> String {
+    static func line(_ text: String, working: Int?, asking: Bool, goesOnAt: String? = nil) -> String {
         guard asking else { return "cswap queue: \(text)" }
         let others = switch working {
         case nil: "It is not known how many other sessions are working."
@@ -110,7 +112,7 @@ enum QueueText {
         case 1?: "1 other session is working."
         case let count?: "\(count) other sessions are working."
         }
-        return "cswap queue: \(text) \(others) Switch now? Without an answer \(goesOnAt.map { "the queue switches by itself at \($0.text)" } ?? "the account stays")."
+        return "cswap queue: \(text) \(others) Switch now? Without an answer \(goesOnAt.map { "the queue switches by itself at \($0)" } ?? "the account stays")."
     }
 
     static func byHand(_ left: String, _ active: String) -> String { "the account in use was changed by hand, from \(left) to \(active)" }
@@ -184,7 +186,7 @@ enum QueueText {
             parts.append("5 hours \(percent(used))\(entry.resets5hAt.map { " until \(format($0, "HH:mm"))" } ?? "")")
         }
         if isNext { parts.append("<- next") }
-        if !queue.isInUse(entry), let why = queue.obstacle(of: entry, now), entry.used7d != nil || entry.known == false { parts.append("passed over: \(why)") }
+        if !queue.isInUse(entry), let why = queue.obstacle(of: entry, now), entry.used7d != nil || entry.known == false || queue.skippedUntil(entry, now) != nil { parts.append("passed over: \(why)") }
         return parts.joined(separator: "  ")
     }
 
@@ -194,7 +196,7 @@ enum QueueText {
         let asks = "asks \(week)2 days, 1 day and 12 hours before other quota expires"
         return asks + (queue.rules.goOnWithoutAnswer
             ? "; without an answer it switches at \(leaves(queue))."
-            : "; without an answer the account stays." + (queue.hasOwnLimits ? " An account with a limit of its own is asked about there for the last time." : ""))
+            : "; without an answer the account stays." + (queue.hasOwnLimits ? " For an account with a limit of its own, that limit counts in place of \(percent(queue.rules.leaveAt))." : ""))
     }
 
     /// What will be asked next, as far as the times and percentages say.
@@ -227,20 +229,37 @@ enum QueueText {
 
     /// What the user has to confirm, or nil when the queue can do no more by itself after the change than before.
     static func agreement(from before: Queue?, to after: Queue?, _ now: Date = Date()) -> String? {
-        guard let after, after.needsAgent, allowsMore(after, than: before, now) else { return nil }
+        // A limit does not change where a `switch-at` leaves its account.
+        guard let after, after.needsAgent, !after.isSingleSwitch, allowsMore(after, than: before, now) else { return nil }
         let leaves = after.rules.leaveAt < LeaveRule.limit ? percent(after.rules.leaveAt) : "the limit"
-        let limits = after.accounts.map { limitInDialog($0, after, now) }, hasLimits = limits.contains { $0 != nil }
-        let names = zip(shortNames(after, if: hasLimits), zip(after.accounts, limits)).map { name, account in
+        let limits = after.accounts.map { limitInDialog($0, after, now) }, hasLimits = after.hasOwnLimits
+        let question = hasLimits ? "Let the queue switch accounts without asking you, at \(leaves) or the limits below?" : "Let the queue switch accounts on this Mac without asking you, at \(leaves)?"
+        if let (entry, old) = onlyLimit(from: before, to: after, now) {
+            return """
+                \(question)
+                \(after.name(entry.id)): \(limitInDialog(entry, after, now) ?? "no limit of its own"). Before: \(old ?? "no limit of its own")
+                The order and the rest stay. This holds until you change it.
+                """
+        }
+        let names = zip(shortNames(after, if: limits.contains { $0 != nil }), zip(after.accounts, limits)).map { name, account in
             name + (after.isInUse(account.0) ? " (in use)" : "") + (account.1.map { " \($0)" } ?? "")
         }
         // Claude Code shows three lines and cuts each at the width of the window, so what matters most comes first.
         let half = names.count > 3 || names.joined(separator: ", ").count > 76 ? (names.count + 1) / 2 : names.count
         let order = names[half...].joined(separator: ", ")
         return """
-            Let the queue switch accounts on this Mac without asking you, at \(leaves)\(hasLimits ? " or the limit named here" : "")?
+            \(question)
             Order: \(names[..<half].joined(separator: ", "))\(order.isEmpty ? "" : ",")
             \(order.isEmpty ? "All Claude Code sessions change with it. This holds until you change it." : order)
             """
+    }
+
+    /// The one account whose limit is all that the change is about, and what it had before.
+    private static func onlyLimit(from before: Queue?, to after: Queue, _ now: Date) -> (Queue.Entry, String?)? {
+        guard let before, before.needsAgent, before.state == .running, before.rules == after.rules, before.once == after.once,
+              before.accounts.map(\.id) == after.accounts.map(\.id) else { return nil }
+        let changed = zip(before.accounts, after.accounts).filter { limitInDialog($0, before, now) != limitInDialog($1, after, now) }
+        return changed.count == 1 ? (changed[0].1, limitInDialog(changed[0].0, before, now)) : nil
     }
 
     private static func limitInDialog(_ entry: Queue.Entry, _ queue: Queue, _ now: Date) -> String? {
@@ -254,7 +273,9 @@ enum QueueText {
     private static func shortNames(_ queue: Queue, if isLong: Bool) -> [String] {
         let whole = queue.accounts.map { queue.name($0.id) }
         let short = whole.map { name in name.split(separator: "@", maxSplits: 1).first.map { String($0) + name.drop { $0 != " " } } ?? name }
-        return isLong && Set(short).count == whole.count ? short : whole
+        // Also among the accounts that are not in the queue, so that it is clear which one is meant.
+        let all = Set(queue.names.all.map(\.id.email) + queue.accounts.map(\.id.email))
+        return isLong && Set(all.map { $0.prefix { $0 != "@" } }).count == all.count ? short : whole
     }
 
     /// `after` is set to go on without an answer. Both come from the same look, so what the queue itself has moved
@@ -305,8 +326,10 @@ enum QueueText {
     private static func limitJSON(_ entry: Queue.Entry, _ queue: Queue, _ now: Date) -> [String: Any]? {
         guard let own = queue.ownLimit(entry, now) else { return nil }
         let rise = own.rises(reset: entry.resetsAt, now).first
+        let all = queue.limits.of(entry.id)?.current(entry.resetsAt, now), lasting = all?.week == nil ? nil : all?.always
         return ["now": own.percent(reset: entry.resetsAt, now), "usual": own.usual, "lastDay": own.lastDay, "lastHour": own.lastHour,
-                "onlyThisWeek": queue.limits.of(entry.id)?.current(entry.resetsAt, now)?.week != nil,
+                "onlyThisWeek": all?.week != nil,
+                "afterThisWeek": lasting.map { ["usual": $0.usual, "lastDay": $0.lastDay, "lastHour": $0.lastHour] } ?? NSNull(),
                 "mayStillBeUsed": usable(entry, queue, now) ?? entry.used7d.map { max(0, 100 - $0) } ?? NSNull(),
                 "risesAt": rise.map { SwitchAt.timestamp($0.at) } ?? NSNull(), "risesTo": rise?.to ?? NSNull()] as [String: Any]
     }

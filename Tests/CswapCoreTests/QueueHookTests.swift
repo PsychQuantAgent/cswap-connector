@@ -124,8 +124,9 @@ struct QueueHookTests {
     // MARK: - The wrapper
 
     // spectra-scenario: account-queue / Nothing is due / No program on the path
-    @Test func `Without a queue or before its time, the wrapper starts nothing`() throws {
-        let home = temporaryDirectory(), folder = home.appendingPathComponent(".claude/.cswap"), next = folder.appendingPathComponent("next-look")
+    @Test(arguments: ["next-look", "next-look-2"])
+    func `Without a queue or before its time, the wrapper starts nothing`(file: String) throws {
+        let home = temporaryDirectory(), folder = home.appendingPathComponent(".claude/.cswap"), next = folder.appendingPathComponent(file)
         func run(path: String) throws -> (code: Int32, out: String) {
             let process = Process(), out = Pipe()
             process.executableURL = WrapperTests.plugin.appendingPathComponent("bin/cswap-connector-wrapper.sh")

@@ -80,6 +80,8 @@ public struct QueueSwitch: Sendable {
             if ends { reports.takeBack() }
             return "the queue cannot be stored: \(error)"
         }
+        // A program that knows no limits would take the job away, because it cannot read the queue any more.
+        if queue.needsAgent, queue.needsLimits, before?.format != Queue.currentFormat { agent.refresh(every: queue.every) }
         store.setNextLook(queue.nextLook(time))
         return nil
     }

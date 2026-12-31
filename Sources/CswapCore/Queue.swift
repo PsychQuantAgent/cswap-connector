@@ -52,6 +52,8 @@ public struct Queue: Codable, Equatable, Sendable {
         let at: Date
         var to: AccountID
         let text: String
+        /// Only about quota of `to` that expires, not about the account in use.
+        var isExpiry: Bool?
     }
 
     /// Stored before `cswap switch` runs: after a crash, the queue must know its own switch from one by hand.
@@ -171,11 +173,21 @@ public struct Queue: Codable, Equatable, Sendable {
         return own.until
     }
 
-    /// Whether a version that knows no limits would treat one of the accounts in another way.
-    var needsLimits: Bool { accounts.contains { limits.of($0.id) != nil } }
+    /// Whether a version that knows no limits would treat one of the accounts in another way. It can go on with a
+    /// `switch-at`, and has to: otherwise its `--cancel` would not find the switch.
+    var needsLimits: Bool { !isSingleSwitch && accounts.contains { limitsThen($0) != nil } }
 
-    /// Whether the text about where accounts are left has to name them.
-    var hasOwnLimits: Bool { accounts.contains { entry in limits.of(entry.id).map { $0.always != nil || $0.week != nil } ?? false } }
+    /// Whether a text about where accounts are left has to name their limits.
+    var hasOwnLimits: Bool { !isSingleSwitch && accounts.contains { entry in limitsThen(entry).map { $0.always != nil || $0.week != nil } ?? false } }
+
+    /// As of the last look.
+    private func limitsThen(_ entry: Entry) -> AccountLimits.Entry? { limits.of(entry.id)?.current(entry.resetsAt, readAt ?? inUseSince) }
+
+    /// Where the queue leaves the account in use by itself.
+    func leavesAt(_ now: Date) -> String {
+        guard let current, !isSingleSwitch, ownLimit(current, now) != nil else { return rules.leave.text }
+        return "\(leave(current, now).text) of its week or \(rules.leave.text) of its 5 hours"
+    }
 
     mutating func markTold() {
         if stopped?.told == false { stopped?.told = true } else { newOrder?.told = true }

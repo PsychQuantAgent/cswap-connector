@@ -40,7 +40,7 @@ public struct AccountLimit: Codable, Equatable, Sendable {
     var text: String {
         let steps = [usual, lastDay, lastHour].map { String(QueueText.percent($0).dropLast()) }
         // The last hour is used up without being named, so that alone is not worth a word.
-        return usual == lastDay && (lastHour == usual || lastHour == LeaveRule.limit) ? "\(steps[0])%" : "\(steps.joined(separator: "/"))%"
+        return usual == lastDay && lastHour == LeaveRule.limit ? "\(steps[0])%" : "\(steps.joined(separator: "/"))%"
     }
 }
 
@@ -50,6 +50,8 @@ struct AccountLimits: Codable, Equatable, Sendable {
 
     struct Entry: Codable, Equatable, Sendable {
         let account: AccountID
+        /// What it was called when this was set, for a time without a queue.
+        var name: String?
         /// For good.
         var always: AccountLimit?
         /// For one week, in place of `always`.
@@ -83,7 +85,9 @@ struct AccountLimits: Codable, Equatable, Sendable {
         /// nil when there was no queue.
         let queue: Queue?
         let accounts: [Entry]
-        /// The accounts of the queue right after the change.
+        /// The queue right after the change, or nil. When another one is there now, someone else has changed it.
+        let edition: UUID?
+        /// Its accounts.
         let after: [AccountID]
         /// The change was about whether the queue runs.
         let isState: Bool

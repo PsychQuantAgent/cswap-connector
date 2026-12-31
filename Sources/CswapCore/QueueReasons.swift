@@ -33,7 +33,7 @@ extension Queue {
             if five { accounts[index].asked5h = current.resets5hAt }
         }
         for (entry, points) in expiring { index(of: entry.id).map { accounts[$0].asked.formUnion(points) } }
-        let question = Question(at: now, to: to.id, text: text)
+        let question = Question(at: now, to: to.id, text: text, isExpiry: week || five ? nil : true)
         self.question = question
         return question
     }
@@ -83,8 +83,10 @@ extension Queue {
         guard state == .running, rules.goOnWithoutAnswer else { return .nothing }
         if let until, now >= until { return .end(overdue(until, list, now)) }
         guard attempt == nil || attempt?.failed != nil, let current, let account = list.one(inUse), account.active == true else { return .nothing }
-        let used = UsageReading(account, now: now).text
-        switch leave(current, now).state(account, errors: limitErrors, now) {
+        let rule = leave(current, now), week = account.window(\.sevenDay, now)?.used
+        // With a limit of its own, the higher window need not be the one that has reached its percentage.
+        let used = ownLimit(current, now) != nil && week ?? 0 >= rule.percent ? AccountsBlock.formatPercent(week ?? 0) : UsageReading(account, now: now).text
+        switch rule.state(account, errors: limitErrors, now) {
         case .notMet: return .nothing
         case .limitNotReached: return .logs
         case .met(let reason):

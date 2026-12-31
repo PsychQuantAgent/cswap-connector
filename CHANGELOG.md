@@ -8,4 +8,4 @@ Notes for released versions are on the [releases page](https://github.com/PsychQ
 - **`queue skip`** leaves an account out until its weekly reset. It keeps its place and its limits.
 - **`queue undo`** takes back the last change of the queue, and a second one brings it back.
 - All three are actions of `cswap_queue_change` too. None of them switches an account.
-- After an update, reload or restart sessions that are still open with 0.8.0: they pause a queue that has limits, because they do not know them. (#33)
+- After an update, reload or restart sessions that are still open with 0.8.0: they cannot use a queue that has limits, because they do not know them. (#33)

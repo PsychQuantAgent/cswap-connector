@@ -80,7 +80,7 @@ public enum QueueTools {
                 "lastHourAt": property("number", "For limit: the same for the last hour before its weekly reset (default 100)."),
                 "onlyThisWeek": property("boolean", "For limit: only until the next weekly reset of the account; then the lasting limit holds again."),
                 "noLimit": property("boolean", "For limit: true removes the limit. With onlyThisWeek it removes the one for this week, and a skip."),
-                "askAt": property("number", "For rules: a percentage of the week, 40 to 99, at which the user is asked (default 80). It also asks at 95 and at leaveAt, once each, and never above leaveAt."),
+                "askAt": property("number", "For rules: a percentage of the week, 40 to 99, at which the user is asked (default 80). It also asks at 95 and at leaveAt, once each, and never above leaveAt. For an account with a limit of its own, that limit counts in place of leaveAt."),
                 "leaveAt": property("number", "For rules: where an account is left, 40 to 99.9, or 100 for the limit itself (default 98). A queue that goes on without an answer switches there; one that waits asks there for the last time, but not at 100. An account that has used this much is not offered."),
                 "goOnWithoutAnswer": property("boolean", "For rules. true only when the user said this clearly in this conversation, because later switches are then made without asking them. The user confirms it in a dialog. false: every switch needs an answer."),
                 "dryRun": property("boolean", "For every action but pause, resume and stop: show the result and store nothing."),

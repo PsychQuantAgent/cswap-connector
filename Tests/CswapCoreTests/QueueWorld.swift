@@ -43,7 +43,8 @@ final class QueueWorld: @unchecked Sendable {
 
     // What the user has agreed to.
     var limits: [String: Limits] = [:]
-    var prior: (agreed: Agreed, isState: Bool)?
+    /// `after`: there was a queue after the change.
+    var prior: (agreed: Agreed, isState: Bool, after: Bool)?
     var members: Set<String> = []
     var goesOn = false, isPaused = false
     /// The accounts that can be in use without anyone having switched by hand since the last agreement.

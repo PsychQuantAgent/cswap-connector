@@ -122,6 +122,97 @@ struct QueueUndoTests {
         #expect(h.queue?.isSingleSwitch == true)
     }
 
+    // spectra-scenario: account-limits / It cannot be taken back / A cancelled switch stays cancelled
+    @Test func `Undo never brings a switch in advance back`() {
+        #expect(h.subject.register(SwitchAtOptions(from: a, to: b, at: 95, until: start + 3600, interval: 60, dryRun: false)).exit == .switched)
+        run("limit c 85")
+        #expect(h.subject.cancel().exit == .switched)
+        run("undo")
+        h.used[a] = 97
+        #expect(h.subject.step() && h.active == a && !h.agent.isRegistered && (try? h.store.readLimits().get().accounts) == [])
+    }
+
+    /// Without the record that this version keeps.
+    func byOlderVersion(_ line: String) throws {
+        let record = try? Data(contentsOf: h.store.limitsFile)
+        run(line)
+        if let record { try record.write(to: h.store.limitsFile) }
+    }
+
+    // spectra-scenario: account-limits / It cannot be taken back / Changed by an older version
+    @Test(arguments: ["stop", "move c 2"])
+    func `A change of an older version is not taken back with it`(change: String) throws {
+        run("set a b c")
+        run("rules --go-on")
+        run("rules --wait")
+        try byOlderVersion(change)
+        let before = h.queue
+        #expect(run("undo").exit == .badArguments && h.queue == before && h.queue?.rules.goOnWithoutAnswer != true)
+    }
+
+    // spectra-scenario: account-limits / An order is taken back / The question about a new order stays
+    @Test func `The question about a new order stays when the order does`() {
+        run("set a b c")
+        run("limit b 85")
+        h.resets[b] = resetOf[b]! + 5 * 86400
+        h.pass(minutes: 11)
+        run("show")
+        #expect(h.queue?.newOrder != nil)
+        #expect(run("undo").exit == .switched && h.queue?.newOrder != nil)
+        run("set a b c")
+        run("limit b 85")
+    }
+
+    // spectra-scenario: account-limits / An order is taken back / A reset before its time
+    @Test func `An account whose week has reset early stays at the end too`() {
+        run("set a b c")
+        run("rules --ask-at 70")
+        h.resets[b] = start + 86400
+        h.pass(minutes: 11)
+        run("show")
+        h.clock = start + 86400 + 3600
+        h.resets[b] = start + 8 * 86400
+        run("show")
+        #expect(h.queue?.emails == [a, c, b])
+        #expect(run("undo").exit == .switched && h.queue?.emails == [a, c, b])
+    }
+
+    // spectra-scenario: account-limits / The queue has ended / Its limit is taken back
+    @Test func `A limit is taken back after the queue has ended`() {
+        run("set a b --once")
+        run("limit b 60")
+        #expect(h.subject.answer(b).exit == .switched && h.queue?.state == .ended)
+        // This changes nothing, so the limit is still the last change.
+        run("stop")
+        #expect(run("undo").exit == .switched && (try? h.store.readLimits().get().accounts) == [])
+    }
+
+    @Test func `A queue that goes round once comes back whole or not at all`() {
+        run("set a b --once")
+        run("add c")
+        #expect(h.subject.answer(b).exit == .switched)
+        #expect(run("undo").line.contains("only one account would be left") && h.queue?.emails == [b, c])
+        run("stop")
+        #expect(h.reports.hasCurrent)
+        #expect(run("undo").exit == .switched && h.queue?.state == .running && !h.reports.hasCurrent)
+        run("stop")
+        h.active = c
+        #expect(run("undo").line.contains("a queue that goes round once ends with that") && h.store.read() == .none)
+    }
+
+    @Test func `Undo of a pause has the checks of resume`() {
+        h.set { $0.isUnclear = true }
+        run("pause")
+        #expect(run("undo").line.contains("does not know which accounts are meant") && h.queue?.state == .paused)
+    }
+
+    @Test func `An organization that is known only now does not matter`() {
+        run("set a b c")
+        run("move c 2")
+        h.set(h.queue!.accounts.map(\.id.email)) { $0.edition = try! h.store.readLimits().get().last!.edition }
+        #expect(run("undo").exit == .switched && h.queue?.emails == [a, b, c])
+    }
+
     @Test func `When the queue cannot be stored, the limits are as before`() throws {
         run("limit b 85")
         run("set a b c")

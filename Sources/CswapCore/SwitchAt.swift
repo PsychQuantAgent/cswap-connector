@@ -240,6 +240,7 @@ public struct SwitchAt {
     /// too, also when this program is stopped before it knows the result.
     private func attempt(_ options: SwitchAtOptions, _ until: Date, _ errors: LimitErrors, after failed: FailedAttempts) -> Attempted {
         store.withLock(waiting: QueueSwitch.wait, creating: true) { () -> Attempted in
+            if case .failure(let error) = store.readLimits() { return .notYet(error.why, until: nil) }
             if let earliest = store.earliestSwitch(now()) { return .notYet(QueueText.tooEarly(earliest), until: earliest) }
             let reading = reader.accounts()
             guard case .success(let accounts) = reading, decide(accounts, options, until, errors) == .switchNow else { return .changed(reading) }

@@ -37,11 +37,11 @@ cswap-connector queue pause | resume | stop
 cswap-connector queue limit b@example.com 85 --last-day 95
 ```
 
-This account is then left at its limit and not at 98% (`--leave-at`), and the queue asks about it there for the last time. It is not offered at its limit, or when less than 10% may still be used, and is offered again when the limit rises. Without `--last-hour` it may be used up in the last hour, because what is left then is lost. `100` means the limit itself, as explained below for `--leave-at 100`. The limit is for the week; for the 5-hour window `--leave-at` holds. `--this-week` ends at the weekly reset of the account. Limits stay when the queue ends.
+This account is then left at its limit and not at 98% (`--leave-at`), and the queue asks about it there for the last time. It is not offered at its limit, or when less than 10% may still be used, and is offered again when the limit rises. Without `--last-hour` it may be used up in the last hour, because what is left then is lost. `100` means the limit itself, as explained below for `--leave-at 100`. The limit is for the week; for the 5-hour window `--leave-at` holds. `--this-week` ends at the weekly reset of the account, which cswap has to report. Limits stay when the queue ends.
 
 **Not this time.** `queue skip <account>` leaves an account out until its weekly reset. It keeps its place and its limits. `queue limit <account> --none --this-week` ends the skip.
 
-**Undo.** `queue undo` takes back the last change of the order, the rules, a limit or a skip, and the last `pause`, `resume` or `stop`. A second one brings the change back. It never switches an account.
+**Undo.** `queue undo` takes back the last change of the order, the rules, a limit or a skip, and the last `pause`, `resume` or `stop`. A second one brings the change back. It never switches an account, and it never brings a cancelled `switch-at` back.
 
 **It asks, and you decide.** When Claude has finished an answer and nothing is running in the background, one line can appear:
 
@@ -53,7 +53,7 @@ Answer with your next prompt. The line does not make Claude go on. It comes once
 
 | Reason | When |
 |---|---|
-| The week of the account in use | at 80% (`--ask-at`), at 95% and at 98% (`--leave-at`), and never above `--leave-at` or the account's own limit; not in the last hour before its reset, because what is left then is lost |
+| The week of the account in use | at 80% (`--ask-at`), at 95% and at 98% (`--leave-at`), and never above `--leave-at` or the account's own limit; not in the last hour before its reset, because what is left then is lost, unless the account has a limit for that hour |
 | Its 5 hours | at 95%, when they reset in more than 1 hour |
 | Quota of another account that expires before that of the account in use | 2 days, 1 day and 12 hours before its reset. When the queue has just switched away from an account, the points that have already passed do not come again; the later ones do |
 
@@ -66,7 +66,7 @@ A reset alone is never a reason. An account is offered only with at least 10% of
 - `--once` makes a queue that goes round once: each account is dropped when it is left, and the queue ends at its last account.
 - `queue set` on a queue that exists changes the order and keeps the rules. `--dry-run` shows the result and stores nothing.
 - The queue is stored in `~/.claude/.cswap/queue.json`, and its switches in `history.jsonl` beside it. `limits.json` has the limits and what `undo` needs (`CLAUDE_CONFIG_DIR` moves all three). Only you can read them. If `queue.json` or `limits.json` cannot be read, the queue pauses and nothing is switched.
-- Sessions that are still open with version 0.8.0 do not know limits. When an account of the queue has one, they say that the queue was written by a newer version, and switch nothing.
+- Sessions that are still open with version 0.8.0 do not know limits. When an account of the queue has one, such a session cannot use the queue, says so when you ask it about the queue, and switches nothing. The questions come in the sessions with the newer version.
 - There is one queue at a time, and no `switch-at --background` beside it. With several Claude config folders, only one of them can have a queue that goes on without an answer.
 - When the numbers of the accounts in cswap have changed since the queue was shown, a number is refused once, so that it does not mean another account than you thought. This holds for `switch-at` too.
 

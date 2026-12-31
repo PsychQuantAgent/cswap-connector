@@ -24,7 +24,7 @@ public struct QueueAskHook: Sendable {
             sessions: WorkingSessions(), isScript: environment["CLAUDE_CODE_ENTRYPOINT"]?.hasPrefix("sdk") == true)
     }
 
-    private enum Line { case question(Queue.Question, goesOnAt: LeaveRule?), notice(QueueHints.Topic, at: Date, String), unreadable(String) }
+    private enum Line { case question(Queue.Question, goesOnAt: String?), notice(QueueHints.Topic, at: Date, String), unreadable(String) }
 
     /// Returns the output of the hook, or "".
     public func handle(_ input: HookInput) -> String {
@@ -71,7 +71,7 @@ public struct QueueAskHook: Sendable {
             line = untold == next.stopped ? .notice(.pause, at: untold.at, QueueText.paused(untold.text, next)) : .notice(.order, at: untold.at, QueueText.whichOrder(untold.text, next))
             next.markTold()
         } else {
-            let rule = next.rules.goOnWithoutAnswer ? next.current.map { next.leave($0, time) } : nil
+            let rule = next.rules.goOnWithoutAnswer ? next.leavesAt(time) : nil
             line = next.ask(time).map { .question($0, goesOnAt: rule) }
         }
         return queue.commit(next, before: stored) == nil ? line : nil
@@ -171,7 +171,7 @@ public struct QueueHints: Sendable {
         guard queue.state == .running, let id = queue.next(now)?.id else { return nil }
         let number = accounts.one(id)?.number ?? 0, name = queue.name(id)
         let text = queue.rules.goOnWithoutAnswer
-            ? "cswap queue: a limit stopped this session. The queue may switch to \(name) by itself at \((queue.current.map { queue.leave($0, now) } ?? queue.rules.leave).text), as the user has set it. Do not switch now."
+            ? "cswap queue: a limit stopped this session. The queue may switch to \(name) by itself at \(queue.leavesAt(now)), as the user has set it. Do not switch now."
             : "cswap queue: a limit stopped this session. Next in the queue is \(name). Ask the user. If they agree, run \(command("queue switch \(shellWord(name))")). \(ProposalText.consentSentence) \(ProposalText.ownWords)"
         return (number, name, text)
     }

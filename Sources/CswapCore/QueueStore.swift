@@ -27,6 +27,10 @@ public struct QueueStore: Sendable {
     var limitsFile: URL { folder.appendingPathComponent("limits.json") }
     var history: URL { folder.appendingPathComponent("history.jsonl") }
     var nextLook: URL { folder.appendingPathComponent("next-look") }
+    /// The same for a queue that a version without limits cannot read: that one would take `next-look` away, and no
+    /// session would look again.
+    var nextLookWithLimits: URL { folder.appendingPathComponent("next-look-2") }
+    private var nextLooks: [URL] { [nextLookWithLimits, nextLook] }
     private var lock: URL { folder.appendingPathComponent("lock") }
 
     // MARK: - Reading
@@ -50,7 +54,8 @@ public struct QueueStore: Sendable {
         read(limitsFile, upTo: AccountLimits.currentFormat, isPossible: \.isPossible).map { $0 ?? AccountLimits() }
     }
 
-    private func readQueue() -> Result<Queue?, Unreadable> { read(file, upTo: Queue.currentFormat, isPossible: \.isPossible) }
+    /// Without the limits, for what must work when only these cannot be read.
+    func readQueue() -> Result<Queue?, Unreadable> { read(file, upTo: Queue.currentFormat, isPossible: \.isPossible) }
 
     /// nil when there is no such file.
     private func read<Value: Decodable>(_ file: URL, upTo newest: Int, isPossible: (Value) -> Bool) -> Result<Value?, Unreadable> {
@@ -158,23 +163,28 @@ public struct QueueStore: Sendable {
 
     /// Without a time there is nothing to look for.
     func setNextLook(_ time: Date?) {
-        guard let time else { unlink(nextLook.path); return }
-        let descriptor = open(nextLook.path, O_CREAT | O_WRONLY | O_CLOEXEC, 0o600)
+        guard let time else { return nextLooks.forEach { unlink($0.path) } }
+        let isNew = (try? readQueue().get())??.format == Queue.currentFormat
+        let (file, other) = isNew ? (nextLookWithLimits, nextLook) : (nextLook, nextLookWithLimits)
+        unlink(other.path)
+        let descriptor = open(file.path, O_CREAT | O_WRONLY | O_CLOEXEC, 0o600)
         guard descriptor >= 0 else { return }
         close(descriptor)
-        try? FileManager.default.setAttributes([.modificationDate: time], ofItemAtPath: nextLook.path)
+        try? FileManager.default.setAttributes([.modificationDate: time], ofItemAtPath: file.path)
     }
 
     /// The program checks again what the wrapper has checked: another session may have looked in the meantime.
     func isDue(_ now: Date) -> Bool {
-        let date = (try? FileManager.default.attributesOfItem(atPath: nextLook.path))?[.modificationDate] as? Date
-        return date.map { $0 <= now } ?? false
+        nextLooks.contains { file in
+            let date = (try? FileManager.default.attributesOfItem(atPath: file.path))?[.modificationDate] as? Date
+            return date.map { $0 <= now } ?? false
+        }
     }
 
-    var hasNextLook: Bool { FileManager.default.fileExists(atPath: nextLook.path) }
+    var hasNextLook: Bool { nextLooks.contains { FileManager.default.fileExists(atPath: $0.path) } }
 
     /// Of several processes, one gets true.
-    func claimNextLook() -> Bool { unlink(nextLook.path) == 0 }
+    func claimNextLook() -> Bool { nextLooks.map { unlink($0.path) == 0 }.contains(true) }
 
     /// Returns whether the queue is gone.
     func remove() -> Bool {
@@ -183,11 +193,12 @@ public struct QueueStore: Sendable {
         return true
     }
 
-    /// Returns the new names of the files that cannot be read, or nil when one of them keeps its name.
+    /// Ends a queue of which a file cannot be read. Returns the new names of those files, or nil when it is not done.
+    /// The queue goes first: without its limits it must not be read again.
     func setAside(_ now: Date) -> [URL]? {
         let stamp = SwitchAt.timestamp(now).filter(\.isNumber).prefix(14)
         var files: [URL] = []
-        if case .failure = readQueue() { files.append(file) }
+        if case .failure = readQueue() { files.append(file) } else if !remove() { return nil }
         if case .failure = readLimits() { files.append(limitsFile) }
         setNextLook(nil)
         let moved = files.compactMap { file -> URL? in

@@ -232,9 +232,10 @@ extension QueueWorld {
     }
 
     func changed(_ change: QueueChange, isNew: Bool, isUndoable: Bool) {
-        changes += 1
+        // One that changes nothing leaves the queue as the dialog has shown it.
+        if isUndoable { changes += 1 }
         let agreed = Agreed(members: members, goesOn: goesOn, isPaused: isPaused, limits: limits, hadQueue: !isNew)
-        defer { if isUndoable, change != .undo { prior = (agreed, change.isState) } }
+        defer { if isUndoable, change != .undo { prior = (agreed, change.isState, h.queue.map { $0.state != .ended } ?? false) } }
         switch change {
         case .set(let accounts, _):
             members = Set(accounts)
@@ -258,9 +259,11 @@ extension QueueWorld {
             (own.isSkipped, own.until) = (true, h.queue!.limits.of(AccountID(stored: account))!.until)
             limits[account] = own
         case .undo:
-            guard let (back, isState) = prior else { return fail("undo without a change before") }
-            prior = (agreed, isState)
+            guard let (back, isState, after) = prior else { return fail("undo without a change before") }
+            prior = (agreed, isState, h.queue.map { $0.state != .ended } ?? false)
             limits = back.limits
+            // The queue has ended by itself since, so only the limits came back.
+            if after, isNew { return }
             guard back.hadQueue else {
                 if !isNew { changed(.stop, isNew: false, isUndoable: false) }
                 return

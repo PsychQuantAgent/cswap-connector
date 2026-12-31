@@ -91,14 +91,21 @@ extension Queue {
         } else {
             switch change {
             case .limit(let account, let limit, let week): limiting(queue, account, limit, week: week, accounts, shown, limits.accounts, now)
-            case .skip(let account): skipping(queue, account, shown, limits.accounts, now)
+            case .skip(let account): skipping(queue, account, accounts, shown, limits.accounts, now)
             case .undo where queue?.isSingleSwitch == true && queue?.state != .ended: .failure(QueueRefusal(text: waitingSwitch))
-            case .undo: limits.last.map { only(undoing($0, now: queue, accounts, recent: recent, now), $0.accounts) }
+            case .undo: limits.last.map { only(undoing($0, now: queue, limits.accounts, accounts, recent: recent, now), $0.accounts) }
                 ?? .failure(QueueRefusal(text: "there is no change to take back"))
             default: changed(queue, change, accounts, shown, recent, now).map { var new = $0; new.limits = limits.accounts; return new }
             }
         }
-        return changed.map { var new = $0; new.queue?.edition = UUID(); new.queue?.limits = new.limits; new.queue?.askAgain(after: queue, now); return new }
+        return changed.map {
+            var new = $0
+            new.queue?.edition = UUID()
+            new.queue?.limits = new.limits
+            new.queue?.askAgain(after: queue, now)
+            if change == .undo || new.limits != limits.accounts { new.queue?.dropQuestion(now) }
+            return new
+        }
     }
 
     /// When the account in use is left at a lower percentage than before, and was asked about above it already, it would
@@ -109,55 +116,66 @@ extension Queue {
         if percent < before!.leave(old, now).percent, asked >= percent { accounts[index].askedAt = nil }
     }
 
-    /// The account that the user means, whether it is in the queue or not.
-    private static func account(_ text: String, _ queue: Queue?, _ accounts: [Account], _ shown: AccountNames?) -> Result<(id: AccountID, name: String), QueueRefusal> {
-        let names = queue.flatMap { $0.listed == nil ? nil : $0.names } ?? AccountNames(accounts)
-        return names.find(text, as: "the account", shown: shown).map { ($0, names.name($0)) }.mapError { QueueRefusal(text: $0.message) }
-    }
-
     private static func limiting(_ queue: Queue?, _ text: String, _ limit: AccountLimit?, week: Bool, _ accounts: [Account], _ shown: AccountNames?,
                                  _ limits: [AccountLimits.Entry], _ now: Date) -> Result<ChangedQueue, QueueRefusal> {
         func no(_ text: String) -> Result<ChangedQueue, QueueRefusal> { .failure(QueueRefusal(text: text)) }
-        let id: AccountID, name: String
-        switch account(text, queue, accounts, shown) {
-        case .failure(let refusal): return .failure(refusal)
-        case .success(let found): (id, name) = found
+        let id: AccountID, names = AccountNames(accounts)
+        switch names.find(text, as: "the account", shown: shown) {
+        case .failure(let error): return no(error.message)
+        case .success(let found): id = found
         }
-        let reset = queue?.index(of: id).flatMap { queue?.accounts[$0].resetsAt } ?? accounts.one(id)?.weeklyReset(now)
+        let name = names.name(id), known = accounts.one(id)?.weeklyReset(now)
+        // The queue can expect a reset that cswap does not report yet. One that has ended expects nothing.
+        let reset = known ?? undoable(queue).flatMap { queue in queue.index(of: id).flatMap { queue.accounts[$0].resetsAt } }
         var entry = limits.of(id)?.current(reset, now) ?? AccountLimits.Entry(account: id)
+        entry.name = name
         if week {
             guard limit != nil || entry.week != nil || entry.isSkipped else { return no("\(name) has no limit for this week, and it is not skipped") }
-            guard limit == nil || reset != nil else { return no("it is not known when the week of \(name) ends, so a limit for this week is not possible; set one for good") }
+            guard limit == nil || known != nil else { return no("\(notKnown(name)), so a limit for this week is not possible; set one for good") }
             // Without one, the skip ends too. With one it stays: the limit is for when the user names the account.
             if limit == nil { entry.isSkipped = false }
-            (entry.week, entry.until) = (limit, limit.flatMap { _ in reset })
+            (entry.week, entry.until) = (limit, limit.flatMap { _ in known })
         } else {
             guard limit != nil || entry.always != nil else { return no("\(name) has no limit of its own") }
             entry.always = limit
         }
-        var next = queue
-        let new = limits.replacing(id, with: entry.current(reset, now))
-        next?.limits = new
-        return .success(ChangedQueue(queue: next, limits: new, change: .limit(id.stored, limit, week: week)))
+        // Nothing else shows it.
+        let isOutside = queue.map { $0.state != .ended && $0.index(of: id) == nil } ?? false
+        let isNow = [entry.always?.text, entry.week.map { "\($0.text) this week" }].compactMap(\.self).joined(separator: ", ")
+        return .success(ChangedQueue(queue: queue, limits: limits.replacing(id, with: entry.current(reset, now)),
+                                     notes: isOutside ? ["\(name) is not in the queue. Its limit is \(isNow.isEmpty ? "removed" : isNow)."] : [], change: .limit(id.stored, limit, week: week)))
     }
 
-    private static func skipping(_ queue: Queue?, _ text: String, _ shown: AccountNames?, _ limits: [AccountLimits.Entry], _ now: Date) -> Result<ChangedQueue, QueueRefusal> {
+    /// cswap reports no reset before an account is used again after the last one.
+    private static func notKnown(_ name: String) -> String { "cswap does not say when the week of \(name) ends" }
+
+    private static func skipping(_ queue: Queue?, _ text: String, _ accounts: [Account], _ shown: AccountNames?, _ limits: [AccountLimits.Entry], _ now: Date) -> Result<ChangedQueue, QueueRefusal> {
         func no(_ text: String) -> Result<ChangedQueue, QueueRefusal> { .failure(QueueRefusal(text: text)) }
-        guard var next = queue, next.state != .ended else { return no("there is no queue; set one first with `queue set`") }
-        guard !next.isSingleSwitch else { return no(waitingSwitch) }
-        let id: AccountID, name: String
-        switch account(text, next, [], shown) {
-        case .failure(let refusal): return .failure(refusal)
-        case .success(let found): (id, name) = found
+        guard let queue, queue.state != .ended else { return no("there is no queue; set one first with `queue set`") }
+        guard !queue.isSingleSwitch else { return no(waitingSwitch) }
+        let id: AccountID, names = AccountNames(accounts)
+        switch names.find(text, as: "the account", shown: shown) {
+        case .failure(let error): return no(error.message)
+        case .success(let found): id = found
         }
-        guard let index = next.index(of: id) else { return no("\(name) is not in the queue") }
-        guard !next.isInUse(next.accounts[index]) else { return no("\(name) is in use; switch to another account first") }
-        guard let reset = next.accounts[index].resetsAt, reset > now else { return no("it is not known when the week of \(name) ends, so it cannot be skipped until then") }
+        let name = names.name(id)
+        guard let index = queue.index(of: id) else { return no("\(name) is not in the queue") }
+        guard !queue.isInUse(queue.accounts[index]) else { return no("\(name) is in use; switch to another account first") }
+        guard let reset = accounts.one(id)?.weeklyReset(now) else { return no("\(notKnown(name)), so it cannot be skipped until then") }
         var entry = limits.of(id)?.current(reset, now) ?? AccountLimits.Entry(account: id)
-        if entry.isSkipped { return .success(ChangedQueue(queue: next, limits: limits, notes: ["It is skipped already."], change: .skip(id.stored))) }
-        (entry.isSkipped, entry.until) = (true, reset)
-        if next.question?.to == id { next.question = nil }
-        return .success(ChangedQueue(queue: next, limits: limits.replacing(id, with: entry), change: .skip(id.stored)))
+        if entry.isSkipped { return .success(ChangedQueue(queue: queue, limits: limits, notes: ["It is skipped already."], change: .skip(id.stored))) }
+        (entry.name, entry.isSkipped, entry.until) = (name, true, reset)
+        return .success(ChangedQueue(queue: queue, limits: limits.replacing(id, with: entry), change: .skip(id.stored)))
+    }
+
+    /// An open question about an account that is not offered any more would still be answered with a switch to it.
+    /// The user is asked again, with another account.
+    private mutating func dropQuestion(_ now: Date) {
+        guard let question, let index = index(of: question.to), obstacle(of: accounts[index], now) != nil else { return }
+        self.question = nil
+        guard question.isExpiry != true, let index = self.index(of: inUse) else { return }
+        accounts[index].askedAt = nil
+        accounts[index].asked5h = nil
     }
 
     private static func changed(_ queue: Queue?, _ change: QueueChange, _ accounts: [Account], _ shown: AccountNames?, _ recent: [Date], _ now: Date) -> Result<ChangedQueue, QueueRefusal> {
@@ -225,10 +243,7 @@ extension Queue {
             next.question = nil
         case .resume:
             guard next.state == .paused else { return .success(ChangedQueue(queue: next, limits: [], notes: ["It is running already."], change: change)) }
-            guard next.isUnclear != true else { return no("the queue does not know which accounts are meant, so set the order again with their numbers: `queue set <number> <number> …`") }
-            guard accounts.active != nil else { return no("cswap reports no active account, so the queue cannot go on") }
-            let name = next.name(next.inUse)
-            guard next.current != nil else { return no("\(name) is in use and is not in the queue; add it with `queue add \(shellWord(name))`, or switch with cswap to an account of the queue") }
+            if let why = next.cannotGoOn(accounts) { return no(why) }
             next.state = .running
             next.stopped = nil
         }
