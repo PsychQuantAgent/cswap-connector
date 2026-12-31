@@ -49,25 +49,26 @@ enum MCPServer {
     /// The name of the dialog in an input request.
     private static let dialog = "agreement"
 
-    private static func said(_ reply: CreateElicitation.Result, about subject: String, after time: Duration = .zero) -> DialogAnswer {
-        DialogAnswer(reply.action == .accept ? .yes : reply.action == .decline ? .no : .closed, about: subject, after: TimeInterval(time.components.seconds))
-    }
+    /// A test can shorten it, and nothing can make it longer.
+    private static let validity = min(DialogAnswer.validity, ProcessInfo.processInfo.environment["CSWAP_CONNECTOR_ANSWER_SECONDS"].flatMap { TimeInterval($0) } ?? .infinity)
+
+    private static func said(_ reply: CreateElicitation.Result) -> DialogAnswer.Reply { reply.action == .accept ? .yes : reply.action == .decline ? .no : .closed }
 
     /// Since protocol revision 2026-07-28 a server sends no requests: the client asks the user and repeats the call.
     /// An older client gets the request during the call. What the answer is about comes back in both.
     static func changeQueue(_ call: CallTool.Parameters, _ context: Server.HandlerContext) async -> CallTool.Result {
         let input = (try? JSONEncoder().encode(call.arguments ?? [:])) ?? Data()
         var answer: DialogAnswer?
-        if let reply = call.inputResponses?[dialog]?.elicitation, let subject = call.requestState { answer = said(reply, about: subject) }
+        if let reply = call.inputResponses?[dialog]?.elicitation, let subject = call.requestState { answer = DialogAnswer(said(reply), state: subject, Date(), validity: validity) }
 
         switch QueueTools.change(queueSwitch(), input: input, answer: answer) {
         case .done(let output): return result(output)
         case .ask(let asked):
+            let state = asked.state(Date())
             guard let elicitation = context.clientCapabilities?.elicitation, elicitation.form != nil || elicitation.url == nil else { break }
-            if context.isStateless { return .inputRequired(.requests([dialog: .elicitation(message: asked.text)], requestState: asked.subject)) }
-            let clock = ContinuousClock(), asking = clock.now
+            if context.isStateless { return .inputRequired(.requests([dialog: .elicitation(message: asked.text)], requestState: state)) }
             guard let reply = try? await context.requestElicitation(message: asked.text),
-                  case .done(let output) = QueueTools.change(queueSwitch(), input: input, answer: said(reply, about: asked.subject, after: clock.now - asking)) else { break }
+                  case .done(let output) = QueueTools.change(queueSwitch(), input: input, answer: DialogAnswer(said(reply), state: state, Date(), validity: validity)) else { break }
             return result(output)
         }
         return result(QueueTools.cannotAsk(input: input))
@@ -86,7 +87,8 @@ enum MCPServer {
             version: version,
             instructions: instructions,
             capabilities: .init(tools: .init()),
-            requestStateProtection: .ephemeral(timeToLive: .seconds(DialogAnswer.validity))
+            // Much longer than an answer counts: a late one then gets the reason, and not an error of the protocol.
+            requestStateProtection: .ephemeral(timeToLive: .seconds(30 * 86400))
         )
         let tools = Self.tools
         await server.setHandler(for: ListTools.self) { _, _ in ListTools.Result(tools: tools) }

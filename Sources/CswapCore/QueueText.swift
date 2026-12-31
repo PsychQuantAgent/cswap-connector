@@ -79,8 +79,15 @@ enum QueueText {
         "the switch to \(name) was tried at \(SwitchAt.timestamp(attempt.at)), and it is not known whether it worked; look at `cswap list`"
     }
 
-    static func whichOrder(_ order: String, _ rules: Queue.Rules) -> String {
-        "\(order) Take the new order or keep the old one?" + (byItself(rules).map { " In the order that you choose, \($0)." } ?? "")
+    static let staysPaused = "The queue stays paused with it."
+
+    static func whichOrder(_ order: String, _ queue: Queue) -> String {
+        "\(order) Take the new order or keep the old one?" + (queue.state == .paused ? " \(staysPaused)" : byItself(queue.rules).map { " In the order that you choose, \($0)." } ?? "")
+    }
+
+    /// For Claude. An order for a paused queue switches nothing, so nobody is asked about that.
+    static func howToOrder(_ command: String, _ queue: Queue) -> String {
+        queue.state == .paused ? "run \(command). \(staysPaused)" : "\(howTo("set", command, queue.rules))."
     }
 
     static func paused(_ why: String, _ rules: Queue.Rules) -> String {

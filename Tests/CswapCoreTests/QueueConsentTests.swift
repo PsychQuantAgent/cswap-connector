@@ -226,8 +226,9 @@ struct QueueDialogTests {
     var goesOn: Bool? { QueueStore(folder: server.dir.appendingPathComponent(".claude/.cswap")).queue?.rules.goOnWithoutAnswer }
 
     /// One call of the change tool. `reply` nil: the client did not say that it can ask the user.
-    func goOn(_ kind: Kind, _ reply: Reply?, _ more: [String: Any] = [:]) throws -> (output: (texts: [String], isError: Bool), dialog: String?) {
-        let client = try DialogClient(server, label: Self.label, newer: kind == .newer, asks: reply != nil)
+    func goOn(_ kind: Kind, _ reply: Reply?, _ more: [String: Any] = [:], after seconds: TimeInterval = 0, valid: TimeInterval? = nil) throws -> (output: (texts: [String], isError: Bool), dialog: String?) {
+        let client = try DialogClient(server, label: Self.label, newer: kind == .newer, asks: reply != nil, valid: valid)
+        client.wait = seconds
         defer { client.end() }
         let arguments = ["action": "rules", "goOnWithoutAnswer": true].merging(more) { $1 }
         return try client.call("cswap_queue_change", arguments, reply)
@@ -259,6 +260,15 @@ struct QueueDialogTests {
         #expect(goesOn == false)
     }
 
+    // spectra-scenario: usage-mcp-tools / The yes comes late / With both kinds of client
+    @Test(arguments: Kind.allCases)
+    func `A late yes changes nothing and says why`(kind: Kind) throws {
+        let (output, _) = try goOn(kind, .action("accept"), after: 2.5, valid: 1)
+        #expect(output.isError && output.texts[0].contains("nothing was changed, because the answer came more than one hour after the question"), "\(output.texts)")
+        #expect(goesOn == false)
+        #expect(try !goOn(kind, .action("accept"), after: 2.5, valid: 9000).output.isError)
+    }
+
     @Test func `A dialog that fails changes nothing`() throws {
         let (output, _) = try goOn(.older, .error)
         #expect(output.isError && output.texts[0].contains("`queue rules --go-on`"))
@@ -273,13 +283,17 @@ final class DialogClient {
     private var rest = Data()
     private let newer: Bool, capabilities: [String: Any]
     private var id = 0
+    /// How long the user takes.
+    var wait: TimeInterval = 0
 
-    init(_ server: MCPTests, label: String, newer: Bool, asks: Bool) throws {
+    /// `valid`: for how many seconds the server takes an answer.
+    init(_ server: MCPTests, label: String, newer: Bool, asks: Bool, valid: TimeInterval? = nil) throws {
         self.newer = newer
         capabilities = asks ? ["elicitation": ["form": [:] as [String: Any]]] : [:]
         process.executableURL = MCPTests.binary
         process.arguments = ["mcp"]
         process.environment = ["PATH": "\(server.dir.path):/usr/bin:/bin", "HOME": server.dir.path, QueueAgent.labelVariable: label]
+        process.environment!["CSWAP_CONNECTOR_ANSWER_SECONDS"] = valid.map { String($0) }
         process.standardInput = input
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice
@@ -297,6 +311,7 @@ final class DialogClient {
         while true {
             let message = try request("tools/call", parameters) { request in
                 dialog = (request["params"] as? [String: Any])?["message"] as? String
+                Thread.sleep(forTimeInterval: wait)
                 switch reply {
                 case .action(let action)?: return ["result": ["action": action, "content": [:] as [String: Any]]]
                 case .error?, nil: return ["error": ["code": -32603, "message": "no dialog"]]
@@ -310,6 +325,7 @@ final class DialogClient {
             let (key, asked) = try #require((result["inputRequests"] as? [String: [String: Any]])?.first)
             dialog = (asked["params"] as? [String: Any])?["message"] as? String
             guard case .action(let action)? = reply else { throw CommandFailure.timedOut }
+            Thread.sleep(forTimeInterval: wait)
             parameters["inputResponses"] = [key: ["action": action, "content": [:] as [String: Any]]]
             parameters["requestState"] = result["requestState"]
         }

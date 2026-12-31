@@ -90,7 +90,7 @@ struct PendingHintTests {
         #expect(output.contains("account 2 (b@example.com)"))
         #expect(output.contains("cswap switch 2"))
         #expect(output.contains("cswap run 2"))
-        #expect(output.hasSuffix(ProposalText.consentSentence))
+        #expect(output.contains(ProposalText.consentSentence))
         #expect(!FileManager.default.fileExists(atPath: store.pendingURL("s1").path))
         #expect(PendingHintHook.handle(sessionID: "s1", store: store, now: now).isEmpty)
     }

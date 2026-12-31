@@ -6,6 +6,9 @@ public struct Agreement: Equatable, Sendable {
     public let text: String
     /// What a yes counts for: this change of this queue.
     public let subject: String
+
+    /// For a client that repeats the call with the answer: when it was asked, and what the answer counts for.
+    public func state(_ now: Date) -> String { "\(now.timeIntervalSince1970) \(subject)" }
 }
 
 /// The user's answer in the dialog, with what it was an answer to.
@@ -20,10 +23,16 @@ public struct DialogAnswer: Equatable, Sendable {
     let isLate: Bool
 
     /// `seconds`: how long after the dialog was requested.
-    public init(_ reply: Reply, about subject: String, after seconds: TimeInterval = 0) {
+    public init(_ reply: Reply, about subject: String, after seconds: TimeInterval = 0, validity: TimeInterval = validity) {
         self.reply = reply
         self.subject = subject
-        isLate = seconds > Self.validity
+        isLate = seconds > validity
+    }
+
+    /// `state` is what `Agreement.state` gave to the client. Without a time in it, the answer is late.
+    public init(_ reply: Reply, state: String, _ now: Date, validity: TimeInterval) {
+        let parts = state.split(separator: " ", maxSplits: 1).map(String.init)
+        self.init(reply, about: parts.last ?? "", after: now.timeIntervalSince1970 - (parts.first.flatMap { TimeInterval($0) } ?? -.infinity), validity: validity)
     }
 
     init(_ reply: Reply, to asked: Agreement, after seconds: TimeInterval = 0) { self.init(reply, about: asked.subject, after: seconds) }
