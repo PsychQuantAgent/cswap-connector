@@ -24,7 +24,7 @@ public struct QueueAskHook: Sendable {
             sessions: WorkingSessions(), isScript: environment["CLAUDE_CODE_ENTRYPOINT"]?.hasPrefix("sdk") == true)
     }
 
-    private enum Line { case question(Queue.Question, goesOnAt: LeaveRule?), notice(QueueHints.Topic, at: Date, String), unreadable(String) }
+    private enum Line { case question(Queue.Question, goesOnAt: String?), said(String), notice(QueueHints.Topic, at: Date, String), unreadable(String) }
 
     /// Returns the output of the hook, or "".
     public func handle(_ input: HookInput) -> String {
@@ -36,6 +36,8 @@ public struct QueueAskHook: Sendable {
         case .question(let question, let rule):
             hints.showed(.question, question.at, in: session)
             text = QueueText.line(question.text, working: sessions.count(without: session), asking: true, goesOnAt: rule)
+        case .said(let what):
+            text = QueueText.line(what, working: nil, asking: false)
         case .notice(let topic, let at, let notice):
             hints.showed(topic, at, in: session)
             text = QueueText.line(notice, working: nil, asking: false)
@@ -68,11 +70,11 @@ public struct QueueAskHook: Sendable {
         }
         let line: Line?
         if let untold = next.untold {
-            line = untold == next.stopped ? .notice(.pause, at: untold.at, QueueText.paused(untold.text, next.rules)) : .notice(.order, at: untold.at, QueueText.whichOrder(untold.text, next))
+            line = untold == next.stopped ? .notice(.pause, at: untold.at, QueueText.paused(untold.text, next)) : .notice(.order, at: untold.at, QueueText.whichOrder(untold.text, next))
             next.markTold()
         } else {
-            let rule = next.rules.goOnWithoutAnswer ? next.rules.leave : nil
-            line = next.ask(time).map { .question($0, goesOnAt: rule) }
+            let rule = next.rules.goOnWithoutAnswer ? next.leavesAt(time) : nil
+            line = next.ask(time).map { .question($0, goesOnAt: rule) } ?? next.tellStuck(time).map { .said($0) }
         }
         return queue.commit(next, before: stored) == nil ? line : nil
     }
@@ -130,7 +132,7 @@ public struct QueueHints: Sendable {
             let to = queue.name(question.to)
             what = "\(question.text) Switch to \(to) now?\" If this prompt says yes, run \(command("queue switch \(shellWord(to))")). If it names another account of the queue, use that one."
         } else if let stopped = queue.stopped, queue.state == .paused, isShown(.pause, stopped.at) {
-            what = "\(QueueText.paused(stopped.text, queue.rules))\" If this prompt says so, \(QueueText.howTo("resume", command("queue resume"), queue.rules)). To change the queue instead, see the cswap-switch skill."
+            what = "\(QueueText.paused(stopped.text, queue))\" If this prompt says so, \(QueueText.howTo("resume", command("queue resume"), queue)). To change the queue instead, see the cswap-switch skill."
         } else if let order = queue.newOrder, isShown(.order, order.at) {
             what = "\(QueueText.whichOrder(order.text, queue))\" If this prompt agrees to an order, \(QueueText.howToOrder(command("queue set <the accounts in that order>"), queue))"
         } else {
@@ -150,7 +152,7 @@ public struct QueueHints: Sendable {
             if queue.isSingleSwitch { return "cswap queue: a switch \(queue.singleText) is waiting, set up with `switch-at`." }
             var text = "cswap queue: \(queue.accounts.map { queue.name($0.id) + (queue.isInUse($0) ? " (in use)" : "") }.joined(separator: ", "))."
             if let next = queue.next(now) { text += " Next is \(queue.name(next.id))." }
-            if queue.state == .paused { text += " It is paused, because \(queue.stopped?.text ?? "it was stopped").\(agreed("going on", QueueText.howTo("resume", "`queue resume`", queue.rules) + ".", queue))" }
+            if queue.state == .paused { text += " It is paused, because \(queue.stopped?.text ?? "it was stopped").\(agreed("going on", QueueText.howTo("resume", "`queue resume`", queue) + ".", queue))" }
             if queue.rules.goOnWithoutAnswer, queue.state == .running { text += " It switches without asking." }
             if let order = queue.newOrder { text += " Open question about the order: \(order.text)\(agreed("an order", QueueText.howToOrder("`queue set`", queue), queue))" }
             if let question = queue.question { text += " Open question since \(QueueText.time(question.at, now: now)), which the user may not have seen: \(question.text)" }
@@ -164,16 +166,22 @@ public struct QueueHints: Sendable {
     }
 
     /// StopFailure: the next account of the queue, or nil when cswap's own choice is to be proposed.
-    func afterLimit(_ reader: Reader, _ now: Date) -> (number: Int, name: String, text: String)? {
+    func afterLimit(_ reader: Reader, _ now: Date) -> (number: Int, name: String, text: String, isProposal: Bool)? {
         guard let stored = store.queue, stored.state == .running else { return nil }
         let accounts = (try? reader.accounts().get()) ?? []
         let queue = accounts.isEmpty ? stored : stored.noting(accounts, now, line: store.line(of: stored.attempt)).queue
-        guard queue.state == .running, let id = queue.next(now)?.id else { return nil }
+        guard queue.state == .running else { return nil }
+        guard let id = queue.next(now)?.id else {
+            // cswap does not know what the user has set for single accounts, so its own choice could be one that they keep back.
+            guard !queue.isSingleSwitch, queue.accounts.contains(where: { !queue.isInUse($0) && queue.isKeptBack($0, now) }) else { return nil }
+            let text = "cswap queue: a limit stopped this session. \(QueueText.noOther(queue, now)) Tell the user. \(ProposalText.consentSentence) If they name one of these accounts all the same, run \(command("queue switch <account>")). \(ProposalText.ownWords)"
+            return (0, queue.name(queue.inUse), text, false)
+        }
         let number = accounts.one(id)?.number ?? 0, name = queue.name(id)
         let text = queue.rules.goOnWithoutAnswer
-            ? "cswap queue: a limit stopped this session. The queue may switch to \(name) by itself at \(queue.rules.leave.text), as the user has set it. Do not switch now."
+            ? "cswap queue: a limit stopped this session. The queue may switch to \(name) by itself at \(queue.leavesAt(now)), as the user has set it. Do not switch now."
             : "cswap queue: a limit stopped this session. Next in the queue is \(name). Ask the user. If they agree, run \(command("queue switch \(shellWord(name))")). \(ProposalText.consentSentence) \(ProposalText.ownWords)"
-        return (number, name, text)
+        return (number, name, text, true)
     }
 }
 

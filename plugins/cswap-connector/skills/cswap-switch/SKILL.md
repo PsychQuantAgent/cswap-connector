@@ -87,15 +87,16 @@ The queue is a list of accounts that are used in turn. The account whose week re
 
 ### Show it
 
-Call `cswap_queue` whenever the user asks about the queue, the order or what comes next, and show its text.
+Call `cswap_queue` whenever the user asks about the queue, the order or what comes next, and show its text. When accounts have limits of their own, show it as one line with the order, such as `a (in use) → b → c`, and one table with a row for each account: used, limit now, what may still be used, when the limit rises and to what, and the weekly reset. The JSON has all of it, under `limit` and `skippedUntil`.
 
 ### Set it
 
 1. Ask which accounts belong to the queue, unless the user has said so. Call `cswap_usage`, and list the user's recorded rules (see "The user's own rules").
 2. Suggest an order: the soonest weekly reset first. When two accounts reset at about the same time, ask which one is first. Keep an order that the user names.
-3. Call `cswap_queue_change` with `action: "set"`, the accounts and `dryRun: true`. The account in use must be one of them.
-4. Show the result: the order with the resets, and the rules. The queue asks at 80%, 95% and 98% of the week, once each, and 2 days, 1 day and 12 hours before quota of another account expires unused. For an account that was just left, the points that have already passed do not come again. Say that it asks by default and that without an answer nothing is switched.
-5. After the user agreed, make the same call without `dryRun`.
+3. Ask how far each account may be used, unless the user has said it: some keep a rest for others, some may be used up, and some may be used further shortly before their weekly reset. An account without a limit of its own is left at `leaveAt`. Do not add a limit that the user did not name. When you suggest one, call it a suggestion.
+4. Call `cswap_queue_change` with `action: "set"`, the accounts and `dryRun: true`. The account in use must be one of them.
+5. Show the result: the order with the resets, the limits, and the rules. The queue asks at 80%, 95% and 98% of the week, once each, and 2 days, 1 day and 12 hours before quota of another account expires unused. For an account that was just left, the points that have already passed do not come again. Say that it asks by default and that without an answer nothing is switched.
+6. After the user agreed, make the same call without `dryRun`. Set the limits that they agreed to before it, with `limit`, one call for each account. For a queue that goes on without an answer, set the limits first and `goOnWithoutAnswer` last: then there is one dialog, and it shows them all. When the queue goes on already, each limit has a dialog of its own: tell the user before how many will come, or offer to set it to wait first (`goOnWithoutAnswer: false`) and to go on again at the end, with one dialog.
 
 `once: true` makes a queue that goes round once: each account is dropped when it is left, and the queue ends at its last account. Use it when the user wants to use up several accounts one time.
 
@@ -105,14 +106,21 @@ Call `cswap_queue` whenever the user asks about the queue, the order or what com
 |---|---|
 | Another order, or accept the new order after an extra reset | `set` with `accounts` in that order; the rules stay |
 | One more account, one less, another place | `add` (`position` is optional), `remove`, `move` with `position` |
-| To be asked earlier or later | `rules` with `askAt`, 40 to 99, in place of 80. It also asks at 95 and at `leaveAt`, and never above `leaveAt` |
+| One account used only up to a percentage, or used up | `limit` with `account` and `limitAt`, 10 to 99.9, or 100 for the limit itself. `lastDayAt` and `lastHourAt` are for the last 24 hours and the last hour before its weekly reset; without them the first one also holds on the last day, and in the last hour the account may be used up. `onlyThisWeek: true` ends at its weekly reset. `noLimit: true` removes it |
+| Not this account this time | `skip` with `account`: it is not offered until its weekly reset, and keeps its place and its limits. `limit` with `noLimit: true` and `onlyThisWeek: true` ends the skip |
+| The last change taken back | `undo`: the order, the rules, the limits, a skip, and a `pause`, `resume` or `stop`. Once more brings the change back. It never switches back |
+| To be asked earlier or later | `rules` with `askAt`, 40 to 99, in place of 80. It also asks at 95 and at `leaveAt`, and never above `leaveAt`. For an account with a limit of its own, that limit counts in place of `leaveAt` |
 | To leave an account earlier or later | `rules` with `leaveAt`, 40 to 99.9, or 100 for the limit itself. An account that has used this much is not offered either. When the user names it and the queue waits for answers, the command takes it, up to 99 |
 | Switches without a question | `rules` with `goOnWithoutAnswer: true`, see below |
 | No questions for now; go on again; no queue | `pause`, `resume`, `stop` |
 
 Each answer has the queue before and after. Show both. Use `dryRun: true` first when the user has not seen what a change does.
 
-**Without an answer.** Set `goOnWithoutAnswer: true` only when the user said clearly, in this conversation, that the queue may switch without asking. Tell them before: from then on the program switches by itself, on every session of this Mac, and nobody confirms these switches. Claude Code then shows them a dialog with the order and the percentage, and only a yes there sets it. While the queue is set like this, the dialog also comes for `resume`, for `add`, for another order or other accounts with `set` or `move`, and for a lower `leaveAt`, because the user agreed to these accounts in this order. A yes there counts for one hour. After a no, nothing is changed: accept that, and do not try the command instead. When the answer says that the client shows no dialog, tell the user the command that it names, and run it only if they then ask you to. The queue leaves the account in use at 98%, or at `leaveAt`, and does not ask at that point. `leaveAt: 100` means that the limit was really reached, not that 100% is shown. Before you set it, tell the user what this costs: at least one request fails before the switch, and the session it stops is told to go on 2 to 7 minutes after it. If they do not want that, stay at 98. `goOnWithoutAnswer: false` takes it back.
+**Skip or remove.** Use `skip` when the user does not want an account now, and also when their words leave it open. Say until when it holds. Use `remove` only when they do not want to use the account in this queue any more. An account that is used up needs neither: the queue passes over it and offers it again after its reset.
+
+**Limits** belong to the accounts and not to the queue: they stay after `stop`, and the next queue has them. A limit for this week and a skip need a weekly reset that cswap reports. Right after a reset it can be missing until the account is used again; then only a lasting limit is possible. They are for the week. For the 5-hour window `leaveAt` holds, as it does for every account. An account at its limit, or with less than 10% to be used below it, is passed over, and offered again when its limit rises. When the account in use is at its own limit and no other one is offered, the user gets one line with the reasons, and the account stays in use. If they then name an account all the same, that is their choice: use `queue switch`.
+
+**Without an answer.** Set `goOnWithoutAnswer: true` only when the user said clearly, in this conversation, that the queue may switch without asking. Tell them before: from then on the program switches by itself, on every session of this Mac, and nobody confirms these switches. Claude Code then shows them a dialog with the order and the percentage, and only a yes there sets it. While the queue is set like this, the dialog also comes for `resume`, for `add`, for another order or other accounts with `set` or `move`, for a lower `leaveAt`, for a changed or removed limit, for the end of a skip, and for an `undo` of any of these, because the user agreed to these accounts in this order. A yes there counts for one hour. After a no, nothing is changed: accept that, and do not try the command instead. When the answer says that the client shows no dialog, tell the user the command that it names, and run it only if they then ask you to. The queue leaves the account in use at 98%, at `leaveAt`, or at the account's own limit, and does not ask at that point. `leaveAt: 100` means that the limit was really reached, not that 100% is shown. Before you set it, tell the user what this costs: at least one request fails before the switch, and the session it stops is told to go on 2 to 7 minutes after it. If they do not want that, stay at 98. `goOnWithoutAnswer: false` takes it back.
 
 ### When the queue has asked
 
@@ -134,7 +142,7 @@ Claude Code fills in the two paths when it loads this skill; they are not set in
 
 The queue pauses and tells the user when the account in use was changed by hand, and after 3 switches within an hour. When it is resumed within that hour, it pauses again after the next switch. It never switches back. Resume it only when the user says so. A queue that goes on without an answer then switches by itself again: resume it with `cswap_queue_change`, which asks the user in the dialog. A new order for a paused queue leaves it paused. If the weekly resets change, it asks for the new order and keeps the old one until the user has chosen.
 
-`queue --help`, run the same way, shows every command for the case that the MCP tools are not there. The commands show no dialog. So before one that lets the queue switch without asking, resumes such a queue, or gives it another account or order, show the user the order and the percentage and get their yes in the conversation.
+`queue --help`, run the same way, shows every command for the case that the MCP tools are not there. The commands show no dialog. So before one that lets the queue switch without asking, resumes such a queue, gives it another account, order or limit, ends a skip, or takes one of these back with `undo`, show the user the order, the limits and the percentage and get their yes in the conversation.
 
 ### The user's own rules
 
@@ -144,7 +152,7 @@ When the user states a rule for all queues to come ("always ask me at 70%"), rec
 CLAUDE_PLUGIN_DATA="${CLAUDE_PLUGIN_DATA}" "${CLAUDE_PLUGIN_ROOT}/bin/cswap-connector-wrapper.sh" plan-rules --add "always ask me at 70%"
 ```
 
-`--list` shows the rules and `--remove <number>` removes one. A rule is a note that you read before you propose a queue; the program itself does not use it. What the output shows after `stands for:` is for you. Older rules can have options such as `--at 90` after the words. Say what they mean for the queue and what the queue cannot do, for example a percentage for one account only.
+`--list` shows the rules and `--remove <number>` removes one. A rule is a note that you read before you propose a queue; the program itself does not use it. What the output shows after `stands for:` is for you. Older rules can have options such as `--at 90` after the words. Say what they mean for the queue; a percentage for one account only is a `limit`.
 
 A recorded rule never sets or changes a queue. It goes into the next proposal, marked as a recorded rule, and the user agrees to that proposal like to any other. If it conflicts with what the user says now, ask.
 

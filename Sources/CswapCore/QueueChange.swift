@@ -8,6 +8,11 @@ public enum QueueChange: Equatable, Sendable {
     case remove(String)
     case move(String, place: Int)
     case rules(askAt: Double?, leaveAt: Double?, goOn: Bool?)
+    /// Without a limit, the one that is there is removed. `week`: for this week only.
+    case limit(String, AccountLimit?, week: Bool)
+    /// Until its weekly reset the account is not offered.
+    case skip(String)
+    case undo
     case pause, resume, stop
 
     static let asks = 40.0...99.0
@@ -15,10 +20,23 @@ public enum QueueChange: Equatable, Sendable {
     /// These need the usage and the resets; the others work without cswap.
     var needsAccounts: Bool {
         switch self {
-        case .set, .add, .resume: true
+        case .set, .add, .resume, .limit, .skip, .undo: true
         default: false
         }
     }
+
+    /// These are about accounts, or bring a queue back, so they need none.
+    var needsQueue: Bool {
+        switch self {
+        case .set, .limit, .undo: false
+        default: true
+        }
+    }
+
+    var isRules: Bool { if case .rules = self { true } else { false } }
+
+    /// About whether the queue runs, and not about what is in it.
+    var isState: Bool { [.pause, .resume, .stop].contains(self) }
 
     /// The command that does the same.
     var command: String {
@@ -29,6 +47,10 @@ public enum QueueChange: Equatable, Sendable {
         case .remove(let account): "remove \(shellWord(account))"
         case .move(let account, let place): "move \(shellWord(account)) \(place)"
         case .rules(let askAt, let leaveAt, let goOn): "rules\(number("--ask-at", askAt))\(goOn.map { $0 ? " --go-on" : " --wait" } ?? "")\(number("--leave-at", leaveAt))"
+        case .limit(let account, let limit, let week):
+            "limit \(shellWord(account))\(limit.map { " \(number("", $0.usual).trimmingCharacters(in: .whitespaces))\(number("--last-day", $0.lastDay))\(number("--last-hour", $0.lastHour))" } ?? " --none")\(week ? " --this-week" : "")"
+        case .skip(let account): "skip \(shellWord(account))"
+        case .undo: "undo"
         case .pause: "pause"
         case .resume: "resume"
         case .stop: "stop"
@@ -36,8 +58,9 @@ public enum QueueChange: Equatable, Sendable {
         return "queue \(words)"
     }
 
-    /// Something only `rules` can say about its own numbers.
+    /// Something that can be said about the numbers alone.
     var wrongNumber: String? {
+        if case .limit(_, let limit?, _) = self { return limit.wrong }
         guard case .rules(let askAt, let leaveAt, let goOn) = self else { return nil }
         if askAt == nil, leaveAt == nil, goOn == nil { return "name at least one rule to change" }
         if let askAt, !Self.asks.contains(askAt) { return "the percentage to ask at must be from 40 to 99" }
@@ -51,6 +74,7 @@ struct QueueRefusal: Error, Equatable { let text: String }
 struct ChangedQueue {
     /// nil after `stop`.
     var queue: Queue?
+    var limits: [AccountLimits.Entry]
     var notes: [String] = []
     /// The change with the identities of the accounts that it named.
     let change: QueueChange
@@ -60,16 +84,109 @@ extension Queue {
     /// The queue after the change. `accounts` is empty when cswap could not be read. `shown` are the names that the user knows.
     /// `recent` are the switches of the last hour, also those of an earlier queue.
     static func changing(_ queue: Queue?, _ change: QueueChange, _ accounts: [Account], shown: AccountNames? = nil, recent: [Date] = [],
-                         _ now: Date) -> Result<ChangedQueue, QueueRefusal> {
-        let changed = change.wrongNumber.map { .failure(QueueRefusal(text: $0)) } ?? changed(queue, change, accounts, shown, recent, now)
-        return changed.map { var new = $0; new.queue?.edition = UUID(); return new }
+                         limits: AccountLimits = AccountLimits(), _ now: Date) -> Result<ChangedQueue, QueueRefusal> {
+        func only(_ changed: Result<Queue?, QueueRefusal>, _ limits: [AccountLimits.Entry]) -> Result<ChangedQueue, QueueRefusal> {
+            changed.map { ChangedQueue(queue: $0, limits: limits, change: change) }
+        }
+        let changed: Result<ChangedQueue, QueueRefusal> = if let wrong = change.wrongNumber {
+            .failure(QueueRefusal(text: wrong))
+        } else {
+            switch change {
+            case .limit(let account, let limit, let week): limiting(queue, account, limit, week: week, accounts, shown, limits.accounts, now)
+            case .skip(let account): skipping(queue, account, accounts, shown, limits.accounts, now)
+            case .undo where queue?.isSingleSwitch == true && queue?.state != .ended: .failure(QueueRefusal(text: waitingSwitch))
+            case .undo: limits.last.map { only(undoing($0, now: queue, limits.accounts, accounts, recent: recent, now), $0.accounts) }
+                ?? .failure(QueueRefusal(text: "there is no change to take back"))
+            default: changed(queue, change, accounts, shown, recent, now).map { var new = $0; new.limits = limits.accounts; return new }
+            }
+        }
+        return changed.map {
+            var new = $0
+            new.queue?.edition = UUID()
+            new.queue?.limits = new.limits
+            new.queue?.askAgain(after: queue, now)
+            if change == .undo || new.limits != limits.accounts || change.isRules { new.queue?.dropQuestion(now) }
+            return new
+        }
+    }
+
+    /// When the account in use is left at a lower percentage than before, and was asked about above it already, it would
+    /// never be asked about there.
+    private mutating func askAgain(after before: Queue?, _ now: Date) {
+        guard let index = index(of: inUse), let old = before?.current, let asked = accounts[index].askedAt else { return }
+        let percent = leave(accounts[index], now).percent
+        if percent < before!.leave(old, now).percent, asked >= percent { accounts[index].askedAt = nil }
+    }
+
+    private static func limiting(_ queue: Queue?, _ text: String, _ limit: AccountLimit?, week: Bool, _ accounts: [Account], _ shown: AccountNames?,
+                                 _ limits: [AccountLimits.Entry], _ now: Date) -> Result<ChangedQueue, QueueRefusal> {
+        func no(_ text: String) -> Result<ChangedQueue, QueueRefusal> { .failure(QueueRefusal(text: text)) }
+        let id: AccountID, names = AccountNames(accounts)
+        switch names.find(text, as: "the account", shown: shown) {
+        case .failure(let error):
+            // cswap can have lost it since.
+            guard limit == nil, case .failure(.unknown) = names.find(text), let old = limits.first(where: { $0.name == text || $0.account.email == text }) else { return no(error.message) }
+            id = old.account
+        case .success(let found): id = found
+        }
+        let name = names.name(id), known = accounts.one(id)?.weeklyReset(now)
+        // The queue can expect a reset that cswap does not report yet. One that has ended expects nothing.
+        let reset = known ?? undoable(queue).flatMap { queue in queue.index(of: id).flatMap { queue.accounts[$0].resetsAt } }
+        var entry = limits.of(id)?.current(reset, now) ?? AccountLimits.Entry(account: id)
+        entry.name = name
+        if week {
+            guard limit != nil || entry.week != nil || entry.isSkipped else { return no("\(name) has no limit for this week, and it is not skipped") }
+            guard limit == nil || known != nil else { return no("\(notKnown(name)), so a limit for this week is not possible; set one for good") }
+            // Without one, the skip ends too. With one it stays: the limit is for when the user names the account.
+            if limit == nil { entry.isSkipped = false }
+            (entry.week, entry.until) = (limit, limit.flatMap { _ in known })
+        } else {
+            guard limit != nil || entry.always != nil else { return no("\(name) has no limit of its own") }
+            entry.always = limit
+        }
+        return .success(ChangedQueue(queue: queue, limits: limits.replacing(id, with: entry.current(reset, now)), change: .limit(id.stored, limit, week: week)))
+    }
+
+    /// cswap reports no reset before an account is used again after the last one.
+    private static func notKnown(_ name: String) -> String { "cswap does not say when the week of \(name) ends" }
+
+    private static func skipping(_ queue: Queue?, _ text: String, _ accounts: [Account], _ shown: AccountNames?, _ limits: [AccountLimits.Entry], _ now: Date) -> Result<ChangedQueue, QueueRefusal> {
+        func no(_ text: String) -> Result<ChangedQueue, QueueRefusal> { .failure(QueueRefusal(text: text)) }
+        guard let queue, queue.state != .ended else { return no("there is no queue; set one first with `queue set`") }
+        guard !queue.isSingleSwitch else { return no(waitingSwitch) }
+        let id: AccountID, names = AccountNames(accounts)
+        switch names.find(text, as: "the account", shown: shown) {
+        case .failure(let error): return no(error.message)
+        case .success(let found): id = found
+        }
+        let name = names.name(id)
+        guard let index = queue.index(of: id) else { return no("\(name) is not in the queue") }
+        guard !queue.isInUse(queue.accounts[index]) else { return no("\(name) is in use; switch to another account first") }
+        guard let reset = accounts.one(id)?.weeklyReset(now) else { return no("\(notKnown(name)), so it cannot be skipped until then") }
+        var entry = limits.of(id)?.current(reset, now) ?? AccountLimits.Entry(account: id)
+        if entry.isSkipped { return .success(ChangedQueue(queue: queue, limits: limits, notes: ["It is skipped already."], change: .skip(id.stored))) }
+        (entry.name, entry.isSkipped, entry.until) = (name, true, reset)
+        return .success(ChangedQueue(queue: queue, limits: limits.replacing(id, with: entry), change: .skip(id.stored)))
+    }
+
+    /// An open question about an account that is not offered any more would still be answered with a switch to it.
+    /// The user is asked again, with another account.
+    private mutating func dropQuestion(_ now: Date) {
+        guard let question, let index = index(of: question.to), obstacle(of: accounts[index], now) != nil else { return }
+        self.question = nil
+        guard let index = self.index(of: inUse) else { return }
+        switch question.about {
+        case .week: accounts[index].askedAt = nil
+        case .fiveHours: accounts[index].asked5h = nil
+        case .expiry, nil: break
+        }
     }
 
     private static func changed(_ queue: Queue?, _ change: QueueChange, _ accounts: [Account], _ shown: AccountNames?, _ recent: [Date], _ now: Date) -> Result<ChangedQueue, QueueRefusal> {
         func no(_ text: String) -> Result<ChangedQueue, QueueRefusal> { .failure(QueueRefusal(text: text)) }
         if case .set(let named, let once) = change { return setting(queue, named, once: once, accounts, shown, recent, now) }
         guard var next = queue, next.state != .ended || change == .stop else { return no("there is no queue; set one first with `queue set`") }
-        if change == .stop { return .success(ChangedQueue(change: change)) }
+        if change == .stop { return .success(ChangedQueue(limits: [], change: change)) }
         guard !next.isSingleSwitch else { return no(waitingSwitch) }
 
         /// In the queue, by what was read last, so that it also works without cswap.
@@ -83,7 +200,7 @@ extension Queue {
         }
         var notes: [String] = [], identified = change
         switch change {
-        case .set, .stop: break
+        case .set, .stop, .limit, .skip, .undo: break
         case .add(let text, let place):
             let id: AccountID
             switch AccountNames(accounts).find(text, as: "the account", shown: shown) {
@@ -122,22 +239,19 @@ extension Queue {
             next.newOrder = nil
         case .rules(let askAt, let leaveAt, let goOn):
             next.setRules(askAt: askAt, leaveAt: leaveAt, goOn: goOn)
-            if goOn == true { notes.append(QueueText.goesOn(next.rules.leave)) }
+            if goOn == true { notes.append(QueueText.goesOn(next)) }
         case .pause:
-            guard next.state == .running else { return .success(ChangedQueue(queue: next, notes: ["It is paused already."], change: change)) }
+            guard next.state == .running else { return .success(ChangedQueue(queue: next, limits: [], notes: ["It is paused already."], change: change)) }
             next.state = .paused
             next.stopped = Notice(at: now, text: "the user paused it", told: true)
             next.question = nil
         case .resume:
-            guard next.state == .paused else { return .success(ChangedQueue(queue: next, notes: ["It is running already."], change: change)) }
-            guard next.isUnclear != true else { return no("the queue does not know which accounts are meant, so set the order again with their numbers: `queue set <number> <number> …`") }
-            guard accounts.active != nil else { return no("cswap reports no active account, so the queue cannot go on") }
-            let name = next.name(next.inUse)
-            guard next.current != nil else { return no("\(name) is in use and is not in the queue; add it with `queue add \(shellWord(name))`, or switch with cswap to an account of the queue") }
+            guard next.state == .paused else { return .success(ChangedQueue(queue: next, limits: [], notes: ["It is running already."], change: change)) }
+            if let why = next.cannotGoOn(accounts) { return no(why) }
             next.state = .running
             next.stopped = nil
         }
-        return .success(ChangedQueue(queue: next, notes: notes, change: identified))
+        return .success(ChangedQueue(queue: next, limits: [], notes: notes, change: identified))
     }
 
     static let waitingSwitch = "a switch from `switch-at` is waiting; end it with `switch-at --cancel` first"
@@ -175,8 +289,8 @@ extension Queue {
         }
         if let to = next.question?.to, next.index(of: to) == nil { next.question = nil }
         var notes = next.togetherNotes()
-        if next.state == .paused { notes.append("The queue is still paused; to go on, \(QueueText.howTo("resume", "`queue resume`", next.rules)).") }
-        return .success(ChangedQueue(queue: next, notes: notes, change: .set(ids.map(\.stored), once: once)))
+        if next.state == .paused { notes.append("The queue is still paused; to go on, \(QueueText.howTo("resume", "`queue resume`", next)).") }
+        return .success(ChangedQueue(queue: next, limits: [], notes: notes, change: .set(ids.map(\.stored), once: once)))
     }
 
     private mutating func setRules(askAt: Double?, leaveAt: Double?, goOn: Bool?) {

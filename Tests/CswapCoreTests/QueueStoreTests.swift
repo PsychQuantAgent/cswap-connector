@@ -51,7 +51,7 @@ struct QueueStoreTests {
 
     @Test func `A file of a newer version is not touched, and stop sets it aside`() throws {
         h.set()
-        let text = try String(contentsOf: h.store.file, encoding: .utf8).replacingOccurrences(of: "\"format\" : 1", with: "\"format\" : 2")
+        let text = try String(contentsOf: h.store.file, encoding: .utf8).replacingOccurrences(of: "\"format\" : 1", with: "\"format\" : \(Queue.currentFormat + 1)")
         try text.write(to: h.store.file, atomically: true, encoding: .utf8)
         #expect(h.subject.show().text.contains("written by a newer version"))
         #expect(h.subject.change(.set([a, b], once: false)).exit == .cannotRead)

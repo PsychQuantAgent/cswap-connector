@@ -13,8 +13,12 @@ public enum QueueCommand: Equatable, Sendable {
            cswap-connector queue add <account> [--at <place>]
            cswap-connector queue remove <account>
            cswap-connector queue move <account> <place>
+           cswap-connector queue limit <account> <pct> [--last-day <pct>] [--last-hour <pct>] [--this-week]
+           cswap-connector queue limit <account> --none [--this-week]
+           cswap-connector queue skip <account>
            cswap-connector queue rules [--ask-at <pct>] [--leave-at <pct>] [--go-on | --wait]
            cswap-connector queue switch <account>
+           cswap-connector queue undo
            cswap-connector queue pause | resume | stop
 
     A list of accounts that are used in turn. The account whose week resets first comes
@@ -29,8 +33,17 @@ public enum QueueCommand: Equatable, Sendable {
       set        set the order; on a queue that exists, the rules stay. --once: each
                  account is dropped when it is left, and the queue ends at the last one
       add        add an account at a place (from 1), or where its reset puts it
+      limit      how much of its week this account may be used, in place of --leave-at:
+                 10 to 99.9, or 100 for the limit itself. It belongs to the account and
+                 stays when the queue ends
+                 --last-day   in the last 24 hours before its weekly reset (default: the same)
+                 --last-hour  in the last hour (default: 100)
+                 --this-week  only until its weekly reset
+                 --none       without one again; with --this-week also not skipped any more
+      skip       leave this account out until its weekly reset; it keeps its place
       rules      --ask-at    ask at this percentage of the week, 40 to 99 (default: 80).
-                             It also asks at 95 and at --leave-at, and never above that
+                             It also asks at 95 and at --leave-at, and never above that.
+                             A limit of the account itself counts in place of --leave-at
                  --leave-at  where an account is left: 40 to 99.9, or 100 for the limit
                              itself (default: 98). A queue that goes on switches there
                              and does not ask; one that waits asks there for the last
@@ -40,10 +53,12 @@ public enum QueueCommand: Equatable, Sendable {
                  --go-on     switch without an answer from now on. Only when the user said so
                  --wait      switch only after an answer (default)
       switch     switch to this account now. Only after the user agreed to it
+      undo       take back the last change of the order, the rules, a limit or a skip, and
+                 the last pause, resume or stop. Once more brings it back
       pause      ask nothing and switch nothing until `resume`
       stop       end the queue; the account in use stays
 
-    set, add, remove, move and rules take --dry-run: show the result and store nothing.
+    Every change but pause, resume and stop takes --dry-run: show the result, store nothing.
 
     Exit codes: 0 done, 2 refused, 3 or 4 not switched, 6 the switch failed or it is too
     early for one, 7 cswap or the queue cannot be read, 9 not stored or not registered.
@@ -51,14 +66,15 @@ public enum QueueCommand: Equatable, Sendable {
 
     public static func parse(_ arguments: [String]) -> Result<QueueCommand, SwitchAtArgumentError> {
         func fail(_ message: String) -> Result<QueueCommand, SwitchAtArgumentError> { .failure(SwitchAtArgumentError(message: message)) }
-        guard let name = arguments.first else { return fail("say what to do: show, set, add, remove, move, rules, switch, pause, resume or stop; `queue --help` explains them") }
+        guard let name = arguments.first else { return fail("say what to do: show, set, add, remove, move, limit, skip, rules, undo, switch, pause, resume or stop; `queue --help` explains them") }
         if ["--help", "-h", "help"].contains(name) { return .success(.help) }
 
         var names: [String] = [], values: [String: String] = [:], flags: Set<String> = []
         let allowed: (values: Set<String>, flags: Set<String>) = switch name {
         case "set": ([], ["--once", "--dry-run"])
         case "add": (["--at"], ["--dry-run"])
-        case "remove", "move": ([], ["--dry-run"])
+        case "remove", "move", "skip", "undo": ([], ["--dry-run"])
+        case "limit": (["--last-day", "--last-hour"], ["--none", "--this-week", "--dry-run"])
         case "rules": (["--ask-at", "--leave-at"], ["--go-on", "--wait", "--dry-run"])
         default: ([], [])
         }
@@ -85,6 +101,17 @@ public enum QueueCommand: Equatable, Sendable {
             guard let at = values["--at"] else { return change(.add(names[0], place: nil)) }
             return Int(at).map { change(.add(names[0], place: $0)) } ?? fail("--at must be a place, counted from 1")
         case "remove": return expects(1, "one account").map { .failure($0) } ?? change(.remove(names[0]))
+        case "skip": return expects(1, "one account").map { .failure($0) } ?? change(.skip(names[0]))
+        case "limit":
+            let isNone = flags.contains("--none"), week = flags.contains("--this-week")
+            guard names.count == (isNone ? 1 : 2), !isNone || values.isEmpty else { return fail("queue limit needs an account and its percentage, or an account and --none") }
+            if isNone { return change(.limit(names[0], nil, week: week)) }
+            var steps: [String: Double] = [:]
+            for (option, text) in values.merging(["the limit": names[1]], uniquingKeysWith: { $1 }) {
+                guard let number = Double(text), number.isFinite else { return fail("\(option) needs a percentage") }
+                steps[option] = number
+            }
+            return change(.limit(names[0], AccountLimit(steps["the limit"]!, lastDay: steps["--last-day"], lastHour: steps["--last-hour"]), week: week))
         case "move":
             guard names.count == 2, let place = Int(names[1]) else { return fail("queue move needs an account and its new place, counted from 1") }
             return change(.move(names[0], place: place))
@@ -98,9 +125,9 @@ public enum QueueCommand: Equatable, Sendable {
             guard !flags.isSuperset(of: ["--go-on", "--wait"]) else { return fail("--go-on and --wait cannot be combined") }
             return change(.rules(askAt: numbers["--ask-at"], leaveAt: numbers["--leave-at"], goOn: flags.contains("--go-on") ? true : flags.contains("--wait") ? false : nil))
         case "switch": return expects(1, "one account").map { .failure($0) } ?? .success(.switchTo(names[0]))
-        case "show", "pause", "resume", "stop":
+        case "show", "undo", "pause", "resume", "stop":
             if let error = expects(0, "nothing else") { return .failure(error) }
-            return name == "show" ? .success(.show) : change(name == "pause" ? .pause : name == "resume" ? .resume : .stop)
+            return name == "show" ? .success(.show) : change(name == "undo" ? .undo : name == "pause" ? .pause : name == "resume" ? .resume : .stop)
         default: return fail("queue does not know `\(name)`; `queue --help` explains it")
         }
     }
@@ -128,13 +155,13 @@ extension QueueSwitch {
         func only(_ text: String, _ state: String) -> (text: String, json: String) { (text, jsonString(["state": state, "text": text])) }
         let stored: Queue
         switch store.read() {
-        case .none: return only(QueueText.howToBegin + (old.refusal().map { "\n\(QueueText.capitalized($0))." } ?? ""), "none")
+        case .none: return only(QueueText.howToBegin + (otherLimits(nil).map { "\n\($0)" } ?? "") + (old.refusal().map { "\n\(QueueText.capitalized($0))." } ?? ""), "none")
         case .unreadable(let why): return only(Self.unreadable(why).line, "unreadable")
         case .queue(let queue): stored = queue
         }
         let time = now()
         var queue = stored, trouble: String?
-        if stored.state != .ended, store.isOpen(stored, time) || stored.readAt.map({ time.timeIntervalSince($0) > Self.fresh }) ?? true {
+        if stored.state != .ended, store.isOpen(stored, time) || stored.isStoredForOlder || stored.readAt.map({ time.timeIntervalSince($0) > Self.fresh }) ?? true {
             switch reader.accounts() {
             case .failure(let failure): trouble = failure.message
             // When the lock is not free, someone else brings the file up to date.
@@ -142,10 +169,23 @@ extension QueueSwitch {
             }
         }
         var text = QueueText.show(queue, time, trouble: trouble)
+        let other = otherLimits(queue)
+        if let other { text += "\n\(other)" }
+        if queue.needsAgent, !agent.isRegistered { text += "\nIt does not switch by itself now, because its LaunchAgent is missing. The next session start brings it back." }
         let last = store.lastSwitches(5)
         if let line = QueueText.lastSwitches(last, queue.names, time) { text += "\n\(line)" }
         if queue.state == .ended { text += "\n\(QueueText.howToBegin)" }
-        return (text, QueueText.json(queue, time, trouble: trouble, last: last))
+        return (text, QueueText.json(queue, time, trouble: trouble, last: last, otherLimits: other))
+    }
+
+    /// The limits that the lines of the queue do not show: of accounts outside it, or all when there is none.
+    /// Without a queue only cswap knows how the accounts are called now, and whether their week is over.
+    private func otherLimits(_ queue: Queue?) -> String? {
+        let other = QueueText.outside(queue, (try? store.readLimits().get().accounts) ?? [])
+        guard !other.isEmpty else { return nil }
+        // A queue has the names from its last look, and one that has ended looks no more.
+        let isLive = queue.map { $0.state != .ended } ?? false
+        return QueueText.limits(other, isLive ? [] : (try? reader.accounts().get()) ?? [], outside: queue, now())
     }
 
     // MARK: - Changing
@@ -160,7 +200,7 @@ extension QueueSwitch {
         if case .set = change, let why = old.refusal() { return SwitchAtOutcome(exit: .agentFailed, line: why) }
         // Nothing is created for a dry run or for a change to a queue that is not there.
         if dryRun { return changeLocked(change, dryRun: true, consent) }
-        if case .set = change {} else if case .none = store.read() { return SwitchAtOutcome(exit: .badArguments, line: "there is no queue; set one first with `queue set`") }
+        if change.needsQueue, case .none = store.read() { return SwitchAtOutcome(exit: .badArguments, line: "there is no queue; set one first with `queue set`") }
         return store.withLock(waiting: Self.wait, creating: true) { changeLocked(change, dryRun: false, consent) } ?? Self.busy
     }
 
@@ -171,12 +211,13 @@ extension QueueSwitch {
         case .none: break
         case .unreadable(let why):
             guard change == .stop, !dryRun else { return Self.unreadable(why) }
-            guard let aside = store.setAside(time) else { return SwitchAtOutcome(exit: .agentFailed, line: "\(store.file.path) cannot be renamed") }
+            guard let aside = store.setAside(time) else { return SwitchAtOutcome(exit: .agentFailed, line: "the files in \(store.folder.path) cannot be renamed") }
             let removed = !agent.isRegistered || agent.remove()
-            return SwitchAtOutcome(exit: removed ? .switched : .agentFailed, line: "The file was renamed to \(aside.path). \(QueueText.howToBegin)" + (removed ? "" : "\n\(QueueAgent.notStopped)"))
+            return SwitchAtOutcome(exit: removed ? .switched : .agentFailed, line: "\(aside.count == 1 ? "The file was" : "The files were") renamed to \(aside.map(\.path).joined(separator: " and ")). \(QueueText.howToBegin)" + (removed ? "" : "\n\(QueueAgent.notStopped)"))
         case .queue(let queue): before = queue
         }
 
+        let limits = (try? store.readLimits().get()) ?? AccountLimits()
         var accounts: [Account] = [], trouble: String?
         if change != .stop, change != .pause {
             // The user may have just agreed to this: one slow answer of cswap must not cost them their yes.
@@ -190,7 +231,7 @@ extension QueueSwitch {
         var current = before
         if let queue = before, !accounts.isEmpty { current = dryRun ? queue.noting(accounts, time, line: store.line(of: queue.attempt)).queue : look(queue, accounts, time).queue }
 
-        switch Queue.changing(current, change, accounts, shown: before?.shown, recent: store.recentSwitches(time), time) {
+        switch Queue.changing(current, change, accounts, shown: before?.shown, recent: store.recentSwitches(time), limits: limits, time) {
         case .failure(let refusal):
             // The new numbers too: a name is refused only once, and `queue show` has them. A dry run has no lock.
             if !dryRun, let current { commit(current, before: before) }
@@ -198,13 +239,17 @@ extension QueueSwitch {
             return SwitchAtOutcome(exit: .badArguments, line: refusal.text)
         case .success(let changed):
             let next = changed.queue
-            if !dryRun, let refusal = consent(QueueText.agreement(from: current, to: next), Self.subject(changed.change, of: current)) {
+            if !dryRun, let refusal = consent(QueueText.agreement(from: current, to: next, time), Self.subject(changed, of: current, limits)) {
                 return SwitchAtOutcome(exit: .badArguments, line: refusal)
             }
-            let problem = dryRun ? nil : store(next, before: before)
+            var problem: Problem?, noUndo: String?
+            if !dryRun { (problem, noUndo) = store(changed, current: current, before: before, limits, time) }
             if let problem, !problem.stored { return SwitchAtOutcome(exit: .agentFailed, line: "nothing was changed: \(problem.text)") }
-            func shown(_ queue: Queue?) -> String { queue.map { QueueText.show($0, time, trouble: trouble) } ?? "No queue." }
-            var parts = ["Before:\n\(shown(current))", "After:\n\(shown(next))"] + changed.notes
+            func shown(_ queue: Queue?, _ limits: [AccountLimits.Entry]) -> String {
+                ([queue.map { QueueText.show($0, time, trouble: trouble) } ?? "No queue."]
+                    + [QueueText.limits(QueueText.outside(queue, limits), accounts, outside: queue, time)].compactMap(\.self)).joined(separator: "\n")
+            }
+            var parts = ["Before:\n\(shown(current, limits.accounts))", "After:\n\(shown(next, changed.limits))"] + changed.notes + [noUndo].compactMap(\.self)
             if dryRun { parts.append("This was a dry run: nothing is stored.") }
             if let problem { parts.append(problem.text) }
             return SwitchAtOutcome(exit: problem == nil ? .switched : .agentFailed, line: parts.joined(separator: "\n\n"))
@@ -213,8 +258,16 @@ extension QueueSwitch {
 
     /// Everything that a yes to `change` depends on, with exact numbers. The usage and the resets are not part of it, and
     /// neither is the order: the queue changes it after a reset, and when the user does, `edition` is another one.
-    private static func subject(_ change: QueueChange, of queue: Queue?) -> String {
-        guard let queue else { return "\(change)" }
+    private static func subject(_ changed: ChangedQueue, of queue: Queue?, _ limits: AccountLimits) -> String {
+        var change = "\(changed.change), \(limits.accounts)"
+        switch changed.change {
+        case .undo: change += ", \(limits.last?.id.uuidString ?? "-")"
+        // The week that is meant, by its number. cswap can report its end some seconds apart.
+        case .limit(let account, .some, week: true):
+            change += ", \(changed.limits.of(AccountID(stored: account))?.until.map { Int($0.timeIntervalSinceReferenceDate / Queue.week) } ?? 0)"
+        default: break
+        }
+        guard let queue else { return change }
         return "\(change), \(queue.edition?.uuidString ?? "-"), \(queue.state), \(queue.once), \(queue.rules), \(queue.inUse.stored), \(queue.accounts.map(\.id.stored).sorted())"
     }
 
@@ -222,6 +275,40 @@ extension QueueSwitch {
         let text: String
         /// The change is stored all the same.
         let stored: Bool
+    }
+
+    /// The limits and what `undo` needs are written first, in one file. When the queue is not stored after that, they are written back.
+    /// After a crash in between, the limits are the new ones, and `undo` takes them back.
+    /// Returns the problem, and what to say when only the way back is missing.
+    private func store(_ changed: ChangedQueue, current: Queue?, before: Queue?, _ limits: AccountLimits, _ now: Date) -> (Problem?, String?) {
+        var next = changed.queue, noUndo: String?
+        let old = Queue.undoable(current), new = Queue.undoable(next)
+        var same = new
+        same?.edition = old?.edition
+        let isNew = same != old || changed.limits != limits.accounts
+        if isNew {
+            let last = AccountLimits.Last(id: UUID(), at: now, command: changed.change.command, queue: old, accounts: limits.accounts, edition: new?.edition,
+                                          after: new?.accounts.map(\.id) ?? [], isState: changed.change == .undo ? limits.last?.isState == true : changed.change.isState)
+            if let error = store.save(AccountLimits(accounts: changed.limits, last: last)) {
+                let text = "\(store.limitsFile.path) cannot be written: \(error)"
+                // `stop` and `pause` above all must not fail because of that.
+                guard changed.limits == limits.accounts else { return (Problem(text: text, stored: false), nil) }
+                noUndo = "`queue undo` cannot take this back, because \(text)."
+            }
+        } else {
+            // The last change is still the one before.
+            next?.edition = current?.edition
+        }
+        let problem = next == nil && before == nil ? nil : store(next, before: before)
+        guard problem?.stored == false else {
+            // The report of its end is not true any more.
+            if changed.change == .undo, old == nil, let new, new.once { reports.takeBack(about: new.title) }
+            return (problem, noUndo)
+        }
+        if isNew, noUndo == nil, let error = store.save(limits), let problem {
+            return (Problem(text: "\(problem.text). The limits are the new ones all the same, because they cannot be written back: \(error)", stored: false), nil)
+        }
+        return (problem, nil)
     }
 
     /// Stores the changed queue and lets launchd start looks, or not any more. Returns nil when all of it worked.
@@ -242,6 +329,8 @@ extension QueueSwitch {
             if starts { _ = agent.remove() }
             return Problem(text: error, stored: false)
         }
+        // `commit` can have changed the program of the job.
+        if next.needsAgent, !agent.isRegistered { return Problem(text: "the queue does not go on by itself now, because launchd did not start its looks again; the next session start tries it once more", stored: true) }
         if !next.needsAgent, agent.isRegistered, !agent.remove() { return Problem(text: QueueAgent.notStopped, stored: true) }
         return nil
     }

@@ -33,22 +33,35 @@ extension Queue {
             if five { accounts[index].asked5h = current.resets5hAt }
         }
         for (entry, points) in expiring { index(of: entry.id).map { accounts[$0].asked.formUnion(points) } }
-        let question = Question(at: now, to: to.id, text: text)
+        let question = Question(at: now, to: to.id, text: text, about: week ? .week : five ? .fiveHours : .expiry)
         self.question = question
         return question
     }
 
+    /// The account in use is at its own limit, and no other one can be taken. Without this line it would go on beyond the
+    /// limit without a word. It comes once for each limit, and the question stays open for when an account is free.
+    mutating func tellStuck(_ now: Date) -> String? {
+        guard state == .running, !isSingleSwitch, let index = index(of: inUse), next(now) == nil, let used = accounts[index].used7d,
+              let own = ownLimit(accounts[index], now)?.percent(reset: accounts[index].resetsAt, now), own < LeaveRule.limit, used >= own, accounts[index].toldAt != own else { return nil }
+        accounts[index].toldAt = own
+        return QueueText.stuck(self, accounts[index], own, now)
+    }
+
     /// The percentages of the week that are asked about, in rising order. The last one is where the account is left.
     /// There a queue that goes on switches instead, and the limit itself is no percentage.
-    var asksAt: [Double] {
-        let last = rules.leaveAt
+    /// Without an entry they are those of an account that has no limit of its own.
+    func asksAt(_ entry: Entry?, _ now: Date) -> [Double] {
+        let last = entry.map { leave($0, now).percent } ?? rules.leaveAt
         return Set([rules.askAt, Point.late, last]).filter { $0 <= last && $0 < LeaveRule.limit && !(rules.goOnWithoutAnswer && $0 == last) }.sorted()
     }
 
     /// In its last hour the quota of a week may be used up.
     private func isWeekDue(_ entry: Entry, _ now: Date) -> Bool {
-        guard let used = entry.used7d, (entry.resetsAt ?? .distantFuture) > now + LeaveRule.hour else { return false }
-        return asksAt.contains { $0 > entry.askedAt ?? 0 && $0 <= used }
+        guard let used = entry.used7d else { return false }
+        let isLastHour = (entry.resetsAt ?? .distantFuture) <= now + LeaveRule.hour
+        // Unless the user named a limit for that hour. An earlier point says nothing any more.
+        let last = isLastHour ? ownLimit(entry, now)?.lastHour : nil
+        return asksAt(entry, now).contains { (!isLastHour || $0 == last) && $0 > entry.askedAt ?? 0 && $0 <= used }
     }
 
     private func isFiveHourDue(_ entry: Entry, _ now: Date) -> Bool {
@@ -78,9 +91,12 @@ extension Queue {
     func due(_ list: [Account], _ now: Date) -> Due {
         guard state == .running, rules.goOnWithoutAnswer else { return .nothing }
         if let until, now >= until { return .end(overdue(until, list, now)) }
-        guard attempt == nil || attempt?.failed != nil, current != nil, let account = list.one(inUse), account.active == true else { return .nothing }
-        let used = UsageReading(account, now: now).text
-        switch rules.leave.state(account, errors: limitErrors, now) {
+        guard attempt == nil || attempt?.failed != nil, let current, let account = list.one(inUse), account.active == true else { return .nothing }
+        let rule = leave(current, now), week = account.window(\.sevenDay, now)?.used
+        // With a limit of its own, the higher window need not be the one that has reached its percentage.
+        let reached = ownLimit(current, now) == nil ? nil : week ?? 0 >= rule.percent ? week : account.window(\.fiveHour, now)?.used ?? week
+        let used = reached.map(AccountsBlock.formatPercent) ?? UsageReading(account, now: now).text
+        switch rule.state(account, errors: limitErrors, now) {
         case .notMet: return .nothing
         case .limitNotReached: return .logs
         case .met(let reason):
@@ -96,7 +112,10 @@ extension Queue {
         guard let target = accounts.first(where: { !isInUse($0) }) else { return .nothing }
         if target.known == false { return .end("not switched: \(why), but \(name(target.id)) is no longer in cswap") }
         guard case .known(let used) = UsageReading(list.one(target.id), now: now) else { return .nothing }
-        guard used < rules.leave.takesBelow else { return .end("not switched: \(why), but \(name(target.id)) is at \(AccountsBlock.formatPercent(used))") }
+        let own = ownLimit(target, now)?.percent(reset: target.resetsAt, now)
+        guard used < rules.leave.takesBelow, own.map({ target.used7d ?? 0 < $0 }) ?? true else {
+            return .end("not switched: \(why), but \(name(target.id)) is at \(AccountsBlock.formatPercent(used))\(QueueText.ownLimit(own.flatMap { target.used7d ?? 0 >= $0 ? $0 : nil }))")
+        }
         return .switchTo(target.id, why: why)
     }
 
@@ -106,7 +125,7 @@ extension Queue {
             return "switch failed: no attempt worked before \(SwitchAt.timestamp(until)); \(error)"
         }
         let to = accounts.first { !isInUse($0) }?.id ?? inUse
-        let last = list.isEmpty ? nil : SwitchDecision.decide(accounts: list, from: inUse, to: to, at: rules.leave, errors: limitErrors, until: .distantFuture, now: now)
+        let last = list.isEmpty ? nil : SwitchDecision.decide(accounts: list, from: inUse, to: to, at: rules.leave, limits: limits, errors: limitErrors, until: .distantFuture, now: now)
         return SwitchDecision.overdue(until, last, from: name(inUse), to: name(to), at: rules.leave,
                                       because: earliestSwitch.flatMap { $0 > now ? QueueText.tooEarly($0) : nil })
     }

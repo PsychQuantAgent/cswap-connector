@@ -13,9 +13,12 @@ struct LeaveRule: Equatable, Sendable {
     /// The user named this percentage for one switch, so it also holds in the last hour before the weekly reset.
     /// Otherwise the quota may be used up in that hour, because what is left then is lost.
     var exact = false
+    /// For the 5-hour window, when `percent` is the account's own limit, which is about its week.
+    var fiveHours: Double?
 
     /// Only an account below this is offered, or taken without an answer: from here on it is full, or would be left again at once.
     var takesBelow: Double { min(percent, Self.full) }
+    var takesFiveHoursBelow: Double { min(fiveHours ?? percent, Self.full) }
 
     enum State: Equatable {
         case notMet
@@ -41,7 +44,7 @@ struct LeaveRule: Equatable, Sendable {
             windows.append((\.sevenDay, week, exact || !isLastHour ? percent : Self.limit))
         }
         // One that resets soon is full again soon, and a switch costs every open session its whole conversation.
-        if let five = account.window(\.fiveHour, now), let used = five.used, five.reset > now + Self.hour { windows.append((\.fiveHour, used, percent)) }
+        if let five = account.window(\.fiveHour, now), let used = five.used, five.reset > now + Self.hour { windows.append((\.fiveHour, used, fiveHours ?? percent)) }
         if windows.contains(where: { $0.needed < Self.limit && $0.used >= $0.needed }) { return .met(.usage) }
         let full = windows.filter { $0.needed >= Self.limit && $0.used >= Self.full }
         guard !full.isEmpty else { return .notMet }
