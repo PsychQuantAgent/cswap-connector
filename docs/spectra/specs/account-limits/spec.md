@@ -14,7 +14,7 @@ How far each account may be used, how an account is left out for one round, and 
 
 ### Requirement: An account can have a limit of its own
 
-The user SHALL be able to give an account a limit from 10% to 99.9%, or 100%. Without a step for the last 24 hours, the usual one SHALL hold there; without one for the last hour, the account may be used up in it. A later step SHALL NOT be lower than an earlier one. For this account the step that holds now SHALL take the place of the leaving percentage for the 7-day window, wherever a requirement names that percentage. For the 5-hour window the leaving percentage SHALL stay. When the end of the 7-day window is not known, the usual step SHALL hold. When a change of the user makes this percentage lower for the account in use, and the queue has asked at a higher one already, it SHALL ask again. An account without a limit SHALL be treated as before.
+The user SHALL be able to give an account a limit from 10% to 99.9%, or 100%. Without a step for the last 24 hours, the usual one SHALL hold there; without one for the last hour, the account may be used up in it. A later step SHALL NOT be lower than an earlier one. For this account the step that holds now SHALL take the place of the leaving percentage for the 7-day window, wherever a requirement names that percentage. For the 5-hour window the leaving percentage SHALL stay, and a text SHALL NOT name one of the two for the other window. When the end of the 7-day window is not known, the usual step SHALL hold. When a change of the user makes this percentage lower for the account in use, and the queue has asked at a higher one already, it SHALL ask again. An account without a limit SHALL be treated as before.
 
 #### Scenario: The queue asks at the limit
 
@@ -89,6 +89,12 @@ The user SHALL be able to give an account a limit from 10% to 99.9%, or 100%. Wi
 - **WHEN** the queue looks, and again with 98% of the 5 hours
 - **THEN** nothing is switched at first, and then b is in use
 
+##### Example: The text says which window
+
+- **GIVEN** a queue that goes on, and a with a limit of 60%, at 20% of its week and 95% of its 5 hours
+- **WHEN** a break comes, and later a is at 61% of its week and 90% of its 5 hours
+- **THEN** the question names 60% of the week and 98% of the 5 hours, and the reason for the switch is "61%"
+
 #### Scenario: A limit that is not possible
 
 - **WHEN** a limit is below 10%, between 99.9% and 100%, above 100%, or lower in a later step
@@ -103,7 +109,7 @@ The user SHALL be able to give an account a limit from 10% to 99.9%, or 100%. Wi
 ---
 ### Requirement: An account at its limit is offered again when the limit rises
 
-An account that is not in use SHALL NOT be offered at or above its limit, or when less than 10% of its week may still be used below its limit. When the next step holds, it SHALL be offered again from its place in the list. A question about quota that expires SHALL name what may still be used, not only what is left. The user can name such an account all the same, as one at the leaving percentage. A switch in advance (`switch-at`) SHALL keep the percentage that the user named for it, and SHALL NOT take a target that is at its own limit.
+An account that is not in use SHALL NOT be offered at or above its limit, or when less than 10% of its week may still be used below its limit. When the next step holds, it SHALL be offered again from its place in the list. A question about quota that expires SHALL name what may still be used, not only what is left. When a change makes an account one that is not offered while a question about it is open, the question SHALL end, and one about the account in use SHALL come again with another account. The user can name such an account all the same, as one at the leaving percentage. A switch in advance (`switch-at`) SHALL keep the percentage that the user named for it, and SHALL NOT take a target that is at its own limit.
 
 #### Scenario: Passed over and offered again
 
@@ -149,10 +155,22 @@ An account that is not in use SHALL NOT be offered at or above its limit, or whe
 - **WHEN** `switch-at` runs, in the terminal and in the background
 - **THEN** both end without a switch and name the limit of b
 
+#### Scenario: An open question
+
+- **WHEN** the account of an open question gets a limit that it has reached, or is skipped
+- **THEN** the question ends, and the next one names another account
+
+##### Example: Another account instead
+
+- **GIVEN** a at 81%, and an open question that names b at 40%
+- **WHEN** b gets a limit of 40%, or is skipped, and a break comes
+- **THEN** the question names c
+
+
 ---
 ### Requirement: A limit can hold for one week
 
-The user SHALL be able to set a limit for this week only. It SHALL take the place of the lasting one until the weekly reset of the account, and then end by itself. An extra reset SHALL end it too. When the time of the weekly reset is not known, it SHALL be refused. Removing the limit for this week SHALL bring back the lasting one.
+The user SHALL be able to set a limit for this week only. It SHALL take the place of the lasting one until the weekly reset of the account, and then end by itself. An extra reset SHALL end it too. When cswap does not report the time of the weekly reset, it SHALL be refused, also when the queue expects one. Removing the limit for this week SHALL bring back the lasting one.
 
 #### Scenario: The week is over
 
@@ -185,7 +203,7 @@ The user SHALL be able to set a limit for this week only. It SHALL take the plac
 ---
 ### Requirement: An account can be skipped for one round
 
-The user SHALL be able to skip an account of the queue. Until its weekly reset it SHALL NOT be offered and SHALL NOT be a reason for a question. It SHALL keep its place and its limits, and SHALL come back by itself after the reset. The account in use SHALL NOT be skipped. When the user names a skipped account for a switch, the switch SHALL be made, and its limit SHALL hold while it is in use. A limit that is set for a skipped account SHALL NOT end the skip. Removing its limit for this week SHALL end the skip.
+The user SHALL be able to skip an account of the queue. Until its weekly reset it SHALL NOT be offered and SHALL NOT be a reason for a question. It SHALL keep its place and its limits, and SHALL come back by itself after the reset. The account in use SHALL NOT be skipped, nor one for which cswap reports no weekly reset. When the user names a skipped account for a switch, the switch SHALL be made, and its limit SHALL hold while it is in use. A limit that is set for a skipped account SHALL NOT end the skip. Removing its limit for this week SHALL end the skip.
 
 #### Scenario: Skipped until the reset
 
@@ -229,7 +247,7 @@ The user SHALL be able to skip an account of the queue. Until its weekly reset i
 ---
 ### Requirement: The last change can be taken back
 
-`undo` SHALL bring back the order, the rules and the limits from before the last change that the user made to the queue or to a limit, and the state when that change was `pause`, `resume` or `stop`. It SHALL NOT switch an account, and SHALL keep what was read since then. An account whose week has reset since then SHALL stay at the end. A second `undo` SHALL bring the change back. A change that the queue made by itself is not one of these. When the account in use was not in the queue before that change, `undo` SHALL be refused. A dry run and a change that was refused SHALL leave nothing to take back.
+`undo` SHALL bring back the order, the rules and the limits from before the last change that the user made to the queue or to a limit, and the state when that change was `pause`, `resume` or `stop`. It SHALL NOT switch an account, and SHALL keep what was read since then. An account whose week has reset since then SHALL stay at the end. A second `undo` SHALL bring the change back. A change that the queue made by itself is not one of these. When the account in use was not in the queue before that change, when a version without limits has changed the queue since then, or when less than two accounts would be left, `undo` SHALL be refused. It SHALL NOT bring back a switch in advance (`switch-at`), and after a queue has ended by itself it SHALL take back only a limit or a skip. The question about a new order SHALL stay when the order does. A change SHALL NOT fail because only what `undo` needs cannot be written, unless it is one of a limit; the answer SHALL say so then. A dry run and a change that was refused SHALL leave nothing to take back.
 
 #### Scenario: An order is taken back
 
@@ -247,6 +265,18 @@ The user SHALL be able to skip an account of the queue. Until its weekly reset i
 - **GIVEN** a, b, c, and the queue was set to ask at 70% before b had its weekly reset and went to the end
 - **WHEN** `undo` runs
 - **THEN** the order is a, c, b, and it asks at 80%
+
+##### Example: A reset before its time
+
+- **GIVEN** a, b, c, the queue was set to ask at 70%, and then cswap reported an earlier reset for b, which came
+- **WHEN** `undo` runs
+- **THEN** b stays at the end
+
+##### Example: The question about a new order stays
+
+- **GIVEN** a limit for b, and then an extra reset of b, after which the queue asks about the order
+- **WHEN** `undo` runs
+- **THEN** the question about the order is still there
 
 #### Scenario: A limit is taken back
 
@@ -287,10 +317,34 @@ The user SHALL be able to skip an account of the queue. Until its weekly reset i
 - **WHEN** `undo` runs
 - **THEN** it is refused and names c
 
+##### Example: A cancelled switch stays cancelled
+
+- **GIVEN** a switch from a to b that waits, a limit for c after that, and `switch-at --cancel`
+- **WHEN** `undo` runs, and a reaches the percentage
+- **THEN** the limit is gone, and nothing is switched
+
+##### Example: Changed by an older version
+
+- **GIVEN** a queue that was set to go on and then to wait, and that version 0.8.0 stopped or changed after that
+- **WHEN** `undo` runs
+- **THEN** it is refused, and no queue goes on
+
+#### Scenario: What undo needs cannot be written
+
+- **WHEN** `limits.json` cannot be written
+- **THEN** `stop` and `pause` are carried out all the same
+
+##### Example: Stop and pause all the same
+
+- **GIVEN** a queue that goes on, and a `limits.json` that cannot be replaced
+- **WHEN** `stop` or `pause` runs, and a reaches 99%
+- **THEN** nothing is switched, and the answer says that this change cannot be taken back
+
+
 ---
 ### Requirement: More freedom needs the dialog
 
-While a queue goes on without an answer, a new, changed or removed limit of one of its accounts, an ended skip, and an `undo` that brings back such a queue or lets it do more SHALL need the user's yes in the dialog, as other changes do. The dialog SHALL show the limits, and with one for this week also what holds after it. A yes to `undo` SHALL count only for the change that would be taken back when the dialog was shown. A skip SHALL NOT need it. While the queue waits for answers, nothing of this needs the dialog.
+While a queue goes on without an answer, a new, changed or removed limit of one of its accounts, an ended skip, and an `undo` that brings back such a queue or lets it do more SHALL need the user's yes in the dialog, as other changes do. The dialog SHALL show the limits, with enough of each address to tell the accounts of cswap apart, and with one for this week also what holds after it. When one limit is all that changes, it SHALL name this account, the new limit and the one before. A yes to a limit for this week SHALL count only for the week that was meant, and a yes to `undo` only for the change that would be taken back when the dialog was shown. A skip SHALL NOT need it. While the queue waits for answers, nothing of this needs the dialog.
 
 #### Scenario: A limit in a queue that goes on
 
@@ -321,10 +375,28 @@ While a queue goes on without an answer, a new, changed or removed limit of one 
 - **WHEN** Claude calls `undo`
 - **THEN** the dialog comes, and before a yes nothing is stored
 
+#### Scenario: The dialog names the change
+
+- **WHEN** two limits or two accounts look alike
+- **THEN** the dialog shows the difference
+
+##### Example: Which account and which limit
+
+- **GIVEN** a queue that goes on with a at 85% and b, and another account of cswap with the same name at another domain
+- **WHEN** Claude adds a limit of 85% for the last hour of a, or sets the other account in place of b
+- **THEN** the first dialog shows 85/85/85% and before that 85%, and the second one the whole address
+
+##### Example: A yes after the reset
+
+- **GIVEN** a dialog for "100% this week" for b, 10 minutes before the weekly reset of b
+- **WHEN** the yes comes after that reset
+- **THEN** nothing is changed
+
+
 ---
 ### Requirement: The limits outlive the queue
 
-The limits SHALL be stored in `limits.json` beside `queue.json`, readable only for the user, and SHALL stay when the queue ends. A limit SHALL be possible without a queue. When the file cannot be read, nothing SHALL be switched by the queue, and `queue stop` SHALL set it aside. A queue that has a limit for one of its accounts SHALL be stored so that a version without limits does not use it.
+The limits SHALL be stored in `limits.json` beside `queue.json`, readable only for the user, and SHALL stay when the queue ends. A limit SHALL be possible without a queue. When the file cannot be read, nothing SHALL be switched by the queue or by `switch-at`, `switch-at --cancel` SHALL still work, and `queue stop` SHALL end the queue first and then set the file aside. A queue that has a limit for one of its accounts SHALL be stored so that a version without limits neither uses it nor keeps other sessions from asking. A switch in advance SHALL stay readable for such a version, so that it can cancel it. After a queue has ended, names, numbers and resets SHALL come from cswap and not from that queue.
 
 #### Scenario: The queue ends
 
@@ -348,6 +420,35 @@ The limits SHALL be stored in `limits.json` beside `queue.json`, readable only f
 - **WHEN** a background look runs, and then `queue stop`
 - **THEN** nothing is switched, both files are changed only by `stop`, and the broken one has a new name
 
+##### Example: A switch in advance can be cancelled
+
+- **GIVEN** a switch from a to b that waits, and a `limits.json` with half a text
+- **WHEN** `switch-at --cancel` runs, and the file is whole again
+- **THEN** nothing is switched
+
+##### Example: launchd does not answer
+
+- **GIVEN** a queue that goes on with a limit, a broken `limits.json`, and a launchd that does not end the job
+- **WHEN** `queue stop` runs
+- **THEN** there is no queue, and nothing is switched
+
+#### Scenario: The queue has ended
+
+- **WHEN** a queue that goes round once has ended
+- **THEN** limits can be set and taken back as without a queue
+
+##### Example: A limit for this week after it
+
+- **GIVEN** a queue that ended 20 days ago, and other numbers in cswap since then
+- **WHEN** account 1 gets a limit for this week
+- **THEN** it is stored for the account that has number 1 now
+
+##### Example: Its limit is taken back
+
+- **GIVEN** a queue that goes round once, a limit for b, and the end of the queue with b in use
+- **WHEN** `undo` runs
+- **THEN** b has no limit
+
 #### Scenario: A version without limits
 
 - **WHEN** one of the accounts of the queue has a limit
@@ -358,6 +459,18 @@ The limits SHALL be stored in `limits.json` beside `queue.json`, readable only f
 - **GIVEN** a queue
 - **WHEN** a limit is set for b and removed again
 - **THEN** `queue.json` has format 2 and then format 1
+
+##### Example: Its own time of the next look
+
+- **GIVEN** a queue with a limit for b
+- **WHEN** a session of version 0.8.0 ends an answer
+- **THEN** it finds no time of a next look, and the sessions of this version still ask
+
+##### Example: A switch in advance stays readable
+
+- **GIVEN** a limit for b
+- **WHEN** a switch from a to b is set up in advance
+- **THEN** the file has format 1
 
 ---
 ### Requirement: What is shown names the limit
