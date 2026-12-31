@@ -247,7 +247,9 @@ extension QueueSwitch {
             if !dryRun {
                 // One that has ended is no difference. But it stays in the file until its account gets another one: cswap can be wrong about a reset for a moment.
                 func holding(_ limits: [AccountLimits.Entry]) -> [AccountLimits.Entry] { limits.current(accounts, current, time) }
-                (problem, noUndo) = store(changed, isOther: !holding(changed.limits).isSame(as: holding(limits.accounts)), current: current, before: before, limits, time)
+                // What is taken back is taken back, also when cswap says at this moment that it has ended.
+                let isOther = changed.change == .undo ? changed.limits != limits.accounts : !holding(changed.limits).isSame(as: holding(limits.accounts))
+                (problem, noUndo) = store(changed, isOther: isOther, current: current, before: before, limits, time)
             }
             if let problem, !problem.stored { return SwitchAtOutcome(exit: .agentFailed, line: "nothing was changed: \(problem.text)") }
             func shown(_ queue: Queue?, _ limits: [AccountLimits.Entry]) -> String {

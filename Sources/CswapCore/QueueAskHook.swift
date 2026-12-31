@@ -194,19 +194,21 @@ public struct QueueHints: Sendable {
         }
         guard limits.contains(where: { $0.account.email == target.email }) else { return nil }
         accounts = (try? reader.accounts().get()) ?? []
+        let queue = store.queue.map { accounts.isEmpty ? $0 : $0.noting(accounts, now, line: store.line(of: $0.attempt)).queue }
+        // A queue can know a reset that cswap does not report at this moment.
+        let holding = limits.current(accounts, queue, now)
         if accounts.isEmpty {
             // Without the usage and the resets it cannot be known, and the user has set something for this address.
-            guard limits.contains(where: { $0.account.email == target.email && $0.current(nil, now).map { $0.isSkipped || ($0.week ?? $0.always)?.usual ?? LeaveRule.limit < LeaveRule.limit } ?? false }) else { return nil }
+            guard holding.contains(where: { $0.account.email == target.email && ($0.isSkipped || [$0.week, $0.always].contains { $0.map { $0.usual < LeaveRule.limit } ?? false }) }) else { return nil }
             (name, why) = ("account \(target.number) (\(target.email))", "the user has a limit or a skip for this address, and cswap cannot be read now")
         } else {
             guard let account = accounts.first(where: { $0.number == target.number && $0.email == target.email }) else { return nil }
             // As if it were in a queue, which knows what keeps an account back.
             var asked = Queue([account.id], inUse: accounts.active?.id ?? AccountID(email: ""), now: now)
-            asked.limits = limits
+            asked.limits = holding
             guard let reason = asked.keptBack(Queue.Entry(account.id, accounts, now), now) else { return nil }
             (name, why) = (AccountNames(accounts).name(account.id), "the user keeps it back (\(reason))")
         }
-        let queue = store.queue.map { accounts.isEmpty ? $0 : $0.noting(accounts, now, line: store.line(of: $0.attempt)).queue }
         return instead(of: name, why, queue.flatMap { $0.state == .paused ? $0 : nil })
     }
 

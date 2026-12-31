@@ -64,6 +64,26 @@ struct LimitCorrectionTests {
         #expect(proposal(3).text.contains("is damaged") && !proposal(3).text.contains("cswap switch 3"))
     }
 
+    @Test func `Without the account list the lasting limit counts too`() {
+        h.set()
+        run("limit b 60")
+        run("limit b 100 --this-week")
+        run("pause")
+        h.readable = false
+        #expect(proposal(2).text.contains("cswap cannot be read now"))
+    }
+
+    @Test func `A skip that has ended stays ended while cswap reports no reset`() {
+        h.set()
+        run("skip b")
+        run("pause")
+        h.resets[b] = resetOf[b]! + 2 * day
+        h.pass(minutes: 11)
+        run("show")
+        h.resets[b] = .some(nil)
+        #expect(proposal(2).text.contains("cswap switch 2"))
+    }
+
     @Test(arguments: [(92.0, 10.0), (55, 100)])
     func `The reason is what the user has set`(used: Double, five: Double) {
         h.set()
@@ -265,6 +285,16 @@ struct LimitCorrectionTests {
         #expect(h.active == c)
     }
 
+    @Test func `Undo of a skip holds also when the reset is wrong for a moment`() {
+        h.set()
+        run("skip b")
+        h.resets[b] = resetOf[b]! + 2 * hour
+        #expect(run("undo").exit == .switched)
+        h.resets[b] = resetOf[b]!
+        h.pass(minutes: 11)
+        #expect(!run("show").line.contains("skipped until"))
+    }
+
     @Test(arguments: ["pause", "limit c 60", "rules --ask-at 70"])
     func `The end of a week is not part of the next change`(again: String) {
         run("set a b c")
@@ -394,6 +424,17 @@ struct LimitCorrectionTests {
         #expect(try limits().map(\.account.stored) == [aHome])
         #expect(run("limit a --none").exit == .switched)
         #expect(try limits().isEmpty)
+    }
+
+    @Test func `A lost account whose limit has ended is not one of them`() throws {
+        h.shareOneEmail()
+        run("limit 1 60 --this-week")
+        run("limit 3 90")
+        h.active = b
+        h.missing = [aHome, aTeam]
+        h.clock = resetOf[a]! + hour
+        #expect(run("limit a --none").exit == .switched)
+        #expect(try limits().current([], nil, h.clock).isEmpty)
     }
 
     /// Both were alone in cswap when they got their limit, so they had the same name.

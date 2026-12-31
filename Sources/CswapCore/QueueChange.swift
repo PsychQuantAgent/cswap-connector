@@ -132,7 +132,7 @@ extension Queue {
         case .failure(let error):
             // cswap can have lost it since.
             guard limit == nil, case .failure(.unknown) = names.find(text) else { return no(error.message) }
-            let found = limits.named(text)
+            let found = limits.current(accounts, queue, now).named(text)
             guard let old = found.first else { return no(error.message) }
             guard found.count == 1 else { return no("the account \(text) fits more than one that cswap does not list any more; name it as it is written here: \(found.map { shellWord(limits.lostName($0)) }.joined(separator: ", "))") }
             id = old.account
