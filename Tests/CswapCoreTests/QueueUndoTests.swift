@@ -132,7 +132,7 @@ struct QueueUndoTests {
         #expect(h.subject.step() && h.active == a && !h.agent.isRegistered && (try? h.store.readLimits().get().accounts) == [])
     }
 
-    // spectra-scenario: account-limits / It cannot be taken back / A switch in advance since then
+    // spectra-scenario: account-limits / What undo needs cannot be written / A switch in advance since then
     @Test(arguments: [true, false])
     func `A queue from before a switch in advance does not come back`(byStop: Bool) {
         run("set a b c")
