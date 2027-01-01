@@ -82,8 +82,8 @@ struct ChangedQueue {
 
 extension Queue {
     /// The queue after the change. `accounts` is empty when cswap could not be read. `shown` are the names that the user knows.
-    /// `recent` are the switches of the last hour, also those of an earlier queue.
-    static func changing(_ queue: Queue?, _ change: QueueChange, _ accounts: [Account], shown: AccountNames? = nil, recent: [Date] = [],
+    /// `recent` are the switches of the last hour, also those of an earlier queue, and `lastSwitch` is the last line of the history.
+    static func changing(_ queue: Queue?, _ change: QueueChange, _ accounts: [Account], shown: AccountNames? = nil, recent: [Date] = [], lastSwitch: SwitchRecord? = nil,
                          limits: AccountLimits = AccountLimits(), _ now: Date) -> Result<ChangedQueue, QueueRefusal> {
         func only(_ changed: Result<Queue?, QueueRefusal>, _ limits: [AccountLimits.Entry]) -> Result<ChangedQueue, QueueRefusal> {
             changed.map { ChangedQueue(queue: $0, limits: limits, change: change) }
@@ -97,7 +97,7 @@ extension Queue {
             case .undo where queue?.isSingleSwitch == true && queue?.state != .ended: .failure(QueueRefusal(text: waitingSwitch))
             case .undo: limits.last.map { last in
                     let areBack = last.accounts.current(accounts, queue, now) == limits.accounts.current(accounts, queue, now)
-                    return only(undoing(last, now: queue, areBack: areBack, accounts, recent: recent, now), last.accounts)
+                    return only(undoing(last, now: queue, areBack: areBack, accounts, recent: recent, lastSwitch: lastSwitch, now), last.accounts)
                 } ?? .failure(QueueRefusal(text: "there is no change to take back"))
             default: changed(queue, change, accounts, shown, recent, now).map { var new = $0; new.limits = limits.accounts; return new }
             }

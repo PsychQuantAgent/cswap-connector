@@ -224,6 +224,8 @@ public struct QueueSwitch: Sendable {
         var accounts = first, isFromBefore = isFromBefore
         var queue = accounts.isEmpty ? stored : look(stored, accounts, now()).queue
         if !accounts.isEmpty { queue.lookedAt = now() }
+        // The clock can be set back, and its attempts count from here.
+        if queue.isSingleSwitch, let attempt = queue.attempt { queue.inUseSince = min(queue.inUseSince, attempt.at) }
         func readAgain() {
             isFromBefore = false
             accounts = (try? reader.accounts().get()) ?? []

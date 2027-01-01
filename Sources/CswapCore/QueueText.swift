@@ -176,8 +176,13 @@ enum QueueText {
         if let question = queue.question { lines.append("Open question since \(time(question.at, now: now)): \(question.text)") }
         if queue.state == .running, let points = nextQuestion(queue, now) { lines.append("Next question: \(points)") }
         lines.append("Rules: \(rules(queue))")
-        if let attempt = queue.attempt?.failed { lines.append("The last switch failed and is tried again: \(attempt)") }
+        if let attempt = queue.attempt?.failed { lines.append(failed(attempt, queue)) }
         return lines.joined(separator: "\n")
+    }
+
+    private static func failed(_ error: String, _ queue: Queue) -> String {
+        guard error == Queue.interrupted else { return "The last switch failed and is tried again: \(error)" }
+        return "The result of the last switch is not known. It is tried again\(queue.isSingleSwitch ? ", but ends after \(Queue.pauseAfter.switches) of these within an hour" : "")."
     }
 
     static func heading(_ queue: Queue, _ now: Date, _ trouble: String?) -> String {

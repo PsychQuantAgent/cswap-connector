@@ -151,6 +151,11 @@ public struct SwitchAt {
         _ options: SwitchAtOptions, _ until: Date, firstReading: [Account], since: Date, _ limits: LimitErrorSearch
     ) -> SwitchAtOutcome {
         var failed = FailedAttempts()
+        /// The start of this run by a clock that can be set back.
+        var began = since
+        func isTriedEnough() -> Bool {
+            store.unknownAttempts(from: options.fromID, to: options.toID, by: .switchAt, since: began, now()) >= Queue.pauseAfter.switches
+        }
         var waitingForTarget = false
         var errors = LimitErrors()
         /// What the last list says, and what else stood in the way of a switch then.
@@ -210,7 +215,7 @@ public struct SwitchAt {
                 case .switchNow where failed.retry.blocks(now()):
                     break
                 // Only now, when the next one would be due: until then a late success is still seen.
-                case .switchNow where store.unknownAttempts(from: options.fromID, to: options.toID, by: .switchAt, since: since, now()) >= Queue.pauseAfter.switches:
+                case .switchNow where isTriedEnough():
                     return SwitchAtOutcome(exit: .switchFailed, line: QueueText.triedEnough(options.to))
                 case .switchNow:
                     switch attempt(options, until, errors, after: failed) {
@@ -223,7 +228,8 @@ public struct SwitchAt {
                         lastWait = why
                         pause = min(pause, max(1, earliest?.timeIntervalSince(now()) ?? pause))
                     case .failed(let error, let start):
-                        if error != failed.last { log("switch attempt failed: \(error); trying again") }
+                        began = min(began, start.notice.at)
+                        if error != failed.last { log("switch attempt failed: \(error)\(isTriedEnough() ? "" : "; trying again")") }
                         failed = FailedAttempts(count: failed.count + 1, last: error, retry: failed.retry.failing(at: now()), start: start)
                     }
                 case .wait:

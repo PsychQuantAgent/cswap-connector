@@ -8,7 +8,7 @@ extension Queue {
     /// `last.queue` was the queue before the change. `current` is nil when the change was `stop`. `areBack`: the limits from
     /// before the change are those of now.
     static func undoing(_ last: AccountLimits.Last, now current: Queue?, areBack: Bool, _ accounts: [Account],
-                        recent: [Date], _ now: Date) -> Result<Queue?, QueueRefusal> {
+                        recent: [Date], lastSwitch: SwitchRecord?, _ now: Date) -> Result<Queue?, QueueRefusal> {
         func no(_ text: String) -> Result<Queue?, QueueRefusal> { .failure(QueueRefusal(text: text)) }
         let running = undoable(current)
         // The program was stopped after it had stored the limits, and before the queue. Then only the limits have changed.
@@ -21,7 +21,7 @@ extension Queue {
         }
         // There was none: the change was the first order, or one of a limit alone.
         guard let earlier = last.queue else { return .success(running == nil ? current : nil) }
-        guard let running else { return broughtBack(earlier, accounts, recent: recent, now) }
+        guard let running else { return broughtBack(earlier, accounts, recent: recent, lastSwitch: lastSwitch, now) }
 
         var next = running
         // An account that a queue that goes round once has left since then does not come back.
@@ -48,13 +48,13 @@ extension Queue {
     }
 
     /// After `stop`.
-    private static func broughtBack(_ earlier: Queue, _ accounts: [Account], recent: [Date], _ now: Date) -> Result<Queue?, QueueRefusal> {
+    private static func broughtBack(_ earlier: Queue, _ accounts: [Account], recent: [Date], lastSwitch: SwitchRecord?, _ now: Date) -> Result<Queue?, QueueRefusal> {
         var back = earlier
         // Whatever has happened to a switch from then, nothing of it is waited for now.
         back.attempt = nil
         back.question = nil
         back.switches = Set(back.switches + recent).sorted()
-        back = back.noting(accounts, now, line: nil, last: nil).queue
+        back = back.noting(accounts, now, line: nil, last: lastSwitch).queue
         if back.current == nil { return .failure(QueueRefusal(text: notInQueue(back))) }
         if back.state == .ended { return .failure(QueueRefusal(text: "someone has switched to \(back.name(back.inUse)) since then, and a queue that goes round once ends with that; set a new one with `queue set`")) }
         return .success(back)

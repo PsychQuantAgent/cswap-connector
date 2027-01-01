@@ -154,6 +154,25 @@ struct SwitchAtQueueTests {
         #expect(run().count == 3 && hasReport())
     }
 
+    @Test(arguments: [300.0, 1800])
+    func `A clock that goes back does not take the limit away`(seconds: Double) {
+        _ = register()
+        h.clock -= seconds
+        h.used[a] = 97
+        h.behaviour = Array(repeating: .timesOut, count: 20)
+        for _ in 0..<120 where h.queue?.state == .running { h.pass(minutes: 1); h.subject.runStep() }
+        #expect(h.switches.count == 3 && h.queue?.state == .ended)
+    }
+
+    @Test func `The status says that the result is not known`() {
+        h.used[a] = 97
+        h.behaviour = Array(repeating: .timesOut, count: 20)
+        _ = register()
+        for _ in 0..<10 { h.pass(minutes: 1); h.subject.runStep() }
+        #expect(h.switches.count == 3 && h.queue?.state == .running)
+        #expect(h.subject.show().text.contains("The result of the last switch is not known. It is tried again, but ends after 3 of these within an hour."), "\(h.subject.show().text)")
+    }
+
     @Test func `Certain failures do not end it in the background`() {
         h.used[a] = 97
         h.behaviour = Array(repeating: .fails, count: 20)

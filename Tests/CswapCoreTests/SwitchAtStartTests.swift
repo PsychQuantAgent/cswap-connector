@@ -164,6 +164,25 @@ struct SwitchAtStartTests {
         #expect(toB.count == 3 && toB.allSatisfy { $0.confirmed == nil })
     }
 
+    // spectra-scenario: switch-at / Nobody knows whether it worked, three times / The clock goes back
+    @Test(arguments: [300.0, 1800])
+    func `A clock that goes back does not take the limit away`(seconds: Double) {
+        h.onMoment = { [h] in if $0 == .listing, h.reads == 2 { h.clock -= seconds; h.used[a] = 99 } }
+        h.behaviour = Array(repeating: .timesOut, count: 20)
+        #expect(watch(at: 99, until: start + 4 * 3600).exit == .switchFailed)
+        #expect(h.switches.count == 3)
+    }
+
+    @Test func `After the third attempt it does not say that it tries again`() {
+        // The list right after the third one cannot be read, so its message is another one.
+        nonisolated(unsafe) var unread = 0
+        h.onMoment = { [h] in if $0 == .listing { h.readable = unread == 0; unread = 0 } }
+        _ = attempts(Array(repeating: .timesOut, count: 4)) { if $0 == 3 { unread = 1 } }
+        let failed = lines.all.filter { $0.contains("switch attempt failed") }
+        #expect(h.switches.count == 3 && failed.count == 2, "\(failed)")
+        #expect(failed.first?.hasSuffix("trying again") == true && failed.last?.contains("trying again") == false, "\(failed)")
+    }
+
     @Test func `An earlier run does not count`() {
         #expect(attempts(Array(repeating: .timesOut, count: 20)).times.count == 3)
         h.clock += 300

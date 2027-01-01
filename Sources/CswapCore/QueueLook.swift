@@ -5,6 +5,8 @@ extension Queue {
     static let week: TimeInterval = 7 * 86400
     /// Reset times that differ by less are the same, or belong together.
     static let sameReset: TimeInterval = 3600
+    /// The error of an attempt of which nobody has seen the result.
+    static let interrupted = "it was interrupted"
     static let pauseAfter = (switches: 3, time: TimeInterval(3600))
 
     /// The queue after a successful read, and the attempt that turned out to have worked, if there was one.
@@ -21,14 +23,14 @@ extension Queue {
             // It is known that the attempt worked, so another account is in use because someone has changed it after that.
             if let attempt = next.attempt, line?.confirmed != nil, !active.isSame(as: attempt.to) { (next.inUse, left) = (attempt.to, attempt.from) }
             if !active.isSame(as: next.inUse) {
-                if let attempt = next.attempt, let line, line.explains(now), list.uses(attempt.to) {
+                if let attempt = next.attempt, let line, line.explains(now), list.uses(attempt.to), !Self.isOutdone(line, by: last) {
                     (made, left) = (attempt, attempt.from)
                     next.confirm(attempt, line.confirmed ?? now)
                 } else {
                     next.follow(active, now, line, last)
                 }
             } else if let attempt = next.attempt, attempt.failed == nil, now >= attempt.at + SwitchAt.switchTimeout {
-                next.fail(attempt, "it was interrupted", now)
+                next.fail(attempt, Self.interrupted, now)
                 // Nobody knows whether it worked, so it counts: the user can have switched back since.
                 if line != nil, next.state == .running, !next.isSingleSwitch { next.pauseAfterMany(now) }
             }
@@ -104,6 +106,12 @@ extension Queue {
         if let bySwitchAt, !isSingleSwitch { return stop(bySwitchAt, now) }
         if let tried, line != nil { return stop(QueueText.unseen(new, tried), now) }
         stop(once && !hasWorked ? "not switched: the active account is \(new), not \(left)" : tried.map { "\(new) is in use after a switch to \($0)" } ?? QueueText.byHand(left, new), now)
+    }
+
+    /// `switch-at` reads the accounts right before its switch. So when that worked, an attempt from before with an unknown result had not.
+    private static func isOutdone(_ line: SwitchRecord, by last: SwitchRecord?) -> Bool {
+        guard let last, line.confirmed == nil, last.by == .switchAt, last.confirmed != nil else { return false }
+        return last.at > line.at && last.from.isSame(as: line.from) && last.to.isSame(as: line.to)
     }
 
     /// What to say when this switch of `switch-at` is the reason that `active` is in use, or nil.
