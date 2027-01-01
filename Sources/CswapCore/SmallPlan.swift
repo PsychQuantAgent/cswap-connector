@@ -21,13 +21,17 @@ struct AccountChoice: Equatable {
     static func between(_ cswaps: AccountRef, and accounts: [Account], _ settings: Settings?, _ now: Date) -> AccountChoice {
         guard let settings, let active = accounts.active, let account = accounts.first(where: { $0.number == cswaps.number && $0.email == cswaps.email }),
               let plan = account.plan?.label, small.contains(plan) else { return AccountChoice(cswaps) }
-        let larger = accounts.filter { $0.active != true && $0.plan?.label.map { !$0.isEmpty && !small.contains($0) } ?? false }
+        let alreadyFull = Set(account.fullModels(now).map(\.name))
+        let larger = accounts.filter { $0.number != active.number && $0.plan?.label.map { !$0.isEmpty && !small.contains($0) } ?? false }
         // As if they were in a queue, which knows when an account can be used, and what the user has set for it.
         var asked = Queue(larger.map(\.id), inUse: active.id, now: now)
         (asked.limits, asked.rules) = (settings.limits, settings.rules)
         let each = larger.map { account -> (account: Account, entry: Queue.Entry, against: String?) in
             let entry = Queue.Entry(account.id, accounts, now)
-            return (account, entry, account.isDisabled ? "disabled in cswap" : asked.obstacle(of: entry, now) ?? account.fullModel(now))
+            let against = account.active == true ? "marked as in use too" : account.isDisabled ? "disabled in cswap"
+                : accounts.one(account.id) == nil ? "its address fits more than one account"
+                : asked.obstacle(of: entry, now) ?? account.fullModel(now, butNot: alreadyFull)
+            return (account, entry, against)
         }
         guard let best = each.filter({ $0.against == nil }).min(by: { ($0.entry.resetsAt ?? .distantFuture, $0.account.number) < ($1.entry.resetsAt ?? .distantFuture, $1.account.number) })?.account else {
             let reasons = each.map { "account \($0.account.number) (\($0.account.email)): \($0.against ?? "")" }.joined(separator: "; ")
@@ -41,9 +45,13 @@ struct AccountChoice: Equatable {
 }
 
 private extension Account {
+    func fullModels(_ now: Date) -> [UsageWindow] {
+        usage?.scoped?.filter { ($0.pct ?? 0) >= LeaveRule.full && ($0.resetsAt.flatMap(AccountsBlock.parseDate) ?? .distantFuture) > now } ?? []
+    }
+
     /// "Fable at 100%": a session of that model would stop again at once. The queue does not look at these windows.
-    func fullModel(_ now: Date) -> String? {
-        usage?.scoped?.first { ($0.pct ?? 0) >= LeaveRule.full && ($0.resetsAt.flatMap(AccountsBlock.parseDate) ?? .distantFuture) > now }
-            .map { "\($0.name ?? "one model") at \(AccountsBlock.formatPercent($0.pct ?? 0))" }
+    /// It is no reason when the account with the small plan has used up the same one.
+    func fullModel(_ now: Date, butNot others: Set<String?>) -> String? {
+        fullModels(now).first { !others.contains($0.name) }.map { "\($0.name.flatMap { $0.isEmpty ? nil : $0 } ?? "one model") at \(AccountsBlock.formatPercent($0.pct ?? 0))" }
     }
 }

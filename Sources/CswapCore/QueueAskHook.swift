@@ -166,9 +166,11 @@ public struct QueueHints: Sendable {
     }
 
     /// StopFailure: the next account of the queue, or nil when cswap's own choice is to be proposed.
-    func afterLimit(_ reader: Reader, _ now: Date) -> (number: Int, name: String, text: String, isProposal: Bool)? {
+    /// `listed` gets what was read, if anything was.
+    func afterLimit(_ reader: Reader, _ now: Date, listed: ([Account]) -> Void = { _ in }) -> (number: Int, name: String, text: String, isProposal: Bool)? {
         guard let stored = store.queue, stored.state == .running else { return nil }
         let accounts = (try? reader.accounts().get()) ?? []
+        listed(accounts)
         let queue = accounts.isEmpty ? stored : stored.noting(accounts, now, line: store.line(of: stored.attempt)).queue
         guard queue.state == .running else { return nil }
         guard let id = queue.next(now)?.id else {

@@ -126,7 +126,8 @@ public enum StopFailureHook {
         guard error == "rate_limit", let sessionID else { return "" }
         let reader = reader.within(readTime)
         store.sweep()
-        let proposal: PendingProposal, own = queue?.afterLimit(reader, now)
+        var listed: [Account] = []
+        let proposal: PendingProposal, own = queue?.afterLimit(reader, now) { listed = $0 }
         var isProposal = own?.isProposal != false
         let announced: String
         if let next = own {
@@ -134,7 +135,8 @@ public enum StopFailureHook {
             announced = "Next in the queue is \(next.name)"
         } else {
             guard case .success(.switchTo(let target, let trigger)) = reader.switchPreview() else { return "" }
-            let accounts = (try? reader.accounts().get()) ?? []
+            // A list from a moment ago is as good, and leaves the time to others.
+            let accounts = listed.isEmpty ? (try? reader.accounts().get()) ?? [] : listed
             let choice = AccountChoice.between(target, and: accounts, queue?.settings(accounts, now), now)
             let instead = choice.isOther ? nil : queue?.keptBack(target, accounts, now)
             isProposal = instead == nil

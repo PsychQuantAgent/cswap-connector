@@ -100,16 +100,46 @@ struct SmallPlanTests {
         #expect(UsageTools.preview(reader: h.reader, now: h.clock).texts.joined().contains("cswap switch 2"))
     }
 
-    @Test func `A window of a model that is over does not count`() {
+    // spectra-scenario: switch-proposal / cswap would take a small plan / A model that is full on both
+    @Test func `A model that is used up on both accounts is no reason`() {
+        h.models = [b: 100, c: 100]
+        #expect(preview().contains("cswap switch 3") && afterLimit().text.contains("cswap switch 3"))
+        h.models = [c: 100]
+        #expect(preview().contains("cswap switch 2"))
+    }
+
+    @Test func `A window of a model that is not full or is over does not count`() throws {
         h.models = [c: 98]
         #expect(preview().contains("cswap switch 3"))
+        func chosen(_ reset: String) throws -> Int {
+            let text = listJSON(active: a, [Row(email: a, plan: "Ultra"), Row(email: b, seven: 5, plan: "Pro"), Row(email: c, seven: 5, scoped: 100, plan: "Ultra")])
+            let list = accounts(text.replacingOccurrences(of: "\"name\":\"Fable\"", with: "\"name\":\"Fable\",\"resetsAt\":\"\(reset)\""))
+            #expect(list[2].usage?.scoped?.first?.resetsAt == reset)
+            return AccountChoice.between(AccountRef(number: 2, email: b), and: list, h.hints.settings(list, start), start).target.number
+        }
+        #expect(try chosen(SwitchAt.timestamp(start - hour)) == 3)
+        #expect(try chosen(SwitchAt.timestamp(start + hour)) == 2)
+    }
+
+    @Test func `An address that fits two accounts is named as the reason`() {
+        let list = accounts(listJSON(active: a, [Row(email: a, plan: "Ultra"), Row(email: b, seven: 5, plan: "Pro"), Row(email: c, seven: 5, plan: "Ultra"), Row(email: c, seven: 6, plan: "Ultra")]))
+        let choice = AccountChoice.between(AccountRef(number: 2, email: b), and: list, h.hints.settings(list, start), start)
+        #expect(!choice.isOther && choice.note?.contains("account 3 (\(c)): its address fits more than one account") == true, "\(choice)")
     }
 
     @Test func `Of two accounts that are marked as in use none is proposed`() {
         let list = accounts(listJSON(active: a, [Row(email: a, plan: "Ultra"), Row(email: b, seven: 5, plan: "Pro"), Row(email: c, seven: 5, plan: "Ultra")]).replacingOccurrences(of: "\"active\":false", with: "\"active\":true"))
         #expect(list.filter { $0.active == true }.count == 3)
         let choice = AccountChoice.between(AccountRef(number: 2, email: b), and: list, h.hints.settings(list, start), start)
-        #expect(!choice.isOther && choice.target.number == 2)
+        #expect(!choice.isOther && choice.target.number == 2 && choice.note?.contains("account 3 (\(c)): marked as in use too") == true, "\(choice)")
+    }
+
+    // spectra-scenario: switch-proposal / cswap would take a small plan / A queue that has read the accounts
+    @Test func `The hook reads the accounts once`() {
+        h.set([a, b]) { $0.accounts[1].used7d = 100 }
+        h.used[b] = 100
+        let before = h.reads
+        #expect(afterLimit().text.contains("cswap switch 3") && h.reads == before + 1)
     }
 
     /// A slow answer of the first read leaves less time for the second one.
