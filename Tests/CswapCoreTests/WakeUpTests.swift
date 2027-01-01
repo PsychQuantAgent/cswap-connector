@@ -57,6 +57,23 @@ final class WakeUpTests {
         #expect(sent.first?.text.contains("can go on with c@example.com now") == true)
     }
 
+    // spectra-scenario: switch-notice / The session goes on by itself / At the last moment
+    @Test func `A prompt right before the message keeps it away, and a newer stop stays`() {
+        for newer in [nil, StoppedSession(id: "newer", at: start + 700, limits: notice().limits)] {
+            notices.write(notice(at: start))
+            stopped.save(StoppedSession(id: "w", at: start, limits: notice().limits))
+            clock = start
+            // Its last look at the clock comes after it has read the file.
+            var looks = 0
+            WakeUp(stopped: stopped, notices: notices, id: "w", delay: 0, isRunning: { true }, now: {
+                looks += 1
+                if looks == 3 { if let newer { self.stopped.save(newer) } else { self.stopped.remove() } }
+                return self.clock
+            }, sleep: { self.clock += $0 }, send: { self.sent.append(($0, self.clock)) }).run()
+            #expect(sent.isEmpty && stopped.load() == newer, "\(looks)")
+        }
+    }
+
     @Test func `A session stopped just after the switch, still on the old login, is woken too`() {
         notices.write(notice(at: start - 100))
         wait()

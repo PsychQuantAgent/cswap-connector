@@ -15,3 +15,11 @@ Notes for released versions are on the [releases page](https://github.com/PsychQ
 - A check in the background gives cswap 30 seconds to answer, not 5, and a command of yours does not have to wait for it (#28)
 - After a rate limit and in `cswap_switch_preview`, an account with a small plan (Pro, Team or Free) is no longer proposed in place of one with a larger plan. When there is a reason against every larger one, the small one is proposed, and the text has the reasons. An account that you put into a queue is used whatever its plan is (#29)
 - `queue show` and `cswap_queue` draw the queue as a line: the account in use, those that wait, and below them those that rest, with the reason, when they come back, and whether at the end or at their place. Each account has a bar with the point where it is left. The number of an account now stands in front of its address, and what is shown is the usage, not what is left. The JSON is the same (#41)
+
+### Fixed
+
+- A session that a limit had stopped is not told to go on when you have already written to it at that moment (#30)
+- Several hooks at the same moment no longer show the same notification or hint twice (#30)
+- A switch of which nobody knows whether it worked always counts for the pause after three switches within an hour, and a later attempt no longer removes it from the history (#30)
+- `switch-at` no longer says "switch failed" when cswap has reported the switch and could not be read after it (#30)
+- After a switch by hand right after one of the queue, the queue does not ask about the account that it has just left (#30)

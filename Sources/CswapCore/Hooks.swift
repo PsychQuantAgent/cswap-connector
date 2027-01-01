@@ -158,9 +158,11 @@ public enum StopFailureHook {
         // There is no account to name in a notification.
         guard isProposal else { return "" }
         let marker = store.notifiedURL(sessionID)
-        guard !fm.fileExists(atPath: marker.path) else { return "" }
         try? fm.createDirectory(at: marker.deletingLastPathComponent(), withIntermediateDirectories: true)
-        guard fm.createFile(atPath: marker.path, contents: Data()) else { return "" }
+        // Only one hook can create it.
+        let mark = open(marker.path, O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC, 0o600)
+        guard mark >= 0 else { return "" }
+        close(mark)
         let text = "cswap-connector: rate limited. \(announced); Claude will propose it on your next message."
         return jsonString(["terminalSequence": "\u{1B}]9;\(text)\u{07}"])
     }
@@ -178,8 +180,7 @@ public enum PendingHintHook {
         let url = store.pendingURL(sessionID)
         // Read this session's proposal before sweeping, so the 30-minute check
         // below (on the recorded time) decides about it, not the file's mtime.
-        let data = try? Data(contentsOf: url)
-        try? FileManager.default.removeItem(at: url)
+        let data = claimFile(url)
         store.sweep()
         // Claude Code goes on by itself when the limit is over.
         guard let data, origin == .user else { return "" }

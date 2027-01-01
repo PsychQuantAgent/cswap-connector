@@ -158,6 +158,10 @@ public struct SwitchAt {
         var needsLogin = needsLogin(firstReading, options)
         var lastWait = ""
         func deadline() -> SwitchAtOutcome {
+            if let start = failed.start, let at = start.line?.confirmed {
+                announce(start.notice)
+                return SwitchAtOutcome(exit: .switched, line: QueueText.reported(options.to, at))
+            }
             if failed.count > 0 {
                 let times = failed.count == 1 ? "once" : "\(failed.count) times"
                 return SwitchAtOutcome(
@@ -250,7 +254,7 @@ public struct SwitchAt {
             guard case .success(let accounts) = reading, decide(accounts, options, until, errors) == .switchNow else { return .changed(reading) }
             var start = start(options, accounts, errors)
             let line = SwitchRecord(at: start.notice.at, from: options.fromID, to: options.toID, why: (start.notice.why ?? "`switch-at`") + SwitchRecord.unknown, by: .switchAt)
-            if let error = store.put(line, inPlaceOf: failed.start?.line) {
+            if let error = store.put(line) {
                 return .notYet("\(store.history.path) cannot be written: \(error)", until: nil)
             }
             if failed.count == 0 { log("running `cswap switch` for \(options.to)") }

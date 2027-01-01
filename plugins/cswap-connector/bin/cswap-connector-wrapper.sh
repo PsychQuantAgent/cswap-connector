@@ -85,7 +85,10 @@ if [ -n "${CSWAP_CONNECTOR_BIN:-}" ]; then
   [ -x "$CSWAP_CONNECTOR_BIN" ] || fail "CSWAP_CONNECTOR_BIN is not executable"
   [ "$SUB" = "switch-notice" ] && hand_over "$CSWAP_CONNECTOR_BIN"
   give_token
+  # A file that cannot be started, such as one for another processor, must not end this script without an answer.
+  shopt -s execfail 2>/dev/null
   exec "$CSWAP_CONNECTOR_BIN" "$@"
+  fail "CSWAP_CONNECTOR_BIN could not be started"
 fi
 
 VERSION=$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$ROOT/.claude-plugin/plugin.json" | head -n 1)

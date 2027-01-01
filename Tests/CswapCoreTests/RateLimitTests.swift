@@ -32,6 +32,22 @@ struct StopFailureTests {
         #expect(pending.trigger == "at-limit")
     }
 
+    // spectra-scenario: switch-proposal / Two hooks at the same moment / One of them
+    @Test func `Of hooks at the same moment one notifies and one delivers`() async {
+        let count = { (values: [String]) in values.filter { !$0.isEmpty }.count }
+        let store = store, now = now, reader = switchReader()
+        let shown = await withTaskGroup(of: String.self) { group in
+            for _ in 0..<12 { group.addTask { StopFailureHook.handle(error: "rate_limit", sessionID: "s1", reader: reader, store: store, now: now) } }
+            return await group.reduce(into: []) { $0.append($1) }
+        }
+        #expect(count(shown) == 1)
+        let told = await withTaskGroup(of: String.self) { group in
+            for _ in 0..<12 { group.addTask { PendingHintHook.handle(sessionID: "s1", prompt: "hello", store: store, now: now) } }
+            return await group.reduce(into: []) { $0.append($1) }
+        }
+        #expect(count(told) == 1)
+    }
+
     // spec-example: switch-proposal / first and second switch in one session
     @Test func `Second switch in the same session does not notify`() throws {
         _ = StopFailureHook.handle(error: "rate_limit", sessionID: "s1", reader: switchReader(), store: store, now: now)

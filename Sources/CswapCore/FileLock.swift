@@ -14,3 +14,11 @@ func withFileLock<T>(_ url: URL, waiting seconds: TimeInterval, _ body: () -> T)
     }
     return body()
 }
+
+/// Takes what a file holds. Of several processes that want it at the same moment, one gets it.
+func claimFile(_ url: URL) -> Data? {
+    let own = url.deletingLastPathComponent().appendingPathComponent("claimed-\(UUID().uuidString)")
+    guard rename(url.path, own.path) == 0 else { return nil }
+    defer { unlink(own.path) }
+    return try? Data(contentsOf: own)
+}

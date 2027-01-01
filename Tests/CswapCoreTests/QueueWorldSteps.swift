@@ -214,8 +214,8 @@ extension QueueWorld {
         if state() != before { fail("two times undo changed \(before)\ninto \(state())") }
     }
 
-    /// Whether `set` makes a new queue now. One that goes round once ends after a switch by hand.
-    var isNew: Bool { h.queue.map { $0.state == .ended || $0.once && !holding.contains(h.active!) } ?? true }
+    /// Whether `set` makes a new queue now. One that goes round once ends after a switch by hand, unless it is paused.
+    var isNew: Bool { h.queue.map { $0.state == .ended || $0.once && $0.state == .running && !holding.contains(h.active!) } ?? true }
 
     /// `limits.json` is written with every change that `undo` can take back.
     var undoable: Data? { try? Data(contentsOf: h.store.limitsFile) }

@@ -12,27 +12,31 @@ extension Queue {
     func noting(_ list: [Account], _ now: Date, line: SwitchRecord?) -> (queue: Queue, made: Attempt?) {
         guard state != .ended else { return (self, nil) }
         var next = self, made: Attempt?
+        /// The account that a switch of the queue has left.
+        var left: AccountID?
         next.nameAccounts(from: list)
         next.takeOverIdentities(from: list, now)
         // No active account means that cswap could not tell, not that someone switched.
         if let active = list.active?.id {
             // It is known that the attempt worked, so another account is in use because someone has changed it after that.
-            if let attempt = next.attempt, line?.confirmed != nil, !active.isSame(as: attempt.to) { next.inUse = attempt.to }
+            if let attempt = next.attempt, line?.confirmed != nil, !active.isSame(as: attempt.to) { (next.inUse, left) = (attempt.to, attempt.from) }
             if !active.isSame(as: next.inUse) {
                 if let attempt = next.attempt, let line, line.explains(now), list.uses(attempt.to) {
-                    made = attempt
+                    (made, left) = (attempt, attempt.from)
                     next.confirm(attempt, line.confirmed ?? now)
                 } else {
                     next.followHand(to: active, now, line)
                 }
             } else if let attempt = next.attempt, attempt.failed == nil, now >= attempt.at + SwitchAt.switchTimeout {
                 next.fail(attempt, "it was interrupted", now)
+                // Nobody knows whether it worked, so it counts: the user can have switched back since.
+                if line != nil, next.state == .running, !next.isSingleSwitch { next.pauseAfterMany(now) }
             }
         }
         next.readAt = now
         next.update(with: list, now)
         // The user or the queue has just left it, so there is no question to go back for what has passed.
-        if let made, let index = next.index(of: made.from) { next.accounts[index].asked.formUnion(next.accounts[index].passedPoints(now)) }
+        if let left, let index = next.index(of: left) { next.accounts[index].asked.formUnion(next.accounts[index].passedPoints(now)) }
         return (next, made)
     }
 
@@ -78,9 +82,14 @@ extension Queue {
             stop("switched: \(name(attempt.to)) is now active, because \(attempt.why)", now)
         } else if current == nil {
             stop("\(name(attempt.to)) is in use and is not in the queue", now)
-        } else if switches.count >= Self.pauseAfter.switches {
-            stop("this was switch \(switches.count) within an hour, and frequent switching can get accounts flagged", now)
+        } else {
+            pauseAfterMany(now)
         }
+    }
+
+    private mutating func pauseAfterMany(_ now: Date) {
+        let recent = switches.filter { $0 > now - Self.pauseAfter.time }.count
+        if recent >= Self.pauseAfter.switches { stop("this was switch \(recent) within an hour, and frequent switching can get accounts flagged", now) }
     }
 
     /// Someone switched with cswap. The queue never switches back.

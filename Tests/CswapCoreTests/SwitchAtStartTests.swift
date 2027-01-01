@@ -82,7 +82,7 @@ struct SwitchAtStartTests {
         h.behaviour = [.timesOut]
         #expect(watch().exit == .switched)
         #expect(times == [0, 180])
-        #expect(h.history.count == 1 && h.history[0].at == start + 180 && h.history[0].confirmed == start + 180)
+        #expect(h.history.count == 2 && h.history[0].confirmed == nil && h.history[1].at == start + 180 && h.history[1].confirmed == start + 180)
 
         let other = SwitchAtStartTests()
         other.h.used[a] = 99

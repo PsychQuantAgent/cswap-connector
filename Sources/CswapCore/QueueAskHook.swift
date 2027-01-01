@@ -124,9 +124,8 @@ public struct QueueHints: Sendable {
     /// UserPromptSubmit: once, in the session that showed it, if it is still open. It waits for a prompt that can be the user's.
     func forPrompt(_ session: String?, prompt: String? = nil) -> String? {
         guard let session, PromptOrigin(prompt) == .user else { return nil }
-        let url = file(session)
-        guard let shown = try? String(contentsOf: url, encoding: .utf8).split(separator: " ").map(String.init) else { return nil }
-        unlink(url.path)
+        guard let data = claimFile(file(session)) else { return nil }
+        let shown = String(decoding: data, as: UTF8.self).split(separator: " ").map(String.init)
         guard let queue = store.queue, shown.count == 3, let time = AccountsBlock.parseDate(shown[2]) else { return nil }
         func isShown(_ topic: Topic, _ date: Date) -> Bool { [topic.rawValue, SwitchAt.timestamp(date)] == shown.prefix(2) }
 

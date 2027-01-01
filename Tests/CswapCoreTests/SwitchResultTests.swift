@@ -213,12 +213,81 @@ struct SwitchResultTests {
         h.used[a] = 96
         h.onMoment = { if $0 == .switched { h.readable = false } }
         h.pass(minutes: 1)
+        h.behaviour = [.worksButTimesOut]
         h.subject.runStep()
         h.clock = start + 600
         h.subject.runStep()
         let report = h.reports.take().joined()
         #expect(report.contains("the switch to \(b) was tried at \(SwitchAt.timestamp(start + 60))") && report.contains("not known whether it worked"), "\(report)")
         #expect(!report.contains("not switched"))
+    }
+
+    // spectra-scenario: switch-at / The end time passes / Reported by cswap and not seen
+    @Test func `A switch that cswap has reported counts although nobody could look after it`() {
+        #expect(register(until: start + 600).line.hasPrefix("registered: "))
+        h.used[a] = 96
+        h.onMoment = { if $0 == .switched { h.readable = false } }
+        h.pass(minutes: 1)
+        h.subject.runStep()
+        h.clock = start + 600
+        h.subject.runStep()
+        let report = h.reports.take().joined()
+        #expect(report.contains("switched: cswap reported the switch to \(b) at \(SwitchAt.timestamp(start + 60)), but the accounts could not be read after it"), "\(report)")
+        #expect(h.notices.map(\.to) == [b] && h.history.map(\.confirmed) == [start + 60])
+
+        // The same in a terminal.
+        let other = SwitchResultTests()
+        other.h.used[a] = 99
+        other.h.onMoment = { if $0 == .switched { other.h.readable = false } }
+        var told: [SwitchNotice] = []
+        let outcome = SwitchAt(reader: other.h.reader, switcher: AccountSwitcher(runner: other.h), now: { other.h.clock }, sleep: { other.h.clock += $0 }, log: { _ in }, store: other.h.store, announce: { told.append($0) })
+            .run(SwitchAtOptions(from: a, to: b, at: 98, until: start + 600, interval: 60, dryRun: false), limits: LimitErrorSearch(folder: other.h.logs.folder))
+        #expect(outcome.exit == .switched && outcome.line.contains("cswap reported the switch to \(b)") && told.count == 1 && other.h.switches == [b], "\(outcome)")
+    }
+
+    // spectra-scenario: account-queue / An attempt whose result nobody knows / The next one fails
+    @Test func `A second attempt that fails gives the line of the first one back`() {
+        h.set()
+        h.behaviour = [.timesOut, .fails]
+        #expect(h.subject.answer(b).exit == .switchFailed)
+        let first = h.history
+        #expect(first.count == 1 && first[0].confirmed == nil)
+        h.pass(minutes: 5)
+        #expect(h.subject.answer(b).exit == .switchFailed)
+        #expect(h.history == first && h.switches == [b, b], "\(h.history)")
+    }
+
+    // spectra-scenario: account-queue / An attempt whose result nobody knows / Stopped three times
+    @Test func `One that nobody has seen counts for the pause after three switches`() {
+        h.set()
+        for (to, back) in [(b, a), (c, a), (b, a)] {
+            // The program is stopped right after cswap has switched, and someone goes back by hand.
+            let stored = h.queue!
+            h.active = to
+            var queue = stored
+            queue.attempt = Queue.Attempt(from: stored.inUse, to: AccountID(stored: to), at: h.clock, why: "the user agreed to it", by: .answer, toUsed: "5%", limits: LimitErrors())
+            h.store.withLock(waiting: 1) { _ = h.store.save(queue); _ = h.store.put(SwitchRecord(queue.attempt!)) }
+            h.active = back
+            h.pass(minutes: 11)
+            h.subject.note(h.list)
+        }
+        #expect(h.history.count == 3 && h.queue?.state == .paused && h.queue?.stopped?.text.contains("switch 3 within an hour") == true, "\(String(describing: h.queue?.stopped))")
+    }
+
+    // spectra-scenario: account-queue / An account that was just left / Switched on by hand
+    @Test func `The account that the queue has left is not asked about after a switch by hand`() {
+        h.resets = [a: start + 20 * 3600, b: start + 5 * 86400, c: start + 6 * 86400]
+        h.set()
+        // cswap reports the switch, the list cannot be read, and then the user switches on.
+        h.onMoment = { if $0 == .switched { h.readable = false } }
+        _ = h.subject.answer(b)
+        h.onMoment = { _ in }
+        (h.readable, h.active) = (true, c)
+        _ = h.subject.show()
+        #expect(h.queue?.inUse.email == c && h.queue?.state == .paused && h.switches == [b])
+        #expect(h.subject.change(.resume).exit == .switched)
+        h.pass(minutes: 11)
+        #expect(h.breakLine() == nil)
     }
 
     // MARK: - switch-at in a terminal

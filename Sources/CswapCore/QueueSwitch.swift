@@ -58,8 +58,12 @@ public struct QueueSwitch: Sendable {
         let (next, made) = queue.noting(accounts, now, line: line)
         guard let made else { return (next, nil) }
         if let line, line.confirmed == nil { store.put(line.worked(now), inPlaceOf: line) }
-        return (next, announce(SwitchNotice(from: queue.name(made.from), to: next.name(made.to), why: made.why, toUsed: made.toUsed, at: made.at, limits: made.limits,
-                                            fromAccount: made.from, toAccount: made.to)))
+        return (next, tell(made, queue, next))
+    }
+
+    private func tell(_ made: Queue.Attempt, _ queue: Queue, _ next: Queue) -> String? {
+        announce(SwitchNotice(from: queue.name(made.from), to: next.name(made.to), why: made.why, toUsed: made.toUsed, at: made.at, limits: made.limits,
+                              fromAccount: made.from, toAccount: made.to))
     }
 
     /// Stores the queue and keeps its job up to date. Not from the job itself, which would end before it is there again,
@@ -163,12 +167,11 @@ public struct QueueSwitch: Sendable {
             from: queue.inUse, to: id, at: time, why: why, by: by, toUsed: UsageReading(accounts.one(id), now: time).text,
             limits: LimitErrors.resets(of: accounts.one(queue.inUse), now: time))
         next.attempt = attempt
-        // The one before has not worked until now, or it would be in use.
-        let line = SwitchRecord(attempt), previous = store.line(of: queue.attempt)
-        next.switches.removeAll { $0 == previous?.at }
+        // The line of one before it stays, when nobody knows its result: it counts.
+        let line = SwitchRecord(attempt)
         // Without both on disk, a crash would make the queue take its own switch for one by hand.
         if let error = record(next, before: before) { return (queue, SwitchAtOutcome(exit: .agentFailed, line: "nothing was switched: \(error)")) }
-        if let error = store.put(line, inPlaceOf: previous) {
+        if let error = store.put(line) {
             record(queue, before: next)
             return (queue, SwitchAtOutcome(exit: .agentFailed, line: "nothing was switched: \(store.history.path) cannot be written: \(error)"))
         }
@@ -234,7 +237,13 @@ public struct QueueSwitch: Sendable {
         if isFromBefore, case .switchTo = queue.due(accounts, now()) { readAgain() }
         switch queue.due(accounts, now()) {
         case .nothing, .logs: break
-        case .end(let text): queue.stop(text, now())
+        case .end(let text):
+            if let attempt = queue.attempt, let at = store.line(of: attempt)?.confirmed {
+                _ = tell(attempt, queue, queue)
+                queue.stop(QueueText.reported(queue.name(attempt.to), at), now())
+            } else {
+                queue.stop(text, now())
+            }
         case .switchTo(let id, let why): return carryOut(queue, before: before, accounts, to: id, why: why, by: .queue).queue
         }
         record(queue, before: before)
