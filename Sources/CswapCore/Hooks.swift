@@ -135,7 +135,7 @@ public enum StopFailureHook {
         } else {
             guard case .success(.switchTo(let target, let trigger)) = reader.switchPreview() else { return "" }
             let accounts = (try? reader.accounts().get()) ?? []
-            let choice = AccountChoice.between(target, and: accounts, limits: queue?.limits(accounts, now), now)
+            let choice = AccountChoice.between(target, and: accounts, queue?.settings(accounts, now), now)
             let instead = choice.isOther ? nil : queue?.keptBack(target, accounts, now)
             isProposal = instead == nil
             let text = instead ?? choice.note.map { _ in "\(choice.text(trigger: trigger)) \(ProposalText.ownWords)" }

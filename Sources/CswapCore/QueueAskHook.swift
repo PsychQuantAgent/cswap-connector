@@ -210,9 +210,11 @@ public struct QueueHints: Sendable {
         return instead(of: name, why, queue.flatMap { $0.state == .paused ? $0 : nil })
     }
 
-    /// The limits and skips of single accounts that hold now, or nil when they cannot be read.
-    func limits(_ accounts: [Account], _ now: Date) -> [AccountLimits.Entry]? {
-        (try? store.readLimits().get()).map { $0.accounts.current(accounts, queue(accounts, now), now) }
+    /// What the user has set and what holds now, or nil when it cannot be read.
+    func settings(_ accounts: [Account], _ now: Date) -> AccountChoice.Settings? {
+        guard let stored = try? store.readLimits().get() else { return nil }
+        let queue = queue(accounts, now), counts = queue.map { $0.state != .ended && !$0.isSingleSwitch } ?? false
+        return .init(limits: stored.accounts.current(accounts, queue, now), rules: counts ? queue!.rules : Queue.Rules())
     }
 
     /// The queue as of now. It can know a reset that cswap does not report at this moment.

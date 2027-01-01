@@ -53,7 +53,7 @@ If the active account will not last, tell the user which window is the problem a
 
 ## How to propose
 
-If there is a queue, propose its next account, and use `queue switch` after the user agreed. Otherwise use the choice from `cswap_switch_preview` or from the rate-limit note; do not rank accounts yourself. That is cswap's own choice, unless its account has a small plan (`Pro`, `Team` or `Free`) and one with a larger plan can be used: a small one is soon used up, and then the next switch follows. Pass on what the text says about the plan. The user can name any account all the same. Show both commands and let the user choose:
+If there is a queue, propose its next account, and use `queue switch` after the user agreed. Otherwise use the choice from `cswap_switch_preview` or from the rate-limit note; do not rank accounts yourself. That is cswap's own choice, unless its account has a small plan (`Pro`, `Team` or `Free`) and there is no reason against one with a larger plan: a small one is soon used up, and then the next switch follows. Pass on what the text says about the plans, also the reasons against the larger ones. The user can name any account all the same. Show both commands and let the user choose:
 
 - `cswap switch <number>`: switches the login for **all** Claude Code sessions on this machine.
 - `cswap run <number>`: runs one Claude Code process as that account, **in this terminal only**.
@@ -110,7 +110,7 @@ Next      2 b@example.com   ░░░░░░░░░░░░░░░░░�
 ### Set it
 
 1. Ask which accounts belong to the queue, unless the user has said so. Call `cswap_usage`, and list the user's recorded rules (see "The user's own rules").
-2. Leave accounts with a small plan (`Pro`, `Team` or `Free` in the accounts block) out of the queue that you suggest while there are larger ones, and say which ones you left out and why: they are soon used up, and every switch makes all open sessions send their whole conversation again. Put one in when the user names it.
+2. Leave accounts with a small plan (`Pro`, `Team` or `Free` in the accounts block) out of the queue that you suggest while there are larger ones, and say which ones you left out and why: they are soon used up, and every switch makes all open sessions send their whole conversation again. Put one in when the user names it, when it is the account in use, which has to be in the queue, and when there would be fewer than two accounts without it.
 3. Suggest an order: the soonest weekly reset first. When two accounts reset at about the same time, ask which one is first. Keep an order that the user names.
 4. Ask how far each account may be used, unless the user has said it: some keep a rest for others, some may be used up, and some may be used further shortly before their weekly reset. An account without a limit of its own is left at `leaveAt`. Do not add a limit that the user did not name. When you suggest one, call it a suggestion.
 5. Call `cswap_queue_change` with `action: "set"`, the accounts and `dryRun: true`. The account in use must be one of them.

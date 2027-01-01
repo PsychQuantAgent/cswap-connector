@@ -59,12 +59,13 @@ struct SmallPlanTests {
 
     @Test func `An account with an unknown plan is not taken in its place`() {
         h.plans[c] = nil
-        #expect(preview().contains("cswap switch 2") && preview().contains("Its plan is small (Pro). No account with a larger plan can be used now."))
+        #expect(preview().contains("cswap switch 2") && preview().contains("Its plan is small (Pro). There is no other account with a larger plan."))
     }
 
     // spectra-scenario: switch-proposal / No larger one can be used / Each reason
-    @Test(arguments: ["full", "5 hours", "disabled", "unknown", "skipped", "limit"])
-    func `The small one is proposed when no larger one can be used`(reason: String) {
+    @Test(arguments: [("full", "full"), ("5 hours", "5-hour limit"), ("disabled", "disabled in cswap"), ("unknown", "usage unknown"), ("skipped", "skipped until"), ("limit", "at its limit of 60%"),
+                      ("soon", "resets within an hour"), ("model", "Fable at 100%"), ("queue", "at 60% or more, where it would be left again")])
+    func `The small one is proposed with the reasons against the larger ones`(reason: String, said: String) {
         h.plans[b] = "Team"
         switch reason {
         case "full": h.used[c] = 99
@@ -72,11 +73,16 @@ struct SmallPlanTests {
         case "disabled": h.disabled = [c]
         case "unknown": h.used[c] = .some(nil)
         case "skipped": #expect(h.subject.run(["set", a, c]).exit == .switched && h.subject.run(["skip", c]).exit == .switched && h.subject.run(["stop"]).exit == .switched)
+        case "soon": h.resets[c] = start + hour / 2
+        case "model": h.models = [c: 100]
+        case "queue":
+            h.used[c] = 65
+            #expect(h.subject.run(["set", a, c]).exit == .switched && h.subject.run(["rules", "--leave-at", "60"]).exit == .switched && h.subject.run(["pause"]).exit == .switched)
         default: h.used[c] = 60; #expect(h.subject.run(["limit", c, "60"]).exit == .switched)
         }
         let (text, notice) = afterLimit()
         for text in [text, preview()] {
-            #expect(text.contains("cswap proposes switching to account 2 (\(b))") && text.contains("Its plan is small (Team)") && !text.contains("cswap switch 3"), "\(text)")
+            #expect(text.contains("cswap proposes switching to account 2 (\(b))") && text.contains("Its plan is small (Team). The ones with a larger plan are not proposed: account 3 (\(c)): \(said)") && !text.contains("cswap switch 3"), "\(text)")
         }
         #expect(notice.contains("cswap would switch to account 2"))
     }
@@ -94,6 +100,37 @@ struct SmallPlanTests {
         #expect(UsageTools.preview(reader: h.reader, now: h.clock).texts.joined().contains("cswap switch 2"))
     }
 
+    @Test func `A window of a model that is over does not count`() {
+        h.models = [c: 98]
+        #expect(preview().contains("cswap switch 3"))
+    }
+
+    @Test func `Of two accounts that are marked as in use none is proposed`() {
+        let list = accounts(listJSON(active: a, [Row(email: a, plan: "Ultra"), Row(email: b, seven: 5, plan: "Pro"), Row(email: c, seven: 5, plan: "Ultra")]).replacingOccurrences(of: "\"active\":false", with: "\"active\":true"))
+        #expect(list.filter { $0.active == true }.count == 3)
+        let choice = AccountChoice.between(AccountRef(number: 2, email: b), and: list, h.hints.settings(list, start), start)
+        #expect(!choice.isOther && choice.target.number == 2)
+    }
+
+    /// A slow answer of the first read leaves less time for the second one.
+    private final class SlowCswap: CommandRunner, @unchecked Sendable {
+        var timeouts: [TimeInterval] = []
+        func run(_ executable: String, _ arguments: [String], timeout: TimeInterval) throws -> CommandResult {
+            timeouts.append(timeout)
+            guard arguments == Reader.dryRunArguments else { throw CommandFailure.timedOut }
+            Thread.sleep(forTimeInterval: 1.3)
+            return CommandResult(exitCode: 0, stdout: Data(Fixture.text("dryrun_switch.jsonl").utf8))
+        }
+    }
+
+    // spectra-scenario: usage-mcp-tools / Preview proposes without switching / A slow cswap
+    @Test func `Both reads of the preview share their time`() {
+        let cswap = SlowCswap()
+        let output = UsageTools.preview(reader: Reader(runner: cswap, platformSupported: true), hints: h.hints, now: h.clock)
+        #expect(!output.isError && output.texts.joined().contains("cswap switch 2"))
+        #expect(cswap.timeouts.count == 2 && cswap.timeouts[0] <= 5 && cswap.timeouts[1] <= StopFailureHook.readTime - 1.3, "\(cswap.timeouts)")
+    }
+
     @Test func `Without an account in use nothing is chosen in place of cswap`() {
         h.active = nil
         #expect(preview().contains("cswap switch 2") && !preview().contains("small"))
@@ -107,7 +144,7 @@ struct SmallPlanTests {
         #expect(text.contains("Next in the queue is \(b)") && text.contains("queue switch \(b)") && !text.contains("small"), "\(text)")
     }
 
-    /// The user keeps the small one back, and the larger one is free.
+    // spectra-scenario: switch-proposal / cswap would take a small plan / The user keeps the small one back
     @Test func `A small one that is kept back gives way to a larger one too`() {
         #expect(h.subject.run(["limit", b, "30"]).exit == .switched)
         #expect(afterLimit().text.contains("cswap switch 3"))
