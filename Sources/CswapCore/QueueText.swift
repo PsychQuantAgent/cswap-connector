@@ -133,7 +133,9 @@ enum QueueText {
 
     static func bySwitchAt(_ left: String, _ active: String) -> String { "`switch-at` changed the account in use, from \(left) to \(active)" }
 
-    static func unseen(_ active: String, _ to: String, by who: String = "") -> String { "\(active) is in use after a switch to \(to)\(who) of which nobody has seen the result" }
+    static func unseen(_ active: String, _ to: String) -> String { "\(active) is in use after a switch to \(to) of which nobody has seen the result" }
+
+    static func unseenSwitchAt(_ active: String) -> String { "\(active) is in use after a switch to it by `switch-at`, and nobody has seen the result of that" }
 
     /// cswap has reported the switch, and nobody could look after it.
     static func reported(_ name: String, _ at: Date) -> String {
@@ -142,7 +144,7 @@ enum QueueText {
 
     /// Why a `switch-at` ends before its end time.
     static func triedEnough(_ name: String) -> String {
-        "switch failed: `cswap switch` for \(name) was started \(Queue.pauseAfter.switches) times within an hour, and it is not known whether it worked. It is not tried again, because frequent switching can get accounts flagged; look at `cswap list`"
+        "switch failed: `cswap switch` for \(name) was started \(Queue.pauseAfter.switches) times within an hour without a known result. Each of these can have worked. It is not tried again, because frequent switching can get accounts flagged; look at `cswap list`"
     }
 
     static func tried(_ attempt: Queue.Attempt, _ name: String) -> String {

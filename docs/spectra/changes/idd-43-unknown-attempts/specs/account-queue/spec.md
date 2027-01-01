@@ -10,7 +10,7 @@ When cswap reports another account in use than the queue holds, the queue SHALL 
 
 When it is known that a switch worked, and cswap then has another account in use, the user has switched by hand after it. The queue SHALL pause and SHALL name the target of the switch as the account that was left, and the switch SHALL explain nothing any more. The registered switch of `switch-at`, and `switch-at` in a terminal, SHALL use the same rule. When the list right after `cswap switch` has another account than the target in use, the switch has failed, whatever cswap reported. When the account in use is not in the queue, the queue SHALL pause, and nothing SHALL be switched without an answer.
 
-A `switch-at` in a terminal can switch while the queue runs. The queue SHALL pause then too, but the text SHALL name `switch-at` and SHALL NOT say that someone switched by hand. It is the reason only when the last switch in the history is one of `switch-at` from the account that the queue holds to the one in use now, and is not from before the queue has held that account. When nobody knows the result of that switch, the 10 minutes and the 2 minutes above SHALL count for it in the same way. When it has worked, and a look more than 2 minutes after that has seen the account from before, someone has gone back, and a change after that is one by hand.
+A `switch-at` in a terminal can switch while the queue runs. The queue SHALL pause then too, but the text SHALL name `switch-at` and SHALL NOT say that someone switched by hand. It is the reason only when the last switch in the history is one of `switch-at` from the account that the queue holds to the one in use now, and is not older than the time since which the queue has held that account. A registered switch of `switch-at` is not such a queue: it ends and says which account is active. When nobody knows the result of that switch, the 10 minutes and the 2 minutes above SHALL count for it in the same way. When it has worked, and the queue still held the account from before at a look more than 2 minutes after that, someone has gone back, and a change after that is one by hand.
 
 #### Scenario: Switched by hand
 
@@ -117,6 +117,12 @@ A `switch-at` in a terminal can switch while the queue runs. The queue SHALL pau
 - **GIVEN** a queue with a in use, and `switch-at --at 99` from a to b in a terminal
 - **WHEN** it has switched at 99%, and the queue looks at the next break
 - **THEN** the queue is paused because `switch-at` changed the account in use, from a to b
+
+##### Example: A queue that goes round once
+
+- **GIVEN** the same with a queue that goes round once
+- **WHEN** it looks after the switch
+- **THEN** it has ended for the same reason
 
 ##### Example: A change by hand after it
 

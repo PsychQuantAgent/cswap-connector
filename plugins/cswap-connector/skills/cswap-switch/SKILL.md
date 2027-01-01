@@ -238,7 +238,7 @@ It is set up only if the command exits 0 and prints a line starting with `regist
 
 Only one can be registered, and none while there is a queue. If the command says that there is one already, show it to the user and ask before you end it. An older version of the plugin may still run a switch or a plan; `--status` and `--cancel` reach that too.
 
-When it has ended, the next session start shows a report once. When the user asks earlier, run `--status` and report its last line. The account was switched only if that line contains `switched:` without `not` before it.
+When it has ended, the next session start shows a report once. When the user asks earlier, run `--status` and report its last line. The account was switched only if that line contains `switched:` without `not` before it. When it says that the result is not known, say that, and have the user look at `cswap list`.
 
 | Exit code | Meaning |
 |---|---|

@@ -73,7 +73,7 @@ When the account list does not show `--to` as active after `cswap switch` ran, `
 ##### Example: In the background
 
 - **GIVEN** a registered switch, and a `cswap switch b` that never ends in time
-- **WHEN** launchd starts looks for two hours, and the user then registers the same switch again
+- **WHEN** launchd starts looks until it has ended, and the user registers the same switch again 5 minutes later
 - **THEN** each of the two ends after three attempts, leaves nothing with launchd, and the report says why
 
 ---

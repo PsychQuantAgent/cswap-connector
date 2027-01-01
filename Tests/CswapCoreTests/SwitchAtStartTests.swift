@@ -150,7 +150,7 @@ struct SwitchAtStartTests {
         h.behaviour = behaviour
         nonisolated(unsafe) var times: [Double] = []
         h.onSwitch = { times.append(h.clock.timeIntervalSince(start)); onSwitch(times.count) }
-        let outcome = watch(until: start + 4 * 3600)
+        let outcome = watch(at: 99, until: start + 4 * 3600)
         return (times, outcome)
     }
 
@@ -160,8 +160,16 @@ struct SwitchAtStartTests {
         #expect(times == [0, 180, 360])
         // Only when the next one would be due, so that a late success is still seen.
         #expect(h.clock == start + 660 && outcome.exit == .switchFailed)
-        #expect(outcome.line.contains("`cswap switch` for \(b) was started 3 times within an hour") && outcome.line.contains("not known whether it worked") && outcome.line.contains("can get accounts flagged"), "\(outcome.line)")
+        #expect(outcome.line.contains("`cswap switch` for \(b) was started 3 times within an hour without a known result") && outcome.line.contains("can get accounts flagged"), "\(outcome.line)")
         #expect(toB.count == 3 && toB.allSatisfy { $0.confirmed == nil })
+    }
+
+    @Test func `An earlier run does not count`() {
+        #expect(attempts(Array(repeating: .timesOut, count: 20)).times.count == 3)
+        h.clock += 300
+        let second = h.clock.timeIntervalSince(start)
+        #expect(attempts([.timesOut, .timesOut, .works]).outcome.exit == .switched)
+        #expect(h.switches.count == 6 && second < 3600)
     }
 
     // spectra-scenario: switch-at / Nobody knows whether it worked, three times / The third one worked after all
@@ -187,6 +195,26 @@ struct SwitchAtStartTests {
         // The Mac sleeps after the second one.
         let (times, outcome) = attempts([.timesOut, .timesOut, .timesOut, .works]) { if $0 == 2 { h.clock += 2 * 3600 } }
         #expect(times.count == 4 && outcome.exit == .switched, "\(times) \(outcome.line)")
+    }
+
+    @Test func `Only its own attempts with an unknown result are counted`() {
+        h.clock = start + 1800
+        func put(_ minutes: Double, _ from: String = a, _ to: String = b, by: SwitchRecord.Origin = .switchAt, confirmed: Bool = false) {
+            let at = start + minutes * 60
+            _ = h.store.withLock(waiting: 1, creating: true) { h.store.put(SwitchRecord(at: at, from: AccountID(from), to: AccountID(to), why: "x", by: by, confirmed: confirmed ? at : nil)) }
+        }
+        var count: Int { h.store.unknownAttempts(from: AccountID(a), to: AccountID(b), by: .switchAt, since: start, h.clock) }
+        put(1)
+        #expect(count == 1)
+        put(2, confirmed: true)
+        put(3, by: .queue)
+        put(4, by: .answer)
+        put(5, a, c)
+        put(6, c, b)
+        put(-5)
+        #expect(count == 1)
+        put(7)
+        #expect(count == 2)
     }
 
     // MARK: - At the end time

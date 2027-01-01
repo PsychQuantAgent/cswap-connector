@@ -17,7 +17,7 @@ struct AccountChoice: Equatable {
     /// What the user has set: for single accounts, and for the queue that is there.
     struct Settings { let limits: [AccountLimits.Entry], rules: Queue.Rules }
 
-    private static let unread = "The plans of the accounts were not compared, because cswap could not be read in time, so this can be an account with a small plan."
+    private static let unread = "The plans of the accounts were not compared, because the accounts could not be read, so this can be an account with a small plan."
 
     /// `accounts` is empty and `settings` are nil when they cannot be read: then nothing is chosen in place of cswap.
     static func between(_ cswaps: AccountRef, and accounts: [Account], _ settings: Settings?, _ now: Date) -> AccountChoice {

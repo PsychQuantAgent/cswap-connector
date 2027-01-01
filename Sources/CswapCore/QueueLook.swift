@@ -101,7 +101,7 @@ extension Queue {
         let tried = !hasWorked && attempt?.failed == nil ? attempt.map { name($0.to) } : nil
         use(active, since: now)
         guard state == .running else { return }
-        if let bySwitchAt, !once { return stop(bySwitchAt, now) }
+        if let bySwitchAt, !isSingleSwitch { return stop(bySwitchAt, now) }
         if let tried, line != nil { return stop(QueueText.unseen(new, tried), now) }
         stop(once && !hasWorked ? "not switched: the active account is \(new), not \(left)" : tried.map { "\(new) is in use after a switch to \($0)" } ?? QueueText.byHand(left, new), now)
     }
@@ -115,7 +115,7 @@ extension Queue {
         // Someone has gone back when a look well after it still saw the account from before.
         let isTakenBack = readAt.map { $0 > (last.confirmed ?? last.at) + SwitchAt.switchTimeout } ?? false
         if isTakenBack, last.confirmed != nil || !explains { return nil }
-        return explains ? QueueText.bySwitchAt(name(inUse), name(active)) : QueueText.unseen(name(active), name(last.to), by: " by `switch-at`")
+        return explains ? QueueText.bySwitchAt(name(inUse), name(active)) : QueueText.unseenSwitchAt(name(active))
     }
 
     private mutating func use(_ id: AccountID, since: Date) {

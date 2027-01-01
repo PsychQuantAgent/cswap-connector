@@ -140,13 +140,18 @@ struct SwitchAtQueueTests {
             #expect(h.switches.count == before + 3 && h.queue?.state == .ended && !h.agent.isRegistered)
             return times
         }
+        func hasReport() -> Bool {
+            let report = h.reports.take().joined()
+            return report.hasPrefix(EndReports.heading) && report.contains("`cswap switch` for \(b) was started 3 times within an hour without a known result")
+        }
         h.used[a] = 97
-        #expect(run().count == 3)
-        let report = h.reports.take().joined()
-        #expect(report.hasPrefix(EndReports.heading) && report.contains("`cswap switch` for \(b) was started 3 times within an hour") && report.contains("not known whether it worked"), "\(report)")
+        let times = run()
+        #expect(times.count == 3 && hasReport())
+        // Only when the next one would be due.
+        #expect(h.clock.timeIntervalSince(start) >= (times.last ?? 0) + 300, "\(times) \(h.clock)")
         // The user has set up a new one, so that one has its own three.
         h.pass(minutes: 5)
-        #expect(run().count == 3)
+        #expect(run().count == 3 && hasReport())
     }
 
     @Test func `Certain failures do not end it in the background`() {

@@ -171,13 +171,32 @@ struct SwitchResultTests {
         #expect(h.queue?.stopped?.text == "\(Self.byHand)\(a) to \(b)")
     }
 
-    @Test func `A switch of switch-at to another account does not explain the change`() {
+    @Test(arguments: [(a, c), (c, b)])
+    func `A switch of switch-at between other accounts does not explain the change`(from: String, to: String) {
         h.set()
-        put(a, c, at: h.clock, confirmed: h.clock)
+        put(from, to, at: h.clock, confirmed: h.clock)
         h.pass(minutes: 1)
         h.active = b
         h.subject.note(h.list)
         #expect(h.queue?.stopped?.text == "\(Self.byHand)\(a) to \(b)")
+    }
+
+    // spectra-scenario: account-queue / `switch-at` in a terminal while the queue runs / A queue that goes round once
+    @Test func `A queue that goes round once names switch-at, and a registered switch names the account`() {
+        h.set { $0.once = true }
+        put(a, b, at: h.clock, confirmed: h.clock)
+        h.pass(minutes: 1)
+        h.active = b
+        h.subject.note(h.list)
+        #expect(h.queue?.state == .ended && h.queue?.stopped?.text == "\(Self.bySwitchAt)\(a) to \(b)")
+
+        let other = SwitchResultTests()
+        other.h.set([a, b]) { $0.once = true; $0.rules.exact = true }
+        other.put(a, b, at: other.h.clock, confirmed: other.h.clock)
+        other.h.pass(minutes: 1)
+        other.h.active = b
+        other.h.subject.note(other.h.list)
+        #expect(other.h.queue?.stopped?.text == "not switched: the active account is \(b), not \(a)")
     }
 
     // spectra-scenario: account-queue / `switch-at` in a terminal while the queue runs / Nobody knows the result
@@ -193,8 +212,8 @@ struct SwitchResultTests {
             return h.queue?.stopped?.text
         }
         #expect(text(after: 9) == "\(Self.bySwitchAt)\(a) to \(b)")
-        #expect(text(after: 11) == "\(b) is in use after a switch to \(b) by `switch-at` of which nobody has seen the result")
-        #expect(text(after: 11, seenBefore: 1) == "\(b) is in use after a switch to \(b) by `switch-at` of which nobody has seen the result")
+        #expect(text(after: 11) == "\(b) is in use after a switch to it by `switch-at`, and nobody has seen the result of that")
+        #expect(text(after: 11, seenBefore: 1) == "\(b) is in use after a switch to it by `switch-at`, and nobody has seen the result of that")
         #expect(text(after: 11, seenBefore: 3) == "\(Self.byHand)\(a) to \(b)")
     }
 
