@@ -2,7 +2,7 @@
 
 ### Requirement: A failed switch is tried again
 
-When the account list does not show `--to` as active after `cswap switch` ran, `switch-at` SHALL log the failure and decide again at every later read, with the same checks as before the first attempt. It SHALL NOT run `cswap switch` again before a wait has passed: 1 minute after the first failure, then 2, 5, and 10 minutes after each later one. When it is not known whether the attempt worked, 3 minutes SHALL have passed since its start too. When that read shows `--to` as active, it SHALL exit 0 without switching again. When it is known that the switch worked, and a later read shows another account as active, someone has switched by hand after it: `switch-at` SHALL exit 4 without switching again, and SHALL name the account that was left. When it has run `cswap switch` three times within an hour and nobody knows the result of any of these, it SHALL NOT run it again: each of them can have worked, and frequent switching can get accounts flagged. It SHALL then end with exit 6 and say why, but only when the next attempt would be due, so that a late success is still seen. With `--background` the same SHALL hold, and the report SHALL say it. An attempt that has certainly failed SHALL NOT count, and neither SHALL one of an earlier `switch-at`. One of another `switch-at` with the same accounts that runs at the same time SHALL count, because it is the same switch. A clock that is set back SHALL NOT take the limit away. When `--until` passes after one or more failed attempts, also during a read, it SHALL exit 6. But when cswap has reported the last switch as done and the accounts could not be read after it, `switch-at` SHALL exit 0, SHALL say just that, and SHALL tell the running sessions.
+When the account list does not show `--to` as active after `cswap switch` ran, `switch-at` SHALL log the failure and decide again at every later read, with the same checks as before the first attempt. It SHALL NOT run `cswap switch` again before a wait has passed: 1 minute after the first failure, then 2, 5, and 10 minutes after each later one. When it is not known whether the attempt worked, 3 minutes SHALL have passed since its start too. When that read shows `--to` as active, it SHALL exit 0 without switching again. When it is known that the switch worked, and a later read shows another account as active, someone has switched by hand after it: `switch-at` SHALL exit 4 without switching again, and SHALL name the account that was left. When it has run `cswap switch` three times within an hour and nobody knows the result of any of these, it SHALL NOT run it again: each of them can have worked, and frequent switching can get accounts flagged. It SHALL then end with exit 6 and say why, but only when the next attempt would be due, so that a late success is still seen. With `--background` the same SHALL hold, and the report SHALL say it. An attempt that has certainly failed SHALL NOT count, and neither SHALL one of an earlier `switch-at`. Every other attempt of the plugin from the same account to the same one since its start SHALL count too, such as those of another `switch-at` in the background, because it is the same switch. A clock that is set back SHALL NOT take the limit away. When `--until` passes after one or more failed attempts, also during a read, it SHALL exit 6. But when cswap has reported the last switch as done and the accounts could not be read after it, `switch-at` SHALL exit 0, SHALL say just that, and SHALL tell the running sessions.
 
 #### Scenario: Failure followed by a success
 
@@ -69,6 +69,12 @@ When the account list does not show `--to` as active after `cswap switch` ran, `
 - **GIVEN** two attempts with an unknown result, and a Mac that then sleeps for two hours
 - **WHEN** `switch-at` goes on
 - **THEN** it tries again, and ends when b is in use
+
+##### Example: Two at the same time
+
+- **GIVEN** a registered switch from a to b and one in a terminal, and a `cswap switch b` that never ends in time
+- **WHEN** both run
+- **THEN** there are three attempts together, and both end
 
 ##### Example: The clock goes back
 

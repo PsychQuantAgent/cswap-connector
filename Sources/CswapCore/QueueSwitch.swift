@@ -256,7 +256,7 @@ public struct QueueSwitch: Sendable {
             } else {
                 queue.stop(text, now())
             }
-        case .switchTo(let id, _) where queue.isSingleSwitch && store.unknownAttempts(from: queue.inUse, to: id, by: .queue, since: queue.inUseSince, now()) >= Queue.pauseAfter.switches:
+        case .switchTo(let id, _) where queue.isSingleSwitch && store.unknownAttempts(from: queue.inUse, to: id, since: queue.inUseSince, now()) >= Queue.pauseAfter.switches:
             queue.stop(QueueText.triedEnough(queue.name(id)), now())
         case .switchTo(let id, let why): return carryOut(queue, before: before, accounts, to: id, why: why, by: .queue, reader: reader).queue
         }

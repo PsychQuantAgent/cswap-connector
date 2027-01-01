@@ -185,6 +185,16 @@ struct SwitchResultTests {
         #expect(h.history.map { $0.confirmed != nil } == [false, true] && h.notices.isEmpty)
     }
 
+    @Test func `A queue that waits for answers does not say that it tries again`() {
+        h.set()
+        h.behaviour = [.timesOut, .fails]
+        _ = h.subject.answer(b)
+        h.pass(minutes: 4)
+        #expect(h.subject.show().text.contains("The result of the last switch is not known.") && !h.subject.show().text.contains("tried again"))
+        _ = h.subject.answer(b)
+        #expect(h.switches.count == 2 && h.subject.show().text.contains("The last switch failed: ") && !h.subject.show().text.contains("tried again"), "\(h.subject.show().text)")
+    }
+
     @Test func `A queue that comes back after a stop names switch-at`() {
         #expect(h.subject.change(.set([a, b, c], once: false)).exit == .switched)
         h.pass(minutes: 1)
@@ -222,6 +232,22 @@ struct SwitchResultTests {
         other.h.active = b
         other.h.subject.note(other.h.list)
         #expect(other.h.queue?.stopped?.text == "not switched: the active account is \(b), not \(a)")
+
+        // Its own switch had worked, and only then `switch-at` has switched.
+        let third = SwitchResultTests(), g = third.h
+        g.set([a, b]) { $0.once = true; $0.rules.exact = true; $0.rules.goOnWithoutAnswer = true }
+        g.used[a] = 99.5
+        g.onMoment = { if $0 == .switched { g.readable = false } }
+        g.subject.runStep()
+        g.onMoment = { _ in }
+        g.readable = true
+        #expect(g.switches == [b] && g.queue?.state == .running)
+        g.pass(minutes: 4)
+        third.put(b, c, at: g.clock, confirmed: g.clock)
+        g.active = c
+        g.pass(minutes: 1)
+        g.subject.note(g.list)
+        #expect(g.queue?.stopped?.text == "\(Self.bySwitchAt)\(b) to \(c)")
     }
 
     // spectra-scenario: account-queue / `switch-at` in a terminal while the queue runs / Nobody knows the result

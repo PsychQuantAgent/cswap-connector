@@ -154,7 +154,7 @@ public struct SwitchAt {
         /// The start of this run by a clock that can be set back.
         var began = since
         func isTriedEnough() -> Bool {
-            store.unknownAttempts(from: options.fromID, to: options.toID, by: .switchAt, since: began, now()) >= Queue.pauseAfter.switches
+            store.unknownAttempts(from: options.fromID, to: options.toID, since: began, now()) >= Queue.pauseAfter.switches
         }
         var waitingForTarget = false
         var errors = LimitErrors()

@@ -103,7 +103,7 @@ extension Queue {
         let tried = !hasWorked && attempt?.failed == nil ? attempt.map { name($0.to) } : nil
         use(active, since: now)
         guard state == .running else { return }
-        if let bySwitchAt, !isSingleSwitch { return stop(bySwitchAt, now) }
+        if let bySwitchAt, !isSingleSwitch || hasWorked { return stop(bySwitchAt, now) }
         if let tried, line != nil { return stop(QueueText.unseen(new, tried), now) }
         stop(once && !hasWorked ? "not switched: the active account is \(new), not \(left)" : tried.map { "\(new) is in use after a switch to \($0)" } ?? QueueText.byHand(left, new), now)
     }

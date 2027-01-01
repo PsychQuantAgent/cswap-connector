@@ -216,24 +216,24 @@ struct SwitchAtStartTests {
         #expect(times.count == 4 && outcome.exit == .switched, "\(times) \(outcome.line)")
     }
 
-    @Test func `Only its own attempts with an unknown result are counted`() {
+    @Test func `Every attempt between the two accounts with an unknown result is counted`() {
         h.clock = start + 1800
         func put(_ minutes: Double, _ from: String = a, _ to: String = b, by: SwitchRecord.Origin = .switchAt, confirmed: Bool = false) {
             let at = start + minutes * 60
             _ = h.store.withLock(waiting: 1, creating: true) { h.store.put(SwitchRecord(at: at, from: AccountID(from), to: AccountID(to), why: "x", by: by, confirmed: confirmed ? at : nil)) }
         }
-        var count: Int { h.store.unknownAttempts(from: AccountID(a), to: AccountID(b), by: .switchAt, since: start, h.clock) }
+        var count: Int { h.store.unknownAttempts(from: AccountID(a), to: AccountID(b), since: start, h.clock) }
         put(1)
         #expect(count == 1)
         put(2, confirmed: true)
-        put(3, by: .queue)
-        put(4, by: .answer)
-        put(5, a, c)
-        put(6, c, b)
+        put(3, a, c)
+        put(4, c, b)
         put(-5)
         #expect(count == 1)
+        put(5, by: .queue)
+        put(6, by: .answer)
         put(7)
-        #expect(count == 2)
+        #expect(count == 4)
     }
 
     // MARK: - At the end time

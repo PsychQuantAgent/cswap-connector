@@ -164,13 +164,26 @@ struct SwitchAtQueueTests {
         #expect(h.switches.count == 3 && h.queue?.state == .ended)
     }
 
+    // spectra-scenario: switch-at / Nobody knows whether it worked, three times / Two at the same time
+    @Test func `One in the background and one in a terminal have three attempts together`() {
+        h.used[a] = 50
+        #expect(register().line.hasPrefix("registered: "))
+        h.used[a] = 97
+        h.behaviour = Array(repeating: .timesOut, count: 20)
+        let outcome = SwitchAt(reader: h.reader, switcher: AccountSwitcher(runner: h), now: { h.clock }, sleep: { h.clock += $0; h.subject.runStep() }, log: { _ in }, store: h.store)
+            .run(SwitchAtOptions(from: a, to: b, at: 95, until: start + 3 * 3600, interval: 60, dryRun: false), limits: LimitErrorSearch(folder: h.logs.folder))
+        for _ in 0..<30 where h.queue?.state == .running { h.pass(minutes: 1); h.subject.runStep() }
+        #expect(outcome.exit == .switchFailed && outcome.line.contains("3 times within an hour"), "\(outcome.line)")
+        #expect(h.switches.count == 3 && h.queue?.state == .ended && !h.agent.isRegistered)
+    }
+
     @Test func `The status says that the result is not known`() {
         h.used[a] = 97
         h.behaviour = Array(repeating: .timesOut, count: 20)
         _ = register()
         for _ in 0..<10 { h.pass(minutes: 1); h.subject.runStep() }
         #expect(h.switches.count == 3 && h.queue?.state == .running)
-        #expect(h.subject.show().text.contains("The result of the last switch is not known. It is tried again, but ends after 3 of these within an hour."), "\(h.subject.show().text)")
+        #expect(h.subject.show().text.contains("The result of the last switch is not known. It is tried again, until there are 3 of these within an hour."), "\(h.subject.show().text)")
     }
 
     @Test func `Certain failures do not end it in the background`() {

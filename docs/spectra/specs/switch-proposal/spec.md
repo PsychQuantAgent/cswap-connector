@@ -238,7 +238,7 @@ Small SHALL be exactly the plans that cswap calls `Pro`, `Team` and `Free`. Ever
 
 A reason against an account SHALL be one of these only: it is disabled in cswap; a queue would not offer it now (its usage is not known, a window is full, less than 10% of its week is left, its week resets within an hour, a limit or a skip of the user keeps it back, or it is at the percentage at which the queue that has not ended would leave it, where without such a queue, and while it is one from `switch-at`, the usual percentage counts); its address fits more than one account; it is marked as in use beside another one; or its window for one model, which a queue does not look at, is full and not over, unless the account with the small plan has used up the same one. An account that is marked as in use SHALL never be chosen in place of cswap's choice.
 
-When there is a reason against every account with a larger plan, the account with the small plan SHALL be proposed, and the text SHALL say that its plan is small and SHALL name each larger one with its reason, or say that there is none. When the user keeps the account with the small plan back, one with a larger plan SHALL be proposed all the same, with a notification; only when there is a reason against each of them, Claude SHALL be told after a rate limit what the user has set ("The user hears when no other account is offered", capability `account-limits`). When the accounts or the limits of the user cannot be read, or no account is marked as in use, nothing SHALL be chosen in place of cswap's choice.
+When there is a reason against every account with a larger plan, the account with the small plan SHALL be proposed, and the text SHALL say that its plan is small and SHALL name each larger one with its reason, or say that there is none. When the user keeps the account with the small plan back, one with a larger plan SHALL be proposed all the same, with a notification; only when there is a reason against each of them, Claude SHALL be told after a rate limit what the user has set ("The user hears when no other account is offered", capability `account-limits`). When the accounts or the limits of the user cannot be read, or no account is marked as in use, nothing SHALL be chosen in place of cswap's choice. When the accounts cannot be read, one sentence SHALL say that the plans were not compared and that the account can be one with a small plan, because the user could not tell this proposal from a compared one.
 
 An account that the user has put into a queue SHALL be treated as every other one there, whatever its plan is.
 
@@ -297,8 +297,8 @@ An account that the user has put into a queue SHALL be treated as every other on
 ##### Example: What cannot be read
 
 - **GIVEN** the same with c free, and a cswap that does not answer `list`, or a `limits.json` that is damaged
-- **WHEN** cswap would take b in `cswap_switch_preview`
-- **THEN** b is proposed without a word about its plan
+- **WHEN** cswap would take b, in the first case after a rate limit and in `cswap_switch_preview`, and in the second in `cswap_switch_preview`
+- **THEN** b is proposed, in the first case with the sentence that the plans were not compared, and in the second without a word about its plan
 
 #### Scenario: The user has put it into the queue
 
@@ -310,6 +310,22 @@ An account that the user has put into a queue SHALL be treated as every other on
 - **GIVEN** a running queue of a, b with the plan Team, and c with the plan Ultra
 - **WHEN** a rate limit stops the session
 - **THEN** b is proposed with `queue switch`
+
+
+<!-- @trace
+source: idd-43-unknown-attempts
+updated: 2027-01-01
+code:
+  - Sources/CswapCore/SwitchAtUsage.swift
+  - Sources/CswapCore/QueueStore.swift
+  - Tests/CswapCoreTests/SwitchResultTests.swift
+  - Sources/CswapCore/QueueLook.swift
+  - Sources/CswapCore/QueueText.swift
+  - Sources/CswapCore/QueueSwitch.swift
+  - Tests/CswapCoreTests/SwitchAtStartTests.swift
+  - Sources/CswapCore/SwitchAt.swift
+  - Tests/CswapCoreTests/SwitchAtQueueTests.swift
+-->
 
 ---
 ### Requirement: The skill recommends an account with reasons

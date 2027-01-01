@@ -181,8 +181,10 @@ enum QueueText {
     }
 
     private static func failed(_ error: String, _ queue: Queue) -> String {
-        guard error == Queue.interrupted else { return "The last switch failed and is tried again: \(error)" }
-        return "The result of the last switch is not known. It is tried again\(queue.isSingleSwitch ? ", but ends after \(Queue.pauseAfter.switches) of these within an hour" : "")."
+        let goesOn = queue.rules.goOnWithoutAnswer && queue.state == .running
+        guard error == Queue.interrupted else { return "The last switch failed\(goesOn ? " and is tried again" : ""): \(error)" }
+        let again = queue.isSingleSwitch ? " It is tried again, until there are \(Queue.pauseAfter.switches) of these within an hour." : " It is tried again."
+        return "The result of the last switch is not known.\(goesOn ? again : "")"
     }
 
     static func heading(_ queue: Queue, _ now: Date, _ trouble: String?) -> String {

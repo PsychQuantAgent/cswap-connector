@@ -8,12 +8,13 @@ extension SwitchAt {
     Waits until the active account --from has used --at percent of its 5-hour or
     7-day window, whichever is higher, then runs `cswap switch` for --to and ends. A
     5-hour window counts only when its reset is known and more than 1 hour away. If
-    the usage of --to is unknown, it waits until it is known. If the switch fails, it
-    tries again after 1, 2, 5 and then every 10 minutes, and ends when nobody knows
-    the result of 3 attempts within an hour. Because frequent switching can get
-    accounts flagged, it also comes at least 3 minutes after the last switch that this
-    plugin made, also when it is not known whether that one worked. The switch affects every Claude Code session on this machine. Per-model
-    windows (such as Fable) are not counted.
+    the usage of --to is unknown, it waits until it is known. If the switch fails,
+    it tries again after 1, 2, 5 and then every 10 minutes, and ends when nobody
+    knows the result of 3 attempts within an hour. Because frequent switching can
+    get accounts flagged, it also comes at least 3 minutes after the last switch
+    that this plugin made, also when it is not known whether that one worked. The
+    switch affects every Claude Code session on this machine. Per-model windows
+    (such as Fable) are not counted.
 
     --at 100 means that the limit was reached, not the percentage that is shown: the
     account shows at least 99, and Claude Code's session logs on this Mac hold the error
