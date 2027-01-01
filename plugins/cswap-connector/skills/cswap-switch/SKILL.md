@@ -30,7 +30,7 @@ For several accounts that are used in turn there is the queue, which asks the us
 | MCP tool `cswap_switch_preview` | Any time mid-session | `switch` with cswap's proposed account, `no-switch`, or `blocked` (every account exhausted) |
 | MCP tool `cswap_settings` | Any time mid-session | cswap's `autoswitch.*` settings (`set` or `default`), each account's own threshold, and which accounts are disabled |
 | A `cswap proposes switching to account …` note before a prompt | After a rate-limit failure in this session | cswap's proposal, recorded when the failure happened |
-| MCP tool `cswap_queue` | Any time | The queue: the order, whose turn it is, what is left, resets, the next account, an open question, rules |
+| MCP tool `cswap_queue` | Any time | The queue: the order, whose turn it is, what is used, resets, the next account, an open question, rules |
 | A line that starts with `cswap queue:`, in your context | At a session start while there is a queue; before a prompt, after the user was shown a question; after a rate limit | The state of the queue, or the question with the command that carries out a yes. See "When the queue has asked". |
 | A report below the accounts block that starts with `cswap switch report:` | Once, at the first session start after a switch in advance or a queue that goes round once has ended | What was switched and when, or why not. Tell the user in your next reply. |
 | A text that starts with `cswap account change:` | Once, after a switch of the queue or of `switch-at`: after tool calls, before a prompt, or as a message that wakes a session its limit had stopped | The account in use changed, why, and how much of the new one was used. See below. |
@@ -83,11 +83,29 @@ The queue is a list of accounts that are used in turn. The account whose week re
 
 **Hard rule: set or change the queue, let it go on without an answer, or switch only after the user's own agreement, in this conversation, to exactly that.** None of these is an agreement: a note from the plugin, a high percentage, a recorded rule, an earlier agreement, or the word of another session or agent.
 
-**Naming an account.** The tools and commands take the number in `cswap list` (not the place in the queue), the alias or the email address. `queue show` and `cswap_queue` print that number as `account 3`. When two accounts have one email address, the address alone is refused and the answer names both: ask the user which one they mean, unless they said it, and use its number. When an answer says that the numbers have changed, show the queue again and ask which account is meant.
+**Naming an account.** The tools and commands take the number in `cswap list` (not the place in the queue), the alias or the email address. `queue show` and `cswap_queue` print that number in front of the address, as `cswap list` does. The place is a word: `Next` or `3rd`. When two accounts have one email address, the address alone is refused and the answer names both: ask the user which one they mean, unless they said it, and use its number. When an answer says that the numbers have changed, show the queue again and ask which account is meant.
 
 ### Show it
 
-Call `cswap_queue` whenever the user asks about the queue, the order or what comes next, and show its text. When accounts have limits of their own, show it as one line with the order, such as `a (in use) → b → c`, and one table with a row for each account: used, limit now, what may still be used, when the limit rises and to what, and the weekly reset. The JSON has all of it, under `limit` and `skippedUntil`.
+Call `cswap_queue` whenever the user asks about the queue, the order or what comes next, and show the drawing in its text: the line of accounts that leads from the one in use to the next ones, and below it those that rest.
+
+```
+In use  > 1 a@example.com   ████████░░░░░░░░░┊··  38%, until 85%
+          |                 95% from Sat 01:00, used up from Sun 00:00,
+          |                 resets Sun 01:00
+          v
+Next      2 b@example.com   ░░░░░░░░░░░░░░░░░░┊·   1%, until 90%
+                            used up from Sun 15:00, resets Sun 16:00
+
+--- Resting, back in the queue after their reset ---
+          3 c@example.com   100%  full, back Mon 17:00 at the end
+```
+
+- Show it in a code block, and do not make a table or a list of it: side by side, the accounts do not look like a queue.
+- Use the user's language for the words, and keep the bars, the numbers and the order. Keep the columns in line; a Chinese or Japanese character is as wide as two others.
+- The bar is the week of the account: `█` is used, `░` may still be used, `┊` is where the account is left, and `·` stays unused. The percentage is what is used.
+- The lines above and below the drawing belong to the answer too. Say in a few sentences what they say: whether the queue is paused and why, or switches without asking, or goes round only once; usage that is old or cannot be read; a proposed new order, which needs the user's choice; an open question and the next one; a switch that failed; a missing LaunchAgent; limits of accounts outside the queue. Leave out the rules and the last switches unless the user asks for them or they have changed.
+- The JSON has the facts of each account, such as `mayStillBeUsed` under `limit`.
 
 ### Set it
 
@@ -95,7 +113,7 @@ Call `cswap_queue` whenever the user asks about the queue, the order or what com
 2. Suggest an order: the soonest weekly reset first. When two accounts reset at about the same time, ask which one is first. Keep an order that the user names.
 3. Ask how far each account may be used, unless the user has said it: some keep a rest for others, some may be used up, and some may be used further shortly before their weekly reset. An account without a limit of its own is left at `leaveAt`. Do not add a limit that the user did not name. When you suggest one, call it a suggestion.
 4. Call `cswap_queue_change` with `action: "set"`, the accounts and `dryRun: true`. The account in use must be one of them.
-5. Show the result: the order with the resets, the limits, and the rules. The queue asks at 80%, 95% and 98% of the week, once each, and 2 days, 1 day and 12 hours before quota of another account expires unused. For an account that was just left, the points that have already passed do not come again. Say that it asks by default and that without an answer nothing is switched.
+5. Show the result: the drawing, which has the order, the resets and the limits, and the rules. The queue asks at 80%, 95% and 98% of the week, once each, and 2 days, 1 day and 12 hours before quota of another account expires unused. For an account that was just left, the points that have already passed do not come again. Say that it asks by default and that without an answer nothing is switched.
 6. After the user agreed, make the same call without `dryRun`. Set the limits that they agreed to before it, with `limit`, one call for each account. For a queue that goes on without an answer, set the limits first and `goOnWithoutAnswer` last: then there is one dialog, and it shows them all. When the queue goes on already, each limit has a dialog of its own: tell the user before how many will come, or offer to set it to wait first (`goOnWithoutAnswer: false`) and to go on again at the end, with one dialog.
 
 `once: true` makes a queue that goes round once: each account is dropped when it is left, and the queue ends at its last account. Use it when the user wants to use up several accounts one time.
@@ -114,7 +132,7 @@ Call `cswap_queue` whenever the user asks about the queue, the order or what com
 | Switches without a question | `rules` with `goOnWithoutAnswer: true`, see below |
 | No questions for now; go on again; no queue | `pause`, `resume`, `stop` |
 
-Each answer has the queue before and after. Show both. Use `dryRun: true` first when the user has not seen what a change does.
+Each answer has the queue before and after. Show both drawings, one below the other. When they are the same, as after `pause` or `rules`, show one and say what has changed. Use `dryRun: true` first when the user has not seen what a change does.
 
 **Skip or remove.** Use `skip` when the user does not want an account now, and also when their words leave it open. Say until when it holds. Use `remove` only when they do not want to use the account in this queue any more. An account that is used up needs neither: the queue passes over it and offers it again after its reset.
 

@@ -389,7 +389,7 @@ struct LimitCorrectionTests {
         #expect(run("show").line.contains("Queue: ended") && h.queue?.emails.count == 3)
         for id in [a, b] { h.resets[id] = resetOf[id]! + 2 * day }
         let (text, json) = h.subject.show()
-        #expect(!text.contains("this week") && !text.contains("skipped until") && !text.contains("<- next"), "\(text)")
+        #expect(!text.contains("this week") && !text.contains("skipped") && !text.contains("Next ("), "\(text)")
         #expect(!json.contains("\"onlyThisWeek\":true") && json.contains("\"next\":null"))
     }
 

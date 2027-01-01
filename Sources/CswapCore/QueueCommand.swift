@@ -29,7 +29,7 @@ public enum QueueCommand: Equatable, Sendable {
     <account> is its number in `cswap list`, its alias or its email address. An email
     address that two accounts have is refused; use the number then.
 
-      show       the accounts in order, what is left, and what comes next
+      show       the accounts as a line: in use, waiting, resting; and what comes next
       set        set the order; on a queue that exists, the rules stay. --once: each
                  account is dropped when it is left, and the queue ends at the last one
       add        add an account at a place (from 1), or where its reset puts it

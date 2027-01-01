@@ -62,7 +62,7 @@ public enum QueueTools {
     public static let changeName = "cswap_queue_change"
 
     public static let showDescription = """
-        Show the user's queue of accounts: the order, which one is in use, what is left, when each resets (local time), which comes next, an open question, \
+        Show the user's queue of accounts: the order, which one is in use, what is used, when each resets (local time), which comes next, an open question, \
         whether it is paused and why, the rules and the last switches. Use it whenever the user asks about the queue, the order of the accounts or what comes next, \
         and show them the text. Changes no setting and switches nothing.
         """

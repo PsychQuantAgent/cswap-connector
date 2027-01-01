@@ -12,6 +12,11 @@ extension AccountID {
     init(_ stored: String) { self.init(stored: stored) }
 }
 
+extension String {
+    /// For a text that is broken into lines.
+    var oneLine: String { split(whereSeparator: \.isWhitespace).joined(separator: " ") }
+}
+
 extension Queue.Entry {
     /// The identity, as it is stored.
     var email: String { id.stored }
