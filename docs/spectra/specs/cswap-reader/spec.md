@@ -130,6 +130,12 @@ The reader SHALL terminate a cswap process that has not exited within 5 seconds,
 - **WHEN** it is read for a hook, and then in the background
 - **THEN** the limits are 5 and 30 seconds, and each message names its own
 
+##### Example: The result of a switch
+
+- **GIVEN** a queue that goes on with the account in use at 98%
+- **WHEN** a look in the background switches
+- **THEN** each of its three reads has 30 seconds
+
 ---
 ### Requirement: Reader decodes the dry-run outcome
 

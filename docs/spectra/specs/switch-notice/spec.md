@@ -88,7 +88,7 @@ When the weekly or 5-hour limit stops a main session, the StopFailure hook SHALL
 
 When another switch follows before the message is sent, the message SHALL name the account that is in use then as the one to go on with. While the account whose limit stopped the session is in use again, no message SHALL be sent.
 
-The process SHALL end without a message when the session gets a prompt, is stopped again, or has ended, when another session starts in its process, or one minute before the limit resets. This SHALL also hold for a prompt or a stop that comes right before the message: nothing that they have changed SHALL be written over.
+The process SHALL end without a message when the session gets a prompt, is stopped again, or has ended, when another session starts in its process, or one minute before the limit resets. This SHALL also hold for a prompt or a stop that comes right before the message: nothing that they have changed SHALL be written over. A hook SHALL wait for that at most 1 second, and then goes on, because its own time is short.
 
 After the message has arrived, the start with which Claude Code continues the task by itself at the reset SHALL be blocked once, with a reason that the user sees. It SHALL NOT be blocked in a session that got no message, or that was stopped again after it. A prompt with the same words more than a minute before the reset SHALL NOT be blocked.
 

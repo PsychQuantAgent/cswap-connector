@@ -316,7 +316,7 @@ No hook and no MCP tool SHALL start `switch-at` or run `cswap switch`. The `cswa
 ---
 ### Requirement: The wrapper reports failures for switch-at
 
-When the wrapper script cannot run the binary, it SHALL print one line to stderr and exit 7 for `queue`, `switch-at` and `plan-rules`, and SHALL still exit 0 for every other subcommand. This SHALL also hold for a program named by `CSWAP_CONNECTOR_BIN` that cannot be started. When the binary is missing, these three SHALL start or join the background install and wait for it.
+When the wrapper script cannot run the binary, it SHALL print one line to stderr and exit 7 for `queue`, `switch-at` and `plan-rules`, and SHALL still exit 0 for every other subcommand. This SHALL also hold for a program named by `CSWAP_CONNECTOR_BIN` that cannot be started, with the shell that macOS has as `/bin/sh` unless someone has changed it. When the binary is missing, these three SHALL start or join the background install and wait for it.
 
 #### Scenario: Binary cannot be installed
 

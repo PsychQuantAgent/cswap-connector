@@ -40,7 +40,7 @@ The queue SHALL NOT offer an account that needs a login, and the account SHALL k
 ---
 ### Requirement: The user is reminded of logins at a break
 
-While a queue runs, the user SHALL be reminded at a break of each account of the queue that needs a login or whose login ends soon, other than the one in use. All of them SHALL be in one line, in the order of the queue, each with `cswap login <number>`. The line SHALL come at most once every 12 hours when one of them is the account that would be next, and otherwise at most once a day. It SHALL stop when no account needs it, and the next case after that SHALL be told at once. When a question or another line is due at this break, that one SHALL come first. A question about going to an account whose login ends soon SHALL say so, each time.
+While a queue runs, the user SHALL be reminded at a break of each account of the queue that needs a login or whose login ends soon, other than the one in use. All of them SHALL be in one line, in the order of the queue, each with `cswap login <number>`. The line SHALL come at most once every 12 hours when one of them is the account that would be next, and otherwise at most once a day. It SHALL stop when no account needs it, and the next case after that SHALL be told at once, also when another line came at the break that saw the login. A reading in which cswap could not ask for the usage says nothing about the login. When a question or another line is due at this break, that one SHALL come first. A question about going to an account whose login ends soon SHALL say so, each time.
 
 An account that is disabled in cswap or not in the queue SHALL NOT be a reason for a reminder. The reminder SHALL need no read of cswap of its own. It SHALL sign in nobody and switch nothing.
 
@@ -84,6 +84,18 @@ An account that is disabled in cswap or not in the queue SHALL NOT be a reason f
 - **GIVEN** a at 81%, and b whose login ends in 2 days
 - **WHEN** breaks come now and 15 minutes later
 - **THEN** the first shows the question about b with the end of its login, and the second the reminder
+
+##### Example: cswap could not ask for a while
+
+- **GIVEN** the line about b was shown
+- **WHEN** the next list has no usage for b, and the one after that says again that b needs a login
+- **THEN** the line comes again only after 12 hours
+
+##### Example: Signed in meanwhile, while a question was asked
+
+- **GIVEN** the line about b was shown
+- **WHEN** b is signed in, the next break brings a question about a, and an hour later b needs a login again
+- **THEN** the line comes at once
 
 ---
 ### Requirement: A switch-at names the login
