@@ -230,9 +230,9 @@ When there is a queue that is not paused, the proposal after a rate limit SHALL 
 
 Small SHALL be exactly the plans that cswap calls `Pro`, `Team` and `Free`. Every other plan SHALL count as larger, also with a 5-hour limit, and an account whose plan is not known SHALL be neither. When cswap would take an account with a small plan, after a rate limit without an account of a queue to name or in `cswap_switch_preview`, and there is an account with a larger plan and no reason against it, that one SHALL be proposed instead. The text SHALL then name both accounts with their plans and SHALL NOT say that cswap proposes it. Of several, the one whose week resets first SHALL be taken.
 
-A reason against an account SHALL be one of these only: it is disabled in cswap; a queue would not offer it now (its usage is not known, a window is full, its week resets within an hour, a limit or a skip of the user keeps it back, or it is at the percentage at which the queue that has not ended would leave it, where without such a queue the usual percentage counts); or its window for one model, which a queue does not look at, is full and not over. An account that is marked as in use SHALL never be proposed.
+A reason against an account SHALL be one of these only: it is disabled in cswap; a queue would not offer it now (its usage is not known, a window is full, less than 10% of its week is left, its week resets within an hour, a limit or a skip of the user keeps it back, or it is at the percentage at which the queue that has not ended would leave it, where without such a queue, and while it is one from `switch-at`, the usual percentage counts); its address fits more than one account; it is marked as in use beside another one; or its window for one model, which a queue does not look at, is full and not over, unless the account with the small plan has used up the same one. An account that is marked as in use SHALL never be chosen in place of cswap's choice.
 
-When there is a reason against every account with a larger plan, the account with the small plan SHALL be proposed, and the text SHALL say that its plan is small and SHALL name each larger one with its reason, or say that there is none. When the user keeps the account with the small plan back, one with a larger plan SHALL be proposed all the same, with a notification; only when there is a reason against each of them, Claude SHALL be told what the user has set ("The user hears when no other account is offered", capability `account-limits`). When the accounts or the limits of the user cannot be read, or no account is marked as in use, nothing SHALL be chosen in place of cswap's choice.
+When there is a reason against every account with a larger plan, the account with the small plan SHALL be proposed, and the text SHALL say that its plan is small and SHALL name each larger one with its reason, or say that there is none. When the user keeps the account with the small plan back, one with a larger plan SHALL be proposed all the same, with a notification; only when there is a reason against each of them, Claude SHALL be told after a rate limit what the user has set ("The user hears when no other account is offered", capability `account-limits`). When the accounts or the limits of the user cannot be read, or no account is marked as in use, nothing SHALL be chosen in place of cswap's choice.
 
 An account that the user has put into a queue SHALL be treated as every other one there, whatever its plan is.
 
@@ -265,6 +265,18 @@ An account that the user has put into a queue SHALL be treated as every other on
 - **WHEN** cswap would take b after a rate limit
 - **THEN** c is proposed, and then Claude is told that b is at its limit
 
+##### Example: A model that is full on both
+
+- **GIVEN** Fable at 100% on b with the plan Pro and on c with the plan Ultra
+- **WHEN** cswap would take b
+- **THEN** c is proposed
+
+##### Example: A queue that has read the accounts
+
+- **GIVEN** a running queue of a and b that has no account to go to, and c outside it
+- **WHEN** a rate limit stops the session, and cswap would take b
+- **THEN** the accounts are read once
+
 #### Scenario: No larger one can be used
 
 - **WHEN** there is a reason against every account with a larger plan
@@ -292,5 +304,3 @@ An account that the user has put into a queue SHALL be treated as every other on
 - **GIVEN** a running queue of a, b with the plan Team, and c with the plan Ultra
 - **WHEN** a rate limit stops the session
 - **THEN** b is proposed with `queue switch`
-
----
