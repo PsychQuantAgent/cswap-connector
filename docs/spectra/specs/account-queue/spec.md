@@ -991,11 +991,11 @@ A `queue.json` that cannot be read, that has values which no change can set, or 
 
 The accounts SHALL be drawn below each other in three parts: the one in use, those that wait, in their order, and below a heading those that rest. An account rests when the queue does not offer it, except when only its usage is unknown: then it waits. Each account that waits SHALL have its place in the list: `Next` for the one that is taken next, and otherwise a word such as `3rd`. `In use` stands for the first place and `Next` for the second; when an account has another place, it SHALL be added, as in `In use (2nd)`. An arrow SHALL lead from each account to the one that waits after it. An account that rests and keeps its place SHALL have the place that it has now.
 
-The account in use and those that wait SHALL have a bar of 20 places for the week: what is used, what may still be used, a mark where the account is left, and what stays unused behind it. Beside it SHALL stand the percentage that is used and the one at which the account is left, or that it may be used up. The queue does not leave the target of a `switch-at` or the last account of a queue that goes round once; such an account SHALL have a mark and a second percentage only for a limit of its own. One text below the account SHALL say what changes later: when its limit rises, whether its limit is only for this week, its weekly reset, and a 5-hour window that is at 95% or more. When nothing of this is known, there SHALL be no such text.
+The account in use and those that wait SHALL have a bar of 20 places for the week: what is used, what may still be used, a mark where the account is left, and what stays unused behind it. Beside it SHALL stand the percentage that is used and the one at which the account is left, or that it may be used up. The queue does not leave the target of a `switch-at`, or the only other account of a queue that goes round once; such an account SHALL have a mark and a second percentage only for a limit of its own. One text below the account SHALL say what changes later: when its limit rises, whether its limit is only for this week, its weekly reset, and a 5-hour window that is at 95% or more. When nothing of this is known, there SHALL be no such text.
 
-An account that rests SHALL have the reason, when it comes back, as far as this is known, and whether at the end or at its place. When the reason is its 5-hour window, it SHALL say so. The time SHALL follow from the same rule that offers an account, also for a 5-hour window that lasts longer than the week. An account comes back at the end after its weekly reset, and at its place when its 5-hour window ends or its limit rises. No number SHALL be said for a place in the future, because the accounts before it can go to the end until then. When an account comes back at another time than its weekly reset, that reset SHALL be shown too.
+An account that rests SHALL have the reason, when it comes back, as far as this is known, and whether at the end or at its place. When its 5-hour window is the reason or gives the time, it SHALL say so. The time SHALL follow from the same rule that offers an account, also for a 5-hour window that lasts longer than the week. An account comes back at the end after its weekly reset, and at its place when its 5-hour window ends, its limit rises, or a skip ends of which the weekly reset is not known any more. No number SHALL be said for a place in the future, because the accounts before it can go to the end until then. When an account comes back at another time than its weekly reset, that reset SHALL be shown too.
 
-When a line would be longer than 80 characters, an account SHALL be shown by the part of its address before the `@`, if no other account of cswap has the same part and no command takes it for another one. In a queue that has ended no account rests, none is next, and there is no arrow and no percentage at which an account is left. The JSON SHALL NOT change with the drawing.
+When a line would be longer than 80 characters, an account SHALL be shown by the part of its address before the `@`, if no other account of cswap has the same part no command takes it for another one, and it does not begin with a digit, as a number or a place does. In a queue that has ended no account rests, none is next, and there is no arrow and no percentage at which an account is left. The JSON SHALL NOT change with the drawing.
 
 #### Scenario: Accounts that wait and rest
 
@@ -1033,9 +1033,15 @@ When a line would be longer than 80 characters, an account SHALL be shown by the
 
 ##### Example: Nobody leaves it
 
-- **GIVEN** a switch in advance from a to b at 70%, and then a queue of a, b and c that goes round once
+- **GIVEN** a switch in advance from a to b at 70%, and then a queue of a and c that goes round once
 - **WHEN** each is shown
-- **THEN** b has no second percentage in the first, and c has none in the second; with a limit of 60% for b, it has "until 60%" in both
+- **THEN** b has no second percentage in the first, and c has none in the second; with a limit of 60% for b, it has "until 60%"
+
+##### Example: Left while another one rests
+
+- **GIVEN** a queue of a, b and c that goes round once, and b at the limit of its 5 hours
+- **WHEN** the queue is shown
+- **THEN** c has "until 98%", because b can come after it
 
 #### Scenario: What changes later
 
@@ -1087,7 +1093,13 @@ When a line would be longer than 80 characters, an account SHALL be shown by the
 
 - **GIVEN** b with its week used up until 11:00 and its 5 hours used up until 13:00
 - **WHEN** the queue is shown
-- **THEN** b is back at 13:00 "at the end"
+- **THEN** b is back at 13:00 "at the end", and its line names the 5 hours
+
+##### Example: A skip without a known reset
+
+- **GIVEN** b skipped until its weekly reset, and a cswap that does not say any more when that is
+- **WHEN** the queue is shown
+- **THEN** b is back at the end of the skip, at its place
 
 #### Scenario: Long names
 
