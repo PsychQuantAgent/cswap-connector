@@ -666,3 +666,15 @@ When the account in use has reached a limit of its own below 100% and no other a
 - **GIVEN** b skipped, c with a limit of 60%, and a queue that was paused, stopped, or left by a switch by hand
 - **WHEN** a limit stops a session, and cswap would take b, or c at 20%, or c at 60%
 - **THEN** b is not proposed, c is at 20% and not at 60%, and Claude is told why
+
+---
+### Requirement: A limit without an organization counts for each account with its address
+
+An older cswap does not report the organization of an account. A limit or a skip that was set then has only the email address. When cswap reports two accounts with this address later, it SHALL hold for both of them until it is set again for one of them by its number, because it is not known which one was meant and keeping one back too much does less harm.
+
+No executable check: the matching of accounts without an organization is tested in `account-identity`.
+
+#### Scenario: Two accounts later
+
+- **WHEN** cswap reports two accounts with the address of a limit that has no organization
+- **THEN** the limit holds for both

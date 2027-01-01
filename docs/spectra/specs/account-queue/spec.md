@@ -100,7 +100,7 @@ The queue SHALL be a list of accounts that the user agreed to. When the 7-day wi
 ---
 ### Requirement: The queue asks for a reason and once
 
-The queue SHALL ask when the account in use reached one of three points of its 7-day window: 80%, or the percentage that the user set to ask at; 95%; and 98%, or the percentage at which the queue leaves an account. Points that are the same SHALL count as one, and their order SHALL be that of the percentages. A point above the percentage at which the queue leaves an account SHALL NOT be asked about, so 80% and 95% mean nothing when that is lower. At 100% there SHALL be no question, because it means the limit itself. A queue that goes on without an answer SHALL NOT ask at the percentage at which it leaves an account, because it switches there. In the last hour before the 7-day reset of the account in use, its 7-day usage SHALL NOT be a reason, unless the account has a limit of its own for that hour (capability `account-limits`). The queue SHALL ask once at 95% of the 5-hour window, when that resets in more than 1 hour. It SHALL also ask when an offered account has quota that expires before that of the account in use, once each at 2 days, 1 day and 12 hours before its reset. That question SHALL offer this account, also when another one is next. When several points have passed, also for different reasons or accounts, one question SHALL be asked. It covers all of them, and none of them is asked again. Each point SHALL count once on the whole Mac for each window. When the queue has switched away from an account, with or without an answer, the points before the reset of that account that have passed SHALL count as asked, because the user or the queue has just left it. The later ones SHALL still come once each. A reset SHALL NOT be a reason. Without an offered account the queue SHALL NOT ask, and the point SHALL stay open.
+The queue SHALL ask when the account in use reached one of three points of its 7-day window: 80%, or the percentage that the user set to ask at; 95%; and 98%, or the percentage at which the queue leaves an account. Points that are the same SHALL count as one, and their order SHALL be that of the percentages. A point above the percentage at which the queue leaves an account SHALL NOT be asked about, so 80% and 95% mean nothing when that is lower. At 100% there SHALL be no question, because it means the limit itself. A queue that goes on without an answer SHALL NOT ask at the percentage at which it leaves an account, because it switches there. In the last hour before the 7-day reset of the account in use, its 7-day usage SHALL NOT be a reason, unless the account has a limit of its own for that hour (capability `account-limits`). The queue SHALL ask once at 95% of the 5-hour window, when that resets in more than 1 hour. It SHALL also ask when an offered account has quota that expires before that of the account in use, once each at 2 days, 1 day and 12 hours before its reset. That question SHALL offer this account, also when another one is next. When several points have passed, also for different reasons or accounts, one question SHALL be asked. It covers all of them, and none of them is asked again. Each point SHALL count once on the whole Mac for each window. When the queue has switched away from an account, with or without an answer, the points before the reset of that account that have passed SHALL count as asked, because the user or the queue has just left it, also when the user has switched on by hand before the queue saw it. The later ones SHALL still come once each. A reset SHALL NOT be a reason. Without an offered account the queue SHALL NOT ask, and the point SHALL stay open.
 
 #### Scenario: The percentage is reached
 
@@ -217,6 +217,17 @@ The queue SHALL ask when the account in use reached one of three points of its 7
 - **GIVEN** a queue that goes on, and a that resets in 40 hours, with 70% of its week and 98% of its 5 hours used
 - **WHEN** the queue has switched to b by itself, and the 5 hours of a are over at a later look
 - **THEN** nothing is asked
+
+#### Scenario: An account that was just left
+
+- **WHEN** the queue has switched away from an account
+- **THEN** it is not asked about for the points that have passed
+
+##### Example: Switched on by hand
+
+- **GIVEN** a that expires in 20 hours, `queue switch b` that cswap reported as done, and a list that could not be read after it
+- **WHEN** the user switches to c by hand, the queue is resumed, and a break comes
+- **THEN** nothing is asked about a
 
 ---
 ### Requirement: The question comes at a break
@@ -530,7 +541,7 @@ An account SHALL be switched only by `queue switch`, which Claude runs after the
 ---
 ### Requirement: Frequent switching is prevented
 
-The program SHALL refuse a switch within 3 minutes of the last one. The time counts from the moment at which cswap reported the switch, or, without such a report, at which the new account was seen in use. A switch of which it is not known whether it worked SHALL count from its start. After the third switch within 1 hour, the queue SHALL pause and ask. `queue resume` SHALL NOT forget these switches: until the hour is over, the queue pauses again after each further one. Both SHALL also count the switches that an earlier queue or a `switch-at` made, also after `queue stop`, because they are what gets accounts flagged.
+The program SHALL refuse a switch within 3 minutes of the last one. The time counts from the moment at which cswap reported the switch, or, without such a report, at which the new account was seen in use. A switch of which it is not known whether it worked SHALL count from its start. Each of them SHALL have a line of its own in the history, which a later attempt neither replaces nor removes. After the third switch within 1 hour, the queue SHALL pause and ask. When nobody knows the result of the third one, it SHALL do so 2 minutes after its start, also when the account from before is in use. `queue resume` SHALL NOT forget these switches: until the hour is over, the queue pauses again after each further one. Both SHALL also count the switches that an earlier queue or a `switch-at` made, also after `queue stop`, because they are what gets accounts flagged.
 
 #### Scenario: Shortly after a switch
 
@@ -594,6 +605,23 @@ The program SHALL refuse a switch within 3 minutes of the last one. The time cou
 - **GIVEN** switches at 08:00 and 08:20, and a queue that was stopped and set again at 08:21
 - **WHEN** `queue switch` runs at 08:22 and at 08:24
 - **THEN** the first is refused, and after the second the queue is paused
+
+#### Scenario: An attempt whose result nobody knows
+
+- **WHEN** it is not known whether a switch worked
+- **THEN** it counts, whatever comes after it
+
+##### Example: The next one fails
+
+- **GIVEN** `queue switch b` that did not end in time, with a still in use
+- **WHEN** it is run again 5 minutes later and fails for certain
+- **THEN** the history has the first attempt with an unknown result, and nothing of the second
+
+##### Example: Stopped three times
+
+- **GIVEN** a program that is stopped right after `cswap switch`, three times within an hour, and a user who switches back by hand each time
+- **WHEN** the queue looks after the third time
+- **THEN** it is paused, because this was the third switch within an hour
 
 ---
 ### Requirement: A queue can go on without an answer

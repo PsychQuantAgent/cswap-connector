@@ -66,7 +66,7 @@
 ---
 ### Requirement: A failed switch is tried again
 
-When the account list does not show `--to` as active after `cswap switch` ran, `switch-at` SHALL log the failure and decide again at every later read, with the same checks as before the first attempt. It SHALL NOT run `cswap switch` again before a wait has passed: 1 minute after the first failure, then 2, 5, and 10 minutes after each later one. When it is not known whether the attempt worked, 3 minutes SHALL have passed since its start too. When that read shows `--to` as active, it SHALL exit 0 without switching again. When it is known that the switch worked, and a later read shows another account as active, someone has switched by hand after it: `switch-at` SHALL exit 4 without switching again, and SHALL name the account that was left. When `--until` passes after one or more failed attempts, also during a read, it SHALL exit 6.
+When the account list does not show `--to` as active after `cswap switch` ran, `switch-at` SHALL log the failure and decide again at every later read, with the same checks as before the first attempt. It SHALL NOT run `cswap switch` again before a wait has passed: 1 minute after the first failure, then 2, 5, and 10 minutes after each later one. When it is not known whether the attempt worked, 3 minutes SHALL have passed since its start too. When that read shows `--to` as active, it SHALL exit 0 without switching again. When it is known that the switch worked, and a later read shows another account as active, someone has switched by hand after it: `switch-at` SHALL exit 4 without switching again, and SHALL name the account that was left. When `--until` passes after one or more failed attempts, also during a read, it SHALL exit 6. But when cswap has reported the last switch as done and the accounts could not be read after it, `switch-at` SHALL exit 0, SHALL say just that, and SHALL tell the running sessions.
 
 #### Scenario: Failure followed by a success
 
@@ -316,7 +316,7 @@ No hook and no MCP tool SHALL start `switch-at` or run `cswap switch`. The `cswa
 ---
 ### Requirement: The wrapper reports failures for switch-at
 
-When the wrapper script cannot run the binary, it SHALL print one line to stderr and exit 7 for `queue`, `switch-at` and `plan-rules`, and SHALL still exit 0 for every other subcommand. When the binary is missing, these three SHALL start or join the background install and wait for it.
+When the wrapper script cannot run the binary, it SHALL print one line to stderr and exit 7 for `queue`, `switch-at` and `plan-rules`, and SHALL still exit 0 for every other subcommand. This SHALL also hold for a program named by `CSWAP_CONNECTOR_BIN` that cannot be started. When the binary is missing, these three SHALL start or join the background install and wait for it.
 
 #### Scenario: Binary cannot be installed
 
@@ -329,10 +329,16 @@ When the wrapper script cannot run the binary, it SHALL print one line to stderr
 - **WHEN** the wrapper runs `queue --status`, `switch-at --status` and `plan-rules --status`
 - **THEN** each exits 7 with one line on stderr
 
+##### Example: An override that cannot be started
+
+- **GIVEN** `CSWAP_CONNECTOR_BIN` names a file that is marked as a program and that this Mac cannot run
+- **WHEN** the wrapper runs `switch-at`, `queue` and `plan-rules`, and then hooks
+- **THEN** the first three exit 7 with a line on stderr, and the hooks exit 0
+
 ---
 ### Requirement: The end is reported at the next session start
 
-When a registered switch, or a queue that goes round once, has ended, also with `--cancel`, it SHALL leave one report that says when and why it ended. A single switch that was made SHALL be in it with the account and the reason. When a switch was tried and its result is not known when the end time passes, the report SHALL say that, and SHALL NOT say that nothing was switched. Otherwise, when the end time passed, the report SHALL give the reason that held then, and `switch-at` in the terminal SHALL give the same: `--from` had not reached the percentage, the usage of `--to` was unknown, cswap could not be read, or the percentage was reached and the switch was not possible in time. The report SHALL start with `cswap switch report:` and not with `cswap-connector:`. A new registration SHALL keep a report that has not been shown.
+When a registered switch, or a queue that goes round once, has ended, also with `--cancel`, it SHALL leave one report that says when and why it ended. A single switch that was made SHALL be in it with the account and the reason. When cswap has reported the switch as done and the accounts could not be read after it until the end time, the report SHALL say that, and the running sessions SHALL be told. When a switch was tried and its result is not known when the end time passes, the report SHALL say that, and SHALL NOT say that nothing was switched. Otherwise, when the end time passed, the report SHALL give the reason that held then, and `switch-at` in the terminal SHALL give the same: `--from` had not reached the percentage, the usage of `--to` was unknown, cswap could not be read, or the percentage was reached and the switch was not possible in time. The report SHALL start with `cswap switch report:` and not with `cswap-connector:`. A new registration SHALL keep a report that has not been shown.
 
 #### Scenario: Cancelled after it ended by itself
 
@@ -364,9 +370,15 @@ When a registered switch, or a queue that goes round once, has ended, also with 
 
 ##### Example: Tried without a known result
 
-- **GIVEN** a registered switch, a `cswap switch b` that worked, and a cswap that could not be read after it
+- **GIVEN** a registered switch, a `cswap switch b` that worked but did not end in time, and a cswap that could not be read after it
 - **WHEN** the end time passes while cswap still cannot be read
 - **THEN** the report says when the switch to b was tried and that it is not known whether it worked
+
+##### Example: Reported by cswap and not seen
+
+- **GIVEN** a registered switch and one in the terminal, a `cswap switch b` that cswap reports as done, and a cswap that cannot be read after it
+- **WHEN** the end time passes
+- **THEN** both say that cswap reported the switch to b and when, the sessions are told once, and the one in the terminal exits 0
 
 ---
 ### Requirement: The status shows the estimate
@@ -404,7 +416,7 @@ While a switch is registered, `--status` SHALL show the estimate for the account
 ---
 ### Requirement: At 100 the limit itself is the threshold
 
-For a single switch, `--at` SHALL accept a percentage from 40 to 99.9, or 100, and nothing else. With `--at 100`, `--from` SHALL count as having reached the threshold only when it shows at least 99% and Claude Code logged the error of a request that this limit stopped. Errors SHALL count from the registration on, also after a restart, or without `--background` from the start of the command, before its first read. An error of the 5-hour limit SHALL count only when the 5-hour window is a reason, and one of the weekly limit only for the 7-day window. While only the error is missing, a run in a terminal SHALL say what `--from` shows and that no request stopped by its limit was found. The dry run SHALL NOT read the logs. The end time, the retries, the single success and the end after a manual switch SHALL be as for every other `--at`.
+For a single switch, `--at` SHALL accept a percentage from 40 to 99.9, or 100, and nothing else. With `--at 100`, `--from` SHALL count as having reached the threshold only when it shows at least 99% and Claude Code logged the error of a request that this limit stopped. Errors SHALL count from the registration on, also after a restart, or without `--background` from the start of the command, before its first read. An error of the 5-hour limit SHALL count only when the 5-hour window is a reason, and one of the weekly limit only for the 7-day window. The logs do not say which account an error belongs to. So an error of another account, from a session of `cswap run`, SHALL count when it names the same window and the same reset as that of `--from`, which then shows at least 99% itself: the switch comes a little early, and nothing better is known. While only the error is missing, a run in a terminal SHALL say what `--from` shows and that no request stopped by its limit was found. The dry run SHALL NOT read the logs. The end time, the retries, the single success and the end after a manual switch SHALL be as for every other `--at`.
 
 #### Scenario: Shown but not reached
 
@@ -578,7 +590,7 @@ A switch or plan that an older version registered SHALL run to its end with the 
 ---
 ### Requirement: It keeps a distance to the last switch
 
-A switch of `switch-at` SHALL come 3 minutes or more after the last switch in the history of the plugin, whoever made that one. Until then `switch-at` SHALL wait and say so once, and a dry run SHALL say that it would wait. Its own switch SHALL be written to the same history: the start before `cswap switch` is called, and the time at which cswap reported success, or at which `--to` was seen in use, in the same line. When the start cannot be written, `switch-at` SHALL NOT switch, and SHALL wait and say so. A switch that has certainly failed SHALL leave no line. One of which it is not known whether it worked SHALL stay, also when `switch-at` was stopped, and SHALL count from its start. One run of `switch-at` SHALL leave one line at most. When `--to` turns out to be in use later, `switch-at` SHALL complete the line. There are only two cases in which it does not: the line cannot be written, or nobody knew the result for more than 10 minutes, so that the change can also be one by hand. In both it SHALL exit 0 and say so, and the line of the start stays. The pause after three switches in 1 hour SHALL NOT hold for it, because the user named this one switch.
+A switch of `switch-at` SHALL come 3 minutes or more after the last switch in the history of the plugin, whoever made that one. Until then `switch-at` SHALL wait and say so once, and a dry run SHALL say that it would wait. Its own switch SHALL be written to the same history: the start before `cswap switch` is called, and the time at which cswap reported success, or at which `--to` was seen in use, in the same line. When the start cannot be written, `switch-at` SHALL NOT switch, and SHALL wait and say so. A switch that has certainly failed SHALL leave no line. One of which it is not known whether it worked SHALL stay, also when `switch-at` was stopped, and SHALL count from its start. Each attempt SHALL have a line of its own, because one with an unknown result can have worked and counts. When `--to` turns out to be in use later, `switch-at` SHALL complete the line. There are only two cases in which it does not: the line cannot be written, or nobody knew the result for more than 10 minutes, so that the change can also be one by hand. In both it SHALL exit 0 and say so, and the line of the start stays. The pause after three switches in 1 hour SHALL NOT hold for it, because the user named this one switch.
 
 #### Scenario: Shortly after another switch
 
@@ -623,7 +635,7 @@ A switch of `switch-at` SHALL come 3 minutes or more after the last switch in th
 
 - **GIVEN** `cswap switch b` did not end in time, and in another case it failed for certain; the next attempt works
 - **WHEN** `switch-at` ends
-- **THEN** the history has one line for b, with the time at which cswap reported it
+- **THEN** the history has one line for b with the time at which cswap reported it, and in the first case a line of the first attempt with an unknown result before it
 
 ##### Example: Seen while another process has the lock
 
