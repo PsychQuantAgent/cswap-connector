@@ -74,7 +74,7 @@ public struct QueueAskHook: Sendable {
             next.markTold()
         } else {
             let rule = next.rules.goOnWithoutAnswer ? next.leavesAt(time) : nil
-            line = next.ask(time).map { .question($0, goesOnAt: rule) } ?? next.tellStuck(time).map { .said($0) }
+            line = next.ask(time).map { .question($0, goesOnAt: rule) } ?? (next.tellStuck(time) ?? next.remindOfLogins(time)).map { .said($0) }
         }
         return queue.commit(next, before: stored) == nil ? line : nil
     }
@@ -149,7 +149,12 @@ public struct QueueHints: Sendable {
         case .unreadable(let why): return "cswap queue: it is paused, because \(why). Nothing is switched."
         case .queue(let queue):
             guard queue.state != .ended else { return nil }
-            if queue.isSingleSwitch { return "cswap queue: a switch \(queue.singleText) is waiting, set up with `switch-at`." }
+            if queue.isSingleSwitch { 
+                let waits = queue.accounts.first { !queue.isInUse($0) && $0.needsLogin == true }.map {
+                    " \(queue.name($0.id)) has to be signed in again before that. Tell the user to run \(QueueText.signIn($0.id, queue)) \(QueueText.inTerminal)."
+                }
+                return "cswap queue: a switch \(queue.singleText) is waiting, set up with `switch-at`.\(waits ?? "")"
+            }
             var text = "cswap queue: \(queue.accounts.map { queue.name($0.id) + (queue.isInUse($0) ? " (in use)" : "") }.joined(separator: ", "))."
             if let next = queue.next(now) { text += " Next is \(queue.name(next.id))." }
             if queue.state == .paused { text += " It is paused, because \(queue.stopped?.text ?? "it was stopped").\(agreed("going on", QueueText.howTo("resume", "`queue resume`", queue) + ".", queue))" }

@@ -10,6 +10,7 @@ public enum UsageReading: Equatable, Sendable {
 
     init(_ account: Account?, now: Date) {
         guard let account else { self = .unknown("not in cswap list"); return }
+        if Login(account, now) == .expired { self = .unknown(Login.needed); return }
         guard account.usageStatus == "ok" else { self = .unknown(account.usageStatus ?? "no usage status"); return }
         let windows = [account.usage?.fiveHour, account.usage?.sevenDay].compactMap { $0 }.filter { $0.pct != nil }
         if windows.contains(where: { ($0.resetsAt.flatMap(AccountsBlock.parseDate) ?? .distantFuture) <= now }) {
@@ -71,12 +72,12 @@ public enum SwitchDecision: Equatable, Sendable {
 extension SwitchDecision {
     /// Why nothing was switched when the end time passed. `last` is the decision then, without the end time, or nil when cswap
     /// could not be read. `why` says what else stood in the way.
-    static func overdue(_ until: Date, _ last: SwitchDecision?, from: String, to: String, at rule: LeaveRule, because why: String? = nil) -> String {
+    static func overdue(_ until: Date, _ last: SwitchDecision?, from: String, to: String, at rule: LeaveRule, because why: String? = nil, needsLogin: Bool = false) -> String {
         let reached = "\(from) had reached \(rule.text)"
         let reason = switch last {
         case nil: "and cswap could not be read at the end"
         case .wait?, .waitForLimit?, .stop(.untilPassed)?: "before \(from) reached \(rule.text)"
-        case .waitForTarget?: "while the usage of \(to) was unknown"
+        case .waitForTarget?: needsLogin ? "while \(to) had to be signed in again" : "while the usage of \(to) was unknown"
         case .switchNow?: "before the switch was possible, although \(reached)\(why.map { ": \($0)" } ?? "")"
         case .stop(.targetUnavailable(let target))?: "after \(reached), but \(to) is at \(target.text)"
         case .stop(.activeChanged)?: "and \(from) was not in use any more"

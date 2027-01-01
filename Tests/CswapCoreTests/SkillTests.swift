@@ -37,6 +37,11 @@ struct SkillTests {
         #expect(missing(["Show both drawings"], in: "Change it") == [])
     }
 
+    // spectra-scenario: account-login / The skill is read / The section about logins
+    @Test func `The skill reads the login before it proposes`() {
+        #expect(missing(["before you propose an account, set up a queue or run a switch", "`cswap login <number>`", "a terminal of its own", "Never run it yourself", "never ask for a password or the code", "check once"], in: "Logins") == [])
+    }
+
     // spectra-scenario: switch-proposal / The skill has the rules of the queue / Small plans
     @Test func `The skill leaves small plans out of a queue, and says so`() {
         #expect(missing(["(`Pro`, `Team` or `Free` in the accounts block) out of the queue that you suggest", "say which ones you left out and why", "Put one in when the user names it, when it is the account in use, which has to be in the queue, and when there would be fewer than two accounts without it"], in: "Set it") == [])

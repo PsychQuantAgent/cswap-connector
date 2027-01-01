@@ -46,13 +46,14 @@ extension QueueSwitch {
 
 /// The account list of cswap. `used` are percentages of the 7-day windows: nil is unknown, missing is 5%.
 func queueList(active: String?, _ used: [String: Double?], resets: [String: Date?] = [:], five: [String: (used: Double, reset: Date)] = [:],
-               missing: Set<String> = [], keys: [String] = [a, b, c], plans: [String: String] = [:], aliases: [String: String] = [:], disabled: Set<String> = [], models: [String: Double] = [:]) -> String {
+               missing: Set<String> = [], keys: [String] = [a, b, c], plans: [String: String] = [:], aliases: [String: String] = [:], disabled: Set<String> = [], models: [String: Double] = [:],
+               expired: Set<String> = [], loginEnds: [String: Date] = [:]) -> String {
     listJSON(active: active, keys.filter { !missing.contains($0) }.map { email in
-        let percent = used[email] ?? 5
+        let percent = expired.contains(email) ? nil : used[email] ?? 5
         let reset = resets[email] ?? resetOf[email] ?? resetOf[String(email.prefix { $0 != " " })]!
-        return Row(email: email, five: five[email]?.used, seven: percent ?? 50, scoped: models[email], status: percent == nil ? "unavailable" : "ok",
+        return Row(email: email, five: five[email]?.used, seven: percent ?? 50, scoped: models[email], status: expired.contains(email) ? "relogin_required" : percent == nil ? "unavailable" : "ok",
                    fiveResets: five[email].map { SwitchAt.timestamp($0.reset) } ?? "", sevenResets: reset.map(SwitchAt.timestamp),
-                   plan: plans[email], alias: aliases[email], isDisabled: disabled.contains(email))
+                   plan: plans[email], alias: aliases[email], isDisabled: disabled.contains(email), loginEnds: loginEnds[email])
     })
 }
 
@@ -75,6 +76,8 @@ final class QueueHarness: CommandRunner, @unchecked Sendable {
     var resets: [String: Date?] = [:]
     var five: [String: (used: Double, reset: Date)] = [:]
     var missing: Set<String> = [], disabled: Set<String> = []
+    /// Accounts that cswap cannot use until they are signed in again, and the ends of the other logins.
+    var expired: Set<String> = [], loginEnds: [String: Date] = [:]
     /// How much of the week is used for Fable.
     var models: [String: Double] = [:]
     /// The accounts in the order of their numbers, from 1, as `AccountID` stores them.
@@ -173,7 +176,7 @@ final class QueueHarness: CommandRunner, @unchecked Sendable {
         }
     }
 
-    private var json: String { queueList(active: active, used, resets: resets, five: five, missing: missing, keys: keys, plans: plans, aliases: aliases, disabled: disabled, models: models) }
+    private var json: String { queueList(active: active, used, resets: resets, five: five, missing: missing, keys: keys, plans: plans, aliases: aliases, disabled: disabled, models: models, expired: expired, loginEnds: loginEnds) }
     var list: [Account] { accounts(json) }
     var queue: Queue? { store.queue }
     func pass(minutes: Double) { clock += minutes * 60 }

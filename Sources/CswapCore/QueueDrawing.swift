@@ -139,6 +139,7 @@ enum QueueDrawing {
             }
         }
         if let reset = entry.resetsAt { parts.append("resets \(QueueText.time(reset, now: now))") }
+        if let end = entry.loginEndsAt, end > now, !queue.isInUse(entry) { parts.append("login ends \(QueueText.time(end, now: now))") }
         return parts
     }
 
@@ -175,13 +176,13 @@ extension Queue {
     /// Not offered, and it is known why. An account of which only the usage is unknown waits: it can still be offered.
     func rests(_ entry: Entry, _ now: Date) -> Bool {
         guard state != .ended, !isInUse(entry) else { return false }
-        return entry.known == false || !entry.hasReset(now) && obstacle(of: entry, now) != nil && (entry.used7d != nil || skippedUntil(entry, now) != nil)
+        return entry.known == false || entry.needsLogin == true || !entry.hasReset(now) && obstacle(of: entry, now) != nil && (entry.used7d != nil || skippedUntil(entry, now) != nil)
     }
 
     /// What keeps an account back ends when its 5 hours reset, when its limit rises, or with its week, and `obstacle` says
     /// whether it has. nil when no such time is known.
     func back(_ entry: Entry, _ now: Date) -> Back? {
-        guard entry.known != false else { return nil }
+        guard entry.known != false, entry.needsLogin != true else { return nil }
         let own = ownLimit(entry, now), rises = own?.rises(reset: entry.resetsAt, now) ?? []
         let five = [entry.resets5hAt].compactMap(\.self).map { (at: $0, isByLimit: false) }
         let times = five + rises.map { (at: $0.at, isByLimit: true) }

@@ -155,6 +155,7 @@ public struct SwitchAt {
         var errors = LimitErrors()
         /// What the last list says, and what else stood in the way of a switch then.
         var last: SwitchDecision? = decide(firstReading, options, .distantFuture)
+        var needsLogin = needsLogin(firstReading, options)
         var lastWait = ""
         func deadline() -> SwitchAtOutcome {
             if failed.count > 0 {
@@ -162,7 +163,7 @@ public struct SwitchAt {
                 return SwitchAtOutcome(
                     exit: .switchFailed, line: "switch failed: tried \(times) before \(Self.timestamp(until)); \(failed.last)")
             }
-            return overdue(until, last, options, because: lastWait.isEmpty ? nil : lastWait)
+            return overdue(until, last, options, because: lastWait.isEmpty ? nil : lastWait, needsLogin: needsLogin)
         }
         var lastStatus = ""
         var pending: Result<[Account], ReaderFailure>? = .success(firstReading)
@@ -179,6 +180,7 @@ public struct SwitchAt {
             var pause = options.interval
             let decision = (try? reading.get()).map { decide($0, options, until, errors) }
             last = (try? reading.get()).map { decide($0, options, .distantFuture, errors) }
+            if case .success(let accounts) = reading { needsLogin = self.needsLogin(accounts, options) }
             var status = statusLine(reading, options)
             // The logs can be large, so they are read only when a limit error would decide.
             if decision == .waitForLimit, let accounts = try? reading.get() {
@@ -193,7 +195,7 @@ public struct SwitchAt {
 
             if case .success(let accounts) = reading, let decision {
                 if decision == .waitForTarget, !waitingForTarget {
-                    log("\(options.from) reached \(reached(options, accounts)); waiting until the usage of \(options.to) is known")
+                    log("\(options.from) reached \(reached(options, accounts)); waiting until \(needsLogin ? "\(options.to) is signed in again: `cswap login \(accounts.one(options.toID)?.number ?? 0)` \(QueueText.inTerminal)" : "the usage of \(options.to) is known")")
                 }
                 // The read itself can outlast `until`.
                 if decision == .stop(.untilPassed) { return deadline() }
@@ -301,7 +303,7 @@ public struct SwitchAt {
     private func stopped(_ reason: SwitchDecision.Stop, _ accounts: [Account], _ options: SwitchAtOptions, _ until: Date) -> SwitchAtOutcome {
         switch reason {
         case .untilPassed:
-            return overdue(until, decide(accounts, options, .distantFuture), options)
+            return overdue(until, decide(accounts, options, .distantFuture), options, needsLogin: needsLogin(accounts, options))
         case .activeChanged(let active):
             return SwitchAtOutcome(
                 exit: .activeChanged,
@@ -315,8 +317,10 @@ public struct SwitchAt {
         }
     }
 
-    private func overdue(_ until: Date, _ last: SwitchDecision?, _ options: SwitchAtOptions, because why: String? = nil) -> SwitchAtOutcome {
-        SwitchAtOutcome(exit: .untilPassed, line: SwitchDecision.overdue(until, last, from: options.from, to: options.to, at: options.leave, because: why))
+    private func needsLogin(_ accounts: [Account], _ options: SwitchAtOptions) -> Bool { Login(accounts.one(options.toID), now()) == .expired }
+
+    private func overdue(_ until: Date, _ last: SwitchDecision?, _ options: SwitchAtOptions, because why: String? = nil, needsLogin: Bool) -> SwitchAtOutcome {
+        SwitchAtOutcome(exit: .untilPassed, line: SwitchDecision.overdue(until, last, from: options.from, to: options.to, at: options.leave, because: why, needsLogin: needsLogin))
     }
 
     /// Reads the list up to three times, unless cswap is missing or unsupported.

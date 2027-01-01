@@ -43,6 +43,8 @@ public struct Account: Decodable, Equatable, Sendable {
     public let lastGoodUsage: Usage?
     public let lastGoodAgeSeconds: Double?
     public let usageError: String?
+    /// When the stored login ends. cswap leaves it out when the login does not say.
+    let loginExpiresAt: JSONValue?
     /// The account's own switch line, as cswap printed it. cswap reports it only
     /// when one is set. Not decoded as a number: a value of another type would
     /// otherwise fail the account list for tools and hooks that do not use it.

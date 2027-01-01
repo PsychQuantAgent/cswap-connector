@@ -4,6 +4,10 @@ Notes for released versions are on the [releases page](https://github.com/PsychQ
 
 ## Unreleased
 
+### Added
+
+- The plugin says in time that an account has to be signed in again, or that its login ends within 3 days: in the accounts block, in `cswap_usage`, in the queue, and as the reason why `queue switch` refuses an account or `switch-at` waits. The queue passes over such an account, which keeps its place, and reminds you at breaks (#34)
+
 ### Changed
 
 - After a rate limit and in `cswap_switch_preview`, an account with a small plan (Pro, Team or Free) is no longer proposed in place of one with a larger plan. When there is a reason against every larger one, the small one is proposed, and the text has the reasons. An account that you put into a queue is used whatever its plan is (#29)

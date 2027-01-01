@@ -51,6 +51,18 @@ Check the block, or call `cswap_usage` if the block is old, before:
 
 If the active account will not last, tell the user which window is the problem and when it resets, then call `cswap_switch_preview`.
 
+## Logins
+
+cswap stores a login for each account, and it can expire. A switch to such an account stops every open session with "Login expired". So before you propose an account, set up a queue or run a switch, look at its line in the accounts block or in `cswap_usage`:
+
+- `sign in again`: the switch would fail. Say so first. Propose another account, or let the user sign in before the switch.
+- `login ends …`: it works until then. Mention it when the account is to be used near or after that time.
+- An old or missing reading: it is not certain that the login works. Say that before the switch, not after it.
+
+Only the user can sign in. Give them this command, for a terminal of its own: `cswap login <number>`. It prints a link and waits for a code, so it does not work with `!` in Claude Code. The page has to be opened in a window where that account is or can be signed in. `cswap login <number> --browser` needs no code, but signs in the account that the default browser already holds; if that is another one, cswap stores nothing and says so. The account in use stays. Never run it yourself, and never ask for a password or the code.
+
+When the user says that it is done, call `cswap_usage` and check once. An account of the queue that needs a login keeps its place and is passed over until then, and the user is reminded of it at breaks.
+
 ## How to propose
 
 If there is a queue, propose its next account, and use `queue switch` after the user agreed. Otherwise use the choice from `cswap_switch_preview` or from the rate-limit note; do not rank accounts yourself. That is cswap's own choice, unless its account has a small plan (`Pro`, `Team` or `Free`) and there is no reason against one with a larger plan: a small one is soon used up, and then the next switch follows. Pass on what the text says about the plans, also the reasons against the larger ones. The user can name any account all the same. Show both commands and let the user choose:

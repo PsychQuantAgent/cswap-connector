@@ -197,7 +197,7 @@ extension Queue {
         // After a read that failed, the wait begins now, whatever the old usage would ask.
         guard isFresh(now), let readAt else { return now + Self.lookEvery }
         var copy = self
-        return copy.ask(now) != nil || copy.tellStuck(now) != nil ? now : readAt + Self.lookEvery
+        return copy.ask(now) != nil || copy.tellStuck(now) != nil || copy.remindOfLogins(now) != nil ? now : readAt + Self.lookEvery
     }
 
     /// Whether the stored usage still counts for a question.
@@ -213,6 +213,10 @@ extension Queue.Entry {
             return reset > now ? window.pct : nil
         }
         known = account != nil
+        let login = Login(account, now)
+        needsLogin = login == .expired ? true : nil
+        loginEndsAt = if case .ends(let end)? = login { end } else { nil }
+        isDisabled = account?.isDisabled == true ? true : nil
         used7d = used(\.sevenDay)
         used5h = used(\.fiveHour)
         resets5hAt = account?.window(\.fiveHour, now)?.reset

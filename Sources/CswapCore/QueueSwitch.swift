@@ -286,6 +286,7 @@ extension Queue {
         func no(_ why: String) -> SwitchAtOutcome { Self.no(why) }
         let name = name(entry.id)
         if entry.known == false { return no("\(name) is not in cswap any more") }
+        if entry.needsLogin == true { return no("\(name) has to be signed in again: \(QueueText.signIn(entry.id, self)) \(QueueText.inTerminal)") }
         guard let used = entry.used, entry.used7d != nil else { return no("the usage of \(name) is unknown now") }
         guard used < LeaveRule.full else { return no("\(name) has used \(AccountsBlock.formatPercent(used))") }
         // Below that the user's own choice counts, unless the queue would undo it by itself.

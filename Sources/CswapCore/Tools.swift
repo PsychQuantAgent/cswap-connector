@@ -83,6 +83,7 @@ public enum UsageTools {
                 "active": a.active ?? false,
                 "plan": a.plan?.label ?? NSNull(),
                 "usageStatus": a.usageStatus ?? NSNull(),
+                "loginExpiresAt": a.loginExpiresAt.map { $0.text as Any } ?? NSNull(),
                 "fiveHour": window(usage?.fiveHour),
                 "sevenDay": window(usage?.sevenDay),
                 "scoped": (usage?.scoped ?? []).map { ["name": $0.name ?? NSNull(), "pct": $0.pct.map { $0 as Any } ?? NSNull(), "resetsAt": $0.resetsAt ?? NSNull()] as [String: Any] },
