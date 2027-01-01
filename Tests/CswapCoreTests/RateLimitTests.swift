@@ -50,7 +50,9 @@ struct StopFailureTests {
 
     // spec-example: switch-proposal / first and second switch in one session
     @Test func `Second switch in the same session does not notify`() throws {
-        _ = StopFailureHook.handle(error: "rate_limit", sessionID: "s1", reader: switchReader(), store: store, now: now)
+        let first = StopFailureHook.handle(error: "rate_limit", sessionID: "s1", reader: switchReader(), store: store, now: now)
+        #expect(try terminalSequence(first).contains("b@example.com"))
+        #expect(FileManager.default.fileExists(atPath: store.pendingURL("s1").path))
         let later = now.addingTimeInterval(60)
         let second = StopFailureHook.handle(error: "rate_limit", sessionID: "s1", reader: switchReader(), store: store, now: later)
         #expect(second.isEmpty)

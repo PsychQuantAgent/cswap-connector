@@ -103,6 +103,17 @@ struct SettingsTests {
         #expect(text.contains("- 4 d@example.com · own threshold 99.9 · disabled"))
     }
 
+    // spectra-scenario: cswap-reader / Only the switch settings are returned / Large integers
+    // spectra-scenario: usage-mcp-tools / Settings and account policies are listed / Values in a list and large values
+    @Test func `Large integers stay exact, and every control character is visible`() throws {
+        let json = #"{"schemaVersion":1,"settings":[{"key":"autoswitch.a","value":18446744073709551615,"isSet":true},{"key":"autoswitch.b","value":["x\n\u2028y"],"isSet":true},{"key":"autoswitch.c","value":"\udb40\udc01","isSet":true}]}"#
+        let settings = try settingsReader(.result(0, json)).0.settings().get()
+        #expect(settings.first?.value == .unsigned(.max))
+        let lines = SettingsBlock.render(settings, accounts: []).split(separator: "\n").map(String.init)
+        #expect(lines[1...3] == ["autoswitch.a: 18446744073709551615 (set)", #"autoswitch.b: ["x\n\u2028y"] (set)"#, #"autoswitch.c: \udb40\udc01 (set)"#], "\(lines)")
+        #expect(SettingsBlock.json(settings, accounts: []).contains("18446744073709551615"))
+    }
+
     private func settingsReader(_ response: StubRunner.Response) -> (Reader, StubRunner) {
         let stub = StubRunner(["config": response])
         return (Reader(runner: stub, platformSupported: true), stub)

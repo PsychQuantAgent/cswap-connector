@@ -7,6 +7,8 @@ public enum JSONValue: Codable, Equatable, Sendable {
     case bool(Bool)
     /// Kept apart from `number`, because a Double cannot hold every 64-bit integer.
     case integer(Int)
+    /// Only for what is too large for `integer`.
+    case unsigned(UInt64)
     case number(Double)
     case string(String)
     case array([JSONValue])
@@ -22,6 +24,8 @@ public enum JSONValue: Codable, Equatable, Sendable {
             self = .bool(value)
         } else if let value = try? container.decode(Int.self) {
             self = .integer(value)
+        } else if let value = try? container.decode(UInt64.self) {
+            self = .unsigned(value)
         } else if let value = try? container.decode(Double.self) {
             self = .number(value)
         } else if let value = try? container.decode(String.self) {
@@ -42,6 +46,7 @@ public enum JSONValue: Codable, Equatable, Sendable {
         case .null: try container.encodeNil()
         case .bool(let value): try container.encode(value)
         case .integer(let value): try container.encode(value)
+        case .unsigned(let value): try container.encode(value)
         case .number(let value): try container.encode(value)
         case .string(let value): try container.encode(value)
         case .array(let value): try container.encode(value)
@@ -63,6 +68,7 @@ public enum JSONValue: Codable, Equatable, Sendable {
         case .null: return "none"
         case .bool(let value): return String(value)
         case .integer(let value): return String(value)
+        case .unsigned(let value): return String(value)
         case .number(let value): return String(value)
         case .string(let value): return value
         case .array, .object: return json
@@ -71,12 +77,12 @@ public enum JSONValue: Codable, Equatable, Sendable {
 }
 
 /// Keeps a setting on one line and still shows what is in it: control characters
-/// and line separators are written as `\uXXXX`.
+/// and line separators are written as `\uXXXX`, above U+FFFF as two of them, as in JSON.
 private func singleLine(_ text: String) -> String {
     let breaking = CharacterSet.controlCharacters.union(.newlines)
     return text.unicodeScalars.reduce(into: "") { line, scalar in
         if breaking.contains(scalar) {
-            line += String(format: "\\u%04x", scalar.value)
+            line += String(scalar).utf16.map { String(format: "\\u%04x", $0) }.joined()
         } else {
             line.unicodeScalars.append(scalar)
         }
