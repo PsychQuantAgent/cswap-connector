@@ -42,13 +42,27 @@ struct SkillTests {
         #expect(missing(["before you propose an account, set up a queue or run a switch", "`cswap login <number>`", "a terminal of its own", "Never run it yourself", "never ask for a password or the code", "check once"], in: "Logins") == [])
     }
 
+    // spectra-scenario: switch-proposal / The user asks which account is best / The method
+    @Test func `The skill recommends an account with its reasons`() {
+        #expect(missing([
+            "**Leave out**", "to be signed in again", "**Compare two times**", "is an estimate for this Mac only", "whose usable quota expires first",
+            "stay until a break in the work", "name the latest time", "Few switches are better than an exact order", "not as a table, each account once",
+            "what would change the advice", "nothing is switched and no queue is set before the user agrees", "do not plan it again unasked",
+        ], in: "Which account is best now") == [])
+    }
+
+    // spectra-scenario: switch-proposal / The skill has the rules of the queue / Limits and logins
+    @Test func `Limits and logins are settled together with the queue`() {
+        #expect(missing(["tell the user now and not when its turn comes", "In the same question, ask how far each account may be used", "say the times back with the time zone", "do not raise one"], in: "Set it") == [])
+    }
+
     // spectra-scenario: switch-proposal / The skill has the rules of the queue / Small plans
     @Test func `The skill leaves small plans out of a queue, and says so`() {
         #expect(missing(["(`Pro`, `Team` or `Free` in the accounts block) out of the queue that you suggest", "say which ones you left out and why", "Put one in when the user names it, when it is the account in use, which has to be in the queue, and when there would be fewer than two accounts without it"], in: "Set it") == [])
     }
 
     @Test func `The skill agrees on limits, and prefers skip`() {
-        #expect(missing(["Ask how far each account may be used", "Do not add a limit that the user did not name"], in: "Set it") == [])
+        #expect(missing(["ask how far each account may be used", "Do not add a limit that the user did not name"], in: "Set it") == [])
         #expect(missing(["also when their words leave it open. Say until when it holds", "| `skip` with `account`", "| `undo`:"], in: "Change it") == [])
     }
 

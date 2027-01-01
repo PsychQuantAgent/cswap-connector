@@ -7,6 +7,7 @@ Notes for released versions are on the [releases page](https://github.com/PsychQ
 ### Added
 
 - The plugin says in time that an account has to be signed in again, or that its login ends within 3 days: in the accounts block, in `cswap_usage`, in the queue, and as the reason why `queue switch` refuses an account or `switch-at` waits. The queue passes over such an account, which keeps its place, and reminds you at breaks (#34)
+- The skill has a method for the question which account is best now: it leaves out what cannot be used, compares when quota expires with how long it lasts, and gives its reasons. When it sets up a queue, it settles the limits and the logins in the same step (#32)
 
 ### Changed
 

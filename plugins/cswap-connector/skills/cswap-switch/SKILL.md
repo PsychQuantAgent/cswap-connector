@@ -65,7 +65,7 @@ When the user says that it is done, call `cswap_usage` and check once. An accoun
 
 ## How to propose
 
-If there is a queue, propose its next account, and use `queue switch` after the user agreed. Otherwise use the choice from `cswap_switch_preview` or from the rate-limit note; do not rank accounts yourself. That is cswap's own choice, unless its account has a small plan (`Pro`, `Team` or `Free`) and there is no reason against one with a larger plan: a small one is soon used up, and then the next switch follows. Pass on what the text says about the plans, also the reasons against the larger ones. The user can name any account all the same. Show both commands and let the user choose:
+If there is a queue, propose its next account, and use `queue switch` after the user agreed. Otherwise use the choice from `cswap_switch_preview` or from the rate-limit note; do not rank accounts yourself, unless the user asks which one is best (see "Which account is best now"). That is cswap's own choice, unless its account has a small plan (`Pro`, `Team` or `Free`) and there is no reason against one with a larger plan: a small one is soon used up, and then the next switch follows. Pass on what the text says about the plans, also the reasons against the larger ones. The user can name any account all the same. Show both commands and let the user choose:
 
 - `cswap switch <number>`: switches the login for **all** Claude Code sessions on this machine.
 - `cswap run <number>`: runs one Claude Code process as that account, **in this terminal only**.
@@ -77,6 +77,19 @@ Then ask, for example with AskUserQuestion: switch for all sessions, this termin
 Do not switch back and forth, and do not run a switch just to try it out: frequent switching can get accounts flagged.
 
 If the preview says `no-switch`, a rate limit was probably short-burst throttling rather than exhausted quota: wait and retry instead of proposing a switch. If it says `blocked`, every account is exhausted; report the earliest reset time.
+
+## Which account is best now
+
+When the user asks which account to use, or in which order, give a recommendation with its reasons. Call `cswap_usage`, and `cswap_queue` for the queue and the limits.
+
+1. **Leave out** the accounts that cannot be used now, and name each with the reason: full, at its own limit, skipped, disabled, to be signed in again (see "Logins"), or with an old or missing reading. Leave out small plans too (`Pro`, `Team`, `Free`) while a larger one can be used.
+2. **Compare two times** for each of the others: the hours until its weekly reset, and the hours that its usable quota lasts. Usable is what is left up to its own limit, or up to `leaveAt`. The pace comes from the `estimate:` line of the account in use, and is an estimate for this Mac only; an account with another plan lasts longer or shorter. Without that line, say that the pace is not known, and go by the resets alone.
+3. **Recommend** the account whose usable quota expires first. An account that resets on the way goes to the end.
+4. **When to switch:** if the quota of that account can still be used up later, stay until a break in the work. If not, say so and name the latest time for the switch. Few switches are better than an exact order, because each one makes every open session send its whole conversation again.
+5. **An offer** that changes how usage counts, such as double usage: read Anthropic's own page for its end and give that time in the user's time zone. It does not change the order when it holds for all accounts alike, only when heavy work is best done.
+6. **Answer** with one sentence that names the account and the reason, then the accounts in their order, then what would change the advice. Draw them as in "Show it", not as a table, each account once. When there is a queue, show its drawing and say whether its order still fits. Without one, `cswap_queue_change` with `action: "set"` and `dryRun: true` draws the order that you recommend and stores nothing. Name only the next switch with a time; each later time would depend on the one before it.
+
+It is advice: nothing is switched and no queue is set before the user agrees. An order that the user has already agreed to stays. Say what does not fit any more, and do not plan it again unasked.
 
 ## Questions about the settings
 
@@ -121,10 +134,10 @@ Next      2 b@example.com   ░░░░░░░░░░░░░░░░░�
 
 ### Set it
 
-1. Ask which accounts belong to the queue, unless the user has said so. Call `cswap_usage`, and list the user's recorded rules (see "The user's own rules").
+1. Ask which accounts belong to the queue, unless the user has said so. Call `cswap_usage`, and list the user's recorded rules (see "The user's own rules"). When one of them has to be signed in again, tell the user now and not when its turn comes (see "Logins").
 2. Leave accounts with a small plan (`Pro`, `Team` or `Free` in the accounts block) out of the queue that you suggest while there are larger ones, and say which ones you left out and why: they are soon used up, and every switch makes all open sessions send their whole conversation again. Put one in when the user names it, when it is the account in use, which has to be in the queue, and when there would be fewer than two accounts without it.
-3. Suggest an order: the soonest weekly reset first. When two accounts reset at about the same time, ask which one is first. Keep an order that the user names.
-4. Ask how far each account may be used, unless the user has said it: some keep a rest for others, some may be used up, and some may be used further shortly before their weekly reset. An account without a limit of its own is left at `leaveAt`. Do not add a limit that the user did not name. When you suggest one, call it a suggestion.
+3. Suggest an order: the soonest weekly reset first, among the accounts that have usable quota. One that is used up goes by its next reset. When two accounts reset at about the same time, ask which one is first. Keep an order that the user names.
+4. In the same question, ask how far each account may be used, unless the user has said it: some keep a rest for others, some may be used up, and some may be used further shortly before their weekly reset. Say what holds now for each, and ask only what should be different. Put their words into the three steps of a limit: usually, on the last day, and in the last hour before the weekly reset. "Not more than 85% before Saturday" is 85% usually when the reset is at the end of Saturday; say the times back with the time zone. "Use it up" is 100, which costs one failed request. Use `onlyThisWeek` when they give a reason that ends, such as an offer. An account without a limit of its own is left at `leaveAt`. Do not add a limit that the user did not name, and do not raise one. When you suggest one, call it a suggestion.
 5. Call `cswap_queue_change` with `action: "set"`, the accounts and `dryRun: true`. The account in use must be one of them.
 6. Show the result: the drawing, which has the order, the resets and the limits, and the rules. The queue asks at 80%, 95% and 98% of the week, once each, and 2 days, 1 day and 12 hours before quota of another account expires unused. For an account that was just left, the points that have already passed do not come again. Say that it asks by default and that without an answer nothing is switched.
 7. After the user agreed, make the same call without `dryRun`. Set the limits that they agreed to before it, with `limit`, one call for each account. For a queue that goes on without an answer, set the limits first and `goOnWithoutAnswer` last: then there is one dialog, and it shows them all. When the queue goes on already, each limit has a dialog of its own: tell the user before how many will come, or offer to set it to wait first (`goOnWithoutAnswer: false`) and to go on again at the end, with one dialog.
