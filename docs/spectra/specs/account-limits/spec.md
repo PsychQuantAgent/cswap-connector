@@ -579,18 +579,24 @@ The limits SHALL be stored in `limits.json` beside `queue.json`, readable only f
 ---
 ### Requirement: What is shown names the limit
 
-`queue show` and `cswap_queue` SHALL show for each account with a limit the step that holds now, when it rises and to what, and whether it is for this week only. A skipped account SHALL be shown with the end of the skip. Limits of accounts that have no line of their own SHALL be named below, also when there is no queue or it has ended. The lines of a queue that has ended SHALL name no limit, no skip and no next account.
+`queue show` and `cswap_queue` SHALL show for each account with a limit the step that holds now, when it rises and to what, and whether it is for this week only. The text of an account that rests SHALL have the limit that holds when it is back instead. A skipped account SHALL be shown with the end of the skip. Limits of accounts that have no line of their own SHALL be named below, also when there is no queue or it has ended. The lines of a queue that has ended SHALL name no limit, no skip and no next account.
 
 #### Scenario: A queue with limits
 
 - **WHEN** the queue is shown
-- **THEN** each account with a limit has it in its line
+- **THEN** each account with a limit has it beside or below its bar
 
 ##### Example: Now and later
 
 - **GIVEN** b at 40% with a limit of 85% and 95% on the last day, and c skipped
 - **WHEN** the queue is shown as text and as JSON
-- **THEN** the line of b has "limit 85%" and "95% from" with the time, that of c "skipped until" with the time, and the JSON has the same facts
+- **THEN** the line of b has "until 85%", the text below it "95% from" with the time, that of c "skipped" and "back" with the time, and the JSON has the same facts
+
+##### Example: Only this week, then another one
+
+- **GIVEN** b with a limit of 100% for this week and a lasting one of 85%
+- **WHEN** the queue is shown, and again after b was skipped
+- **THEN** the text below b says that the limit is only for this week and that 85% comes then, and while b rests its line has "until 85%"
 
 #### Scenario: An ended queue is shown
 
