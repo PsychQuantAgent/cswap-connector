@@ -7,8 +7,10 @@ import Testing
 final class MCPTests {
     let dir = programFolder()
 
+    /// `make test-universal` names the program that is released.
     static var binary: URL {
-        URL(fileURLWithPath: #filePath)
+        if let other = ProcessInfo.processInfo.environment["CSWAP_TEST_PROGRAM"] { return URL(fileURLWithPath: other) }
+        return URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent(".build/debug/cswap-connector")
     }
@@ -46,6 +48,7 @@ final class MCPTests {
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice
         try process.run()
+        defer { process.terminate() }
 
         let initialize: [String: Any] = [
             "jsonrpc": "2.0", "id": 0, "method": "initialize",
@@ -73,18 +76,20 @@ final class MCPTests {
             data.append(0x0A)
             input.fileHandleForWriting.write(data)
         }
-        func waitFor(_ ids: Set<Int>) {
-            let deadline = Date().addingTimeInterval(10)
+        func waitFor(_ ids: Set<Int>) throws {
+            let deadline = Date().addingTimeInterval(30)
             while !ids.isSubset(of: Set(parsed().keys)) && Date() < deadline { Thread.sleep(forTimeInterval: 0.02) }
+            // The next request would not show that the server survived this one.
+            try #require(ids.isSubset(of: Set(parsed().keys)), "no reply to \(ids) within 30 seconds")
         }
 
         try send(initialize)
-        waitFor([0])
+        try waitFor([0])
         try send(initialized)
         // One at a time, so a later request shows that the server survived the earlier answer.
         for request in requests {
             try send(request)
-            waitFor(Set([request["id"] as? Int].compactMap { $0 }))
+            try waitFor(Set([request["id"] as? Int].compactMap { $0 }))
         }
         output.fileHandleForReading.readabilityHandler = nil
         try input.fileHandleForWriting.close()
@@ -102,7 +107,7 @@ final class MCPTests {
         let result = try #require(response?["result"] as? [String: Any])
         let content = try #require(result["content"] as? [[String: Any]])
         #expect(content.allSatisfy { $0["type"] as? String == "text" })
-        return (content.compactMap { $0["text"] as? String }, (result["isError"] as? Bool) ?? false)
+        return (try content.map { try #require($0["text"] as? String) }, (result["isError"] as? Bool) ?? false)
     }
 
     // spec-example: usage-mcp-tools / three accounts through cswap_usage

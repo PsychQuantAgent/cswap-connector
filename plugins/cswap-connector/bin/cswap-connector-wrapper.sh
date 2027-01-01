@@ -13,8 +13,8 @@
 #      plugin they started with. Never use ${CLAUDE_PLUGIN_DATA}/bin: 0.6.0 and
 #      older replace the program there, and their registrations start it.
 #
-# The binary is about 11 MB; one measured download took 8.7 s, longer than the
-# 8 s SessionStart hook budget. So hooks never download in the foreground:
+# The binary is about 23 MB; with 11 MB, one measured download took 8.7 s, longer
+# than the 8 s SessionStart hook budget. So hooks never download in the foreground:
 # they start a background install and fail open for that session. The MCP
 # server and those three commands, which may wait, join or start the same background
 # install and wait for it: the MCP server for at most 25 s, under Claude

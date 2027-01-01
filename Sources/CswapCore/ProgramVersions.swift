@@ -4,7 +4,7 @@ import Foundation
 ///
 /// Open sessions keep the version they started with, and a registered switch or queue keeps the one that
 /// registered it. So a version goes only when it was not used for `unusedFor`, is not registered and does
-/// not run. In doubt it stays: a version too many costs 11 MB, one too few a registered switch.
+/// not run. In doubt it stays: a version too many costs about 23 MB, one too few a registered switch.
 public struct ProgramVersions {
     /// Longer than most holidays with a session left open. Such a session is mostly safe anyway,
     /// because its MCP server runs; and if its program is gone, the wrapper downloads it again.
