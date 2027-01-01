@@ -55,17 +55,6 @@ enum QueueText {
         left(entry) + (usable(entry, queue, now).map { ", of which \(percent($0)) may be used" } ?? "")
     }
 
-    /// "limit 85%, 95% from Fri 14:00, only this week", or nil.
-    static func limit(of entry: Queue.Entry, _ queue: Queue, _ now: Date) -> String? {
-        guard let own = queue.ownLimit(entry, now) else { return nil }
-        let rise = own.rises(reset: entry.resetsAt, now).first.map { "\(percent($0.to)) from \(time($0.at, now: now))" }
-        // Without a time for the steps they are named without one.
-        let later = entry.resetsAt == nil && own.usual < own.lastDay ? "\(percent(own.lastDay)) on its last day" : nil
-        let all = queue.limits.of(entry.id)?.current(entry.resetsAt, now)
-        let week = all?.week != nil ? "only this week\(all?.always.map { ", then \($0.text)" } ?? "")" : nil
-        return (["limit \(percent(own.percent(reset: entry.resetsAt, now)))"] + [rise ?? later, week].compactMap(\.self)).joined(separator: ", ")
-    }
-
     /// After a sentence that says how much was used. `limit` is nil when it was not reached.
     static func ownLimit(_ limit: Double?) -> String { limit.map { ", and its own limit is \(percent($0))" } ?? "" }
 
@@ -166,15 +155,7 @@ enum QueueText {
     /// `trouble` is why cswap could not be read, so the usage is that of the last look.
     static func show(_ queue: Queue, _ now: Date, trouble: String? = nil) -> String {
         let queue = queue.withoutEndedLimits
-        var lines = [heading(queue, now, trouble)]
-        let next = queue.next(now).flatMap { $0.hasReset(now) ? nil : $0.id }
-        let names = queue.accounts.map { queue.name($0.id) }, width = names.map(\.count).max() ?? 0
-        for (index, entry) in queue.accounts.enumerated() {
-            let mark = queue.isInUse(entry) ? ">" : " "
-            let name = names[index].padding(toLength: width, withPad: " ", startingAt: 0)
-            lines.append("\(mark) \(index + 1). \(name)  \(details(entry, queue, now, isNext: entry.id == next))")
-        }
-        if queue.current == nil, queue.state != .ended { lines.append("  In use is \(queue.name(queue.inUse)), which is not in the queue.") }
+        var lines = [heading(queue, now, trouble), ""] + QueueDrawing.lines(queue, now) + [""]
         if let order = queue.newOrder { lines.append("New order? \(capitalized(order.text)) Set the order that you want.") }
         if let question = queue.question { lines.append("Open question since \(time(question.at, now: now)): \(question.text)") }
         if queue.state == .running, let points = nextQuestion(queue, now) { lines.append("Next question: \(points)") }
@@ -194,26 +175,6 @@ enum QueueText {
         guard let readAt = queue.readAt else { return text + (trouble.map { " The usage is unknown: \($0)." } ?? "") }
         text += " Usage as of \(now.timeIntervalSince(readAt) < 12 * 3600 ? format(readAt, "HH:mm") : time(readAt, now: now))"
         return text + (trouble.map { "; it cannot be read now: \($0)." } ?? ".")
-    }
-
-    private static func details(_ entry: Queue.Entry, _ queue: Queue, _ now: Date, isNext: Bool) -> String {
-        // A command takes this number, and never the place in front of the name.
-        let number = queue.names.listed(entry.id)?.number.map { "account \($0)" }
-        var parts = [number].compactMap(\.self).filter { !queue.name(entry.id).hasSuffix("(\($0))") }
-        if queue.isInUse(entry) { parts.append("in use") }
-        if entry.hasReset(now) {
-            parts.append("has reset since then")
-            return parts.joined(separator: "  ")
-        }
-        parts.append(left(entry))
-        if let reset = entry.resetsAt { parts.append("resets \(time(reset, now: now))") }
-        if let limit = limit(of: entry, queue, now) { parts.append(limit) }
-        if let used = entry.used5h, used >= Queue.Point.late, entry.resets5hAt.map({ $0 > now }) ?? true {
-            parts.append("5 hours \(percent(used))\(entry.resets5hAt.map { " until \(format($0, "HH:mm"))" } ?? "")")
-        }
-        if isNext { parts.append("<- next") }
-        if !queue.isInUse(entry), let why = queue.obstacle(of: entry, now), entry.used7d != nil || entry.known == false || queue.skippedUntil(entry, now) != nil { parts.append("passed over: \(why)") }
-        return parts.joined(separator: "  ")
     }
 
     static func rules(_ queue: Queue) -> String {
@@ -301,7 +262,7 @@ enum QueueText {
     }
 
     /// With the limits there is no room for whole addresses, so only what tells an account from the others of cswap.
-    private static func shortNames(_ queue: Queue, if isLong: Bool) -> [String] {
+    static func shortNames(_ queue: Queue, if isLong: Bool) -> [String] {
         func local(_ email: String) -> Substring { email.prefix { $0 != "@" } }
         let all = Set(queue.names.all.map(\.id.email) + queue.accounts.map(\.id.email))
         return queue.accounts.map { entry in

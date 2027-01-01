@@ -19,7 +19,7 @@ struct QueueToolsTests {
         h.set([a, b])
         let output = QueueTools.show(h.subject)
         #expect(output.texts.count == 2 && !output.isError)
-        #expect(output.texts[0].contains(a) && output.texts[0].contains("\(b)  account 2  60% left") && output.texts[0].contains("<- next"))
+        #expect(output.texts[0].contains(a) && output.texts[0].contains("\nNext      2 \(b)   ████████░░░░░░░░░░░┊  40%"))
         let json = try #require(JSONSerialization.jsonObject(with: Data(output.texts[1].utf8)) as? [String: Any])
         #expect((json["accounts"] as? [[String: Any]])?.compactMap { $0["account"] as? String } == [a, b])
         #expect(json["next"] as? String == b && (json["rules"] as? [String: Any])?["askAt"] as? Double == 80)
@@ -43,7 +43,7 @@ struct QueueToolsTests {
         let (text, isError) = change(["action": "move", "account": c, "position": 2])
         #expect(!isError)
         let halves = text.components(separatedBy: "After:")
-        #expect(halves.count == 2 && halves[0].contains("3. \(c)") && halves[1].contains("2. \(c)") && halves[1].contains("3. \(b)"))
+        #expect(halves.count == 2 && halves[0].contains("3rd       3 \(c)") && halves[1].contains("Next      3 \(c)") && halves[1].contains("3rd       2 \(b)"))
         #expect(h.queue?.emails == [a, c, b] && h.switches.isEmpty)
     }
 
@@ -102,7 +102,7 @@ struct QueueToolsTests {
         #expect(!change(["action": "limit", "account": b, "limitAt": 85, "lastDayAt": 95]).isError)
         #expect(h.queue?.limits.of(AccountID(b))?.always == AccountLimit(85, lastDay: 95))
         let (text, isError) = change(["action": "skip", "account": c])
-        #expect(!isError && text.components(separatedBy: "After:").last?.contains("skipped until") == true)
+        #expect(!isError && text.components(separatedBy: "After:").last?.contains("skipped, back ") == true)
         #expect(!change(["action": "undo"]).isError)
         #expect(h.queue?.limits.of(AccountID(c)) == nil && h.queue?.limits.of(AccountID(b)) != nil && h.switches.isEmpty)
     }

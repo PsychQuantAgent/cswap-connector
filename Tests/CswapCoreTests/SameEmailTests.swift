@@ -206,7 +206,7 @@ struct SameEmailTests {
         h.set()
         _ = run("switch", "3")
         let (text, json) = h.subject.show()
-        #expect(text.contains("1. \(home)") && text.contains("3. \(team)") && text.contains("2. \(b)  ") && !text.contains("\(b) ("))
+        #expect(text.contains(" 1 \(home)") && text.contains(" 3 \(team)") && text.contains(" 2 \(b)  ") && !text.contains("\(b) ("))
         let object = try #require(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
         let rows = try #require(object["accounts"] as? [[String: Any]])
         #expect(rows.map { $0["number"] as? Int } == [1, 2, 3] && rows.map { $0["plan"] as? String } == ["Max 20x", "Max 20x", "Team"])
@@ -238,7 +238,7 @@ struct SameEmailTests {
         h.missing = [aTeam]
         h.subject.note(h.list)
         let text = h.subject.show().text
-        #expect(text.contains("\(team)  ") && text.contains("passed over: not in cswap any more"))
+        #expect(text.contains("\(team)   ") && text.contains("  not in cswap any more"))
     }
 
     @Test func `The commands that Claude gets name the right one`() {

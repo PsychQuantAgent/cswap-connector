@@ -31,6 +31,11 @@ struct SkillTests {
         #expect(missing(["queue switch <account>", "do not try again in a loop"], in: "When the queue has asked") == [])
     }
 
+    @Test func `The skill shows the drawing and no table`() {
+        #expect(missing(["show the drawing in its text", "do not make a table or a list of it", "Use the user's language"], in: "Show it") == [])
+        #expect(missing(["Show both drawings"], in: "Change it") == [])
+    }
+
     @Test func `The skill agrees on limits, and prefers skip`() {
         #expect(missing(["Ask how far each account may be used", "Do not add a limit that the user did not name"], in: "Set it") == [])
         #expect(missing(["also when their words leave it open. Say until when it holds", "| `skip` with `account`", "| `undo`:"], in: "Change it") == [])

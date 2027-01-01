@@ -27,7 +27,25 @@ cswap-connector queue undo
 cswap-connector queue pause | resume | stop
 ```
 
-**Which account.** `<account>` is the number in `cswap list` (not the place in the queue), the alias or the email address. `queue show` prints that number as `account 3`. Two accounts can have one email address, for example a personal one and one of a team. Then the email address alone is refused, and the answer names both with their numbers. Such accounts are shown with their plan, as in `a@example.com (Team)`, or with their number when the plans are the same.
+**Which account.** `<account>` is the number in `cswap list` (not the place in the queue), the alias or the email address. `queue show` prints that number in front of the address; the place in the queue is a word, such as `3rd`. Two accounts can have one email address, for example a personal one and one of a team. Then the email address alone is refused, and the answer names both with their numbers. Such accounts are shown with their plan, as in `a@example.com (Team)`, or with their number when the plans are the same.
+
+**What it shows.** `queue show` draws the queue as a line: the account in use, those that wait, and below them those that rest because they cannot be used now.
+
+```
+In use  > 1 a@example.com   ████████░░░░░░░░░┊··  38%, until 85%
+          |                 95% from Sat 01:00, used up from Sun 00:00,
+          |                 resets Sun 01:00
+          v
+Next      2 b@example.com   ░░░░░░░░░░░░░░░░░░┊·   1%, until 90%
+          |                 used up from Sun 15:00, resets Sun 16:00
+          v
+3rd       4 d@example.com   usage unknown
+
+--- Resting, back in the queue after their reset ---
+          3 c@example.com   100%  full, back Mon 17:00 at the end
+```
+
+The bar is the week of the account: `█` is used, `░` may still be used, `┊` is where the account is left, and `·` stays unused. An account that comes back before its week has reset, for example when its 5-hour window ends, keeps its place: `back 14:00 as 2nd`. Long addresses are shortened when a line would be longer than 80 characters.
 
 **Order.** The account whose week resets first comes first. An account whose week has reset goes to the end. A full account is passed over and keeps its place. The order changes only like this, or when you change it. If a reset comes at another time than expected, the queue asks whether you want the new order.
 
@@ -74,7 +92,7 @@ Everything except the switch itself is also possible through the MCP server:
 
 | Tool | |
 |---|---|
-| `cswap_queue` | shows the queue: the order, whose turn it is, what is left, resets in your local time, the next account, an open question, the rules, the last switches. It answers from what was read in the last 5 minutes, and says when that was; when cswap does not answer, it shows the last known usage |
+| `cswap_queue` | shows the queue: the order, whose turn it is, what is used, resets in your local time, the next account, an open question, the rules, the last switches. It answers from what was read in the last 5 minutes, and says when that was; when cswap does not answer, it shows the last known usage |
 | `cswap_queue_change` | `set`, `add`, `remove`, `move`, `limit`, `skip`, `rules`, `undo`, `pause`, `resume`, `stop`; shows the queue before and after. A change that lets the queue switch without asking, or gives such a queue another account, order or limit, needs your yes in a dialog. The yes counts only for what the dialog showed: if the queue has changed meanwhile, nothing is changed |
 
 Claude can also keep your own rules for later queues, such as "always ask me at 70%":

@@ -13,7 +13,7 @@ struct QueueReadingTests {
         h.onRead = { #expect(h.subject.answer(b).exit == .switched) }
         let text = h.subject.show().text
         #expect(h.queue?.state == .running && h.queue?.inUse.stored == b)
-        #expect(text.contains("> 2. \(b)") && !text.contains("PAUSED"))
+        #expect(text.contains("> 2 \(b)") && !text.contains("PAUSED"))
     }
 
     // spectra-scenario: switch-at / Changed between the check and the registration / Switched by hand
@@ -98,7 +98,7 @@ struct QueueReadingTests {
         h.onMoment = { if $0 == .switched { h.readable = false } }
         _ = h.subject.answer(b)
         h.readable = true
-        #expect(h.subject.show().text.contains("> 2. \(b)"))
+        #expect(h.subject.show().text.contains("> 2 \(b)"))
         let before = h.reads
         _ = h.subject.show()
         #expect(h.reads == before)

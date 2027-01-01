@@ -197,7 +197,7 @@ struct QueueLookTests {
         (world.queue.rules.leaveAt, world.queue.rules.goOnWithoutAnswer) = (60, true)
         #expect(world.queue.next(start)?.email == c)
         #expect(world.queue.due(accounts(queueList(active: a, world.used)), start) == .switchTo(AccountID(c), why: "\(a) had used 60%"))
-        #expect(QueueText.show(world.queue, start).contains("passed over: at 60% or more, where it would be left again"))
+        #expect(QueueText.show(world.queue, start).contains(" 65%  at 60% or more, where it would be left again,"))
         // At the limit itself, 99% is full.
         world.queue.rules.leaveAt = 100
         #expect(world.queue.next(start)?.email == b)

@@ -101,7 +101,7 @@ struct AccountLimitTests {
         h.set()
         run("limit b 60")
         h.five[b] = (70, start + 3 * hour)
-        #expect(run("show").line.contains("<- next") && h.queue?.next(h.clock)?.id == AccountID(b))
+        #expect(run("show").line.contains("Next      2 \(b)") && h.queue?.next(h.clock)?.id == AccountID(b))
     }
 
     // spectra-scenario: account-limits / A limit that is not possible / Refused limits
@@ -163,7 +163,7 @@ struct AccountLimitTests {
         run("limit b 85 --last-day 95")
         h.clock = resetOf[b]! - 30 * hour
         h.resets[a] = resetOf[b]! + 2 * day
-        #expect(run("show").line.contains("passed over: at its limit of 85%") && h.queue?.next(h.clock)?.id == AccountID(c))
+        #expect(run("show").line.contains("85%  at its limit of 85%,") && h.queue?.next(h.clock)?.id == AccountID(c))
         h.clock = resetOf[b]! - 20 * hour
         #expect(run("show").exit == .switched && h.queue?.next(h.clock)?.id == AccountID(b))
     }
@@ -174,7 +174,7 @@ struct AccountLimitTests {
         h.set()
         run("limit b 90")
         let line = run("show").line
-        #expect(line.contains("passed over: less than 10% may still be used, up to its limit of 90%") && h.queue?.next(h.clock)?.id == AccountID(c))
+        #expect(line.contains("82%  less than 10% may still be used, up to its limit of 90%,") && h.queue?.next(h.clock)?.id == AccountID(c))
     }
 
     // spectra-scenario: account-limits / Quota that has become free expires / Ten percent for the last day
@@ -237,10 +237,10 @@ struct AccountLimitTests {
         h.set()
         run("limit b 100 --this-week")
         run("limit b 85")
-        #expect(run("show").line.contains("limit 100%, only this week, then 85%"))
+        #expect(run("show").line.contains("limit only this week, then 85%"))
         h.resets[b] = resetOf[b]! + 2 * day
         h.pass(minutes: 11)
-        #expect(run("show").line.contains("limit 85%") && !run("show").line.contains("only this week"))
+        #expect(run("show").line.contains("40%, until 85%") && !run("show").line.contains("only this week"))
     }
 
     // spectra-scenario: account-limits / The reset is not known / No end of the week
@@ -265,7 +265,7 @@ struct AccountLimitTests {
     @Test func `A skipped account comes back after its reset`() {
         h.resets[b] = start + 20 * hour
         h.set()
-        #expect(run("skip b").line.contains("passed over: skipped until"))
+        #expect(run("skip b").line.contains("skipped, back "))
         #expect(looked() == nil && h.queue?.next(h.clock)?.id == AccountID(c))
         h.resets[b] = start + 20 * hour + 7 * day
         h.clock = start + 21 * hour
@@ -524,7 +524,7 @@ struct AccountLimitTests {
         #expect((try? h.store.readLimits().get().accounts)?.map(\.account.stored) == [c])
         run("set a b c")
         let line = run("show").line
-        #expect(line.contains("limit 60%, 100% from \(QueueText.time(h.clock + 3 * day - hour, now: h.clock)), only this week"), "\(line)")
+        #expect(line.contains("until 60%\n") && line.contains("used up from \(QueueText.time(h.clock + 3 * day - hour, now: h.clock)), limit only this week"), "\(line)")
     }
 
     @Test func `An ended limit for a week does not count any more`() throws {
@@ -533,7 +533,7 @@ struct AccountLimitTests {
         h.resets[a] = start + 9 * day
         h.clock = resetOf[b]! + hour
         let line = run("show").line
-        #expect(!line.contains("limit of its own") && !line.contains("limit 60%"))
+        #expect(!line.contains("limit of its own") && !line.contains("60%"))
         #expect(try String(contentsOf: h.store.file, encoding: .utf8).contains("\"format\" : 1"))
     }
 
@@ -541,7 +541,7 @@ struct AccountLimitTests {
         h.used[b] = .some(nil)
         h.set([a, b])
         #expect(run("limit c 85").line.contains("Limits of accounts outside the queue: \(c) 85%."))
-        #expect(run("skip b").line.contains("passed over: skipped until"))
+        #expect(run("skip b").line.contains("skipped, back "))
         #expect(run("stop").line.contains("\(b) skipped until"))
     }
 
@@ -564,7 +564,7 @@ struct AccountLimitTests {
         #expect(run("stop").line.contains("No queue.\nLimits of single accounts, which stay: \(a) 85%."))
         #expect(run("show").line.contains("\(a) 85%"))
         run("set a b c")
-        #expect(h.queue?.limits.of(AccountID(a))?.always == AccountLimit(85) && run("show").line.contains("limit 85%"))
+        #expect(h.queue?.limits.of(AccountID(a))?.always == AccountLimit(85) && run("show").line.contains("50%, until 85%"))
     }
 
     @Test func `A dry run of a limit stores nothing`() {
@@ -722,8 +722,9 @@ struct AccountLimitTests {
         run("skip c")
         let (text, json) = h.subject.show()
         let lines = text.split(separator: "\n").map(String.init), rise = resetOf[b]! - day
-        #expect(lines.contains { $0.contains(b) && $0.contains("limit 85%, 95% from \(QueueText.time(rise, now: h.clock))") })
-        #expect(lines.contains { $0.contains(c) && $0.contains("skipped until \(QueueText.time(resetOf[c]!, now: h.clock))") })
+        #expect(text.contains("95% from \(QueueText.time(rise, now: h.clock)),"))
+        #expect(lines.contains { $0.contains(b) && $0.hasSuffix("40%, until 85%") })
+        #expect(lines.contains { $0.contains(c) && $0.contains("skipped, back \(QueueText.time(resetOf[c]!, now: h.clock)) at the end") })
         let accounts = try #require((JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])?["accounts"] as? [[String: Any]])
         let limit = try #require(accounts[1]["limit"] as? [String: Any])
         #expect(limit["now"] as? Double == 85 && limit["risesTo"] as? Double == 95 && limit["risesAt"] as? String == SwitchAt.timestamp(rise) && limit["mayStillBeUsed"] as? Double == 45)
