@@ -22,30 +22,37 @@ enum QueueDrawing {
     }
 
     private static func lines(_ queue: Queue, _ now: Date, short: Bool) -> [String] {
-        let names = short ? QueueText.shortNames(queue, if: true) : queue.accounts.map { queue.name($0.id) }
+        func name(_ id: AccountID) -> String { short ? QueueText.shortName(id, queue) : queue.name(id) }
+        let ofPercent = max(4, queue.accounts.compactMap { $0.used7d.map { QueueText.percent($0).count } }.max() ?? 0)
+        func used(_ entry: Queue.Entry) -> String {
+            let text = entry.used7d.map(QueueText.percent) ?? ""
+            return String(repeating: " ", count: ofPercent - text.count) + text
+        }
         let next = queue.next(now).flatMap { $0.hasReset(now) ? nil : $0.id }
         var line: [Row] = [], rest: [Row] = [], areBackAfterReset = true
         // After a switch by hand.
         if queue.current == nil, queue.state != .ended {
-            line.append(Row(label: "In use", isInUse: true, number: number(queue, queue.inUse), name: queue.name(queue.inUse), parts: ["not in the queue"]))
+            line.append(Row(label: "In use", isInUse: true, number: number(queue, queue.inUse), name: name(queue.inUse), parts: ["not in the queue"]))
         }
         for (index, entry) in queue.accounts.enumerated() {
-            var row = Row(number: number(queue, entry.id), name: names[index], parts: [])
+            var row = Row(number: number(queue, entry.id), name: name(entry.id), parts: [])
             if queue.rests(entry, now) {
                 let back = queue.back(entry, now)
                 if back?.isByLimit ?? true { areBackAfterReset = false }
-                (row.used, row.parts) = (padded(percent: entry.used7d.map(QueueText.percent) ?? "") + "  ", resting(queue, entry, at: index, back, now))
+                // Those that go to the end have no place to keep.
+                if back?.isAtTheEnd != true { row.label = ordinal(index) }
+                (row.used, row.parts) = (used(entry) + "  ", resting(queue, entry, back, now))
                 rest.append(row)
                 continue
             }
             row.isInUse = queue.isInUse(entry)
             row.label = row.isInUse ? named("In use", index, usually: 0) : entry.id == next ? named("Next", index, usually: 1) : ordinal(index)
-            row.parts = [week(queue, entry, now)]
+            row.parts = [week(queue, entry, used(entry), now)]
             row.below = later(queue, entry, now)
             line.insert(row, at: row.isInUse ? 0 : line.endIndex)
         }
         let columns = Columns(line + rest)
-        let drawn = line.enumerated().flatMap { columns.draw($1, isLast: $0 == line.count - 1) }
+        let drawn = line.enumerated().flatMap { columns.draw($1, isLast: queue.state == .ended || $0 == line.count - 1) }
         return rest.isEmpty ? drawn : drawn + ["", areBackAfterReset ? headingReset : heading] + rest.flatMap { columns.draw($0, isLast: true) }
     }
 
@@ -80,7 +87,6 @@ enum QueueDrawing {
     }
 
     private static func padded(_ text: String, _ width: Int) -> String { text + String(repeating: " ", count: max(0, width - text.count)) }
-    private static func padded(percent: String) -> String { String(repeating: " ", count: max(0, 4 - percent.count)) + percent }
 
     /// "1st" for 0. A place is a word, so that it cannot be taken for the number of an account.
     static func ordinal(_ index: Int) -> String {
@@ -99,17 +105,18 @@ enum QueueDrawing {
     // MARK: - An account that is in use or waits
 
     /// 20 places for the week: used, still to be used, `┊` where the account is left, and what stays unused.
-    static func bar(used: Double, until: Double) -> String {
+    /// Without `until` the queue does not leave the account.
+    static func bar(used: Double, until: Double?) -> String {
         func place(_ percent: Double) -> Int { Int((percent * Double(places) / 100).rounded()) }
-        let mark = until < LeaveRule.limit ? min(places - 1, place(until)) : places
+        let mark = until.map { $0 < LeaveRule.limit ? min(places - 1, place($0)) : places } ?? places
         return String((0..<places).map { $0 == mark ? "┊" : $0 < place(used) ? "█" : $0 > mark ? "·" : "░" })
     }
 
-    private static func week(_ queue: Queue, _ entry: Queue.Entry, _ now: Date) -> String {
+    private static func week(_ queue: Queue, _ entry: Queue.Entry, _ percent: String, _ now: Date) -> String {
         if entry.hasReset(now) { return "has reset since then" }
-        let until = queue.leavesAt(entry, now)
-        guard let used = entry.used7d else { return "usage unknown" + (queue.limitThatCounts(entry, now) == nil ? "" : ", \(left(at: until))") }
-        return "\(bar(used: used, until: until)) \(padded(percent: QueueText.percent(used))), \(left(at: until))"
+        let until = queue.leavesAt(entry, now), left = until.map { ", \(left(at: $0))" } ?? ""
+        guard let used = entry.used7d else { return "usage unknown" + (queue.ownLimit(entry, now) == nil ? "" : left) }
+        return "\(bar(used: used, until: until)) \(percent)\(left)"
     }
 
     private static func left(at percent: Double) -> String { percent < LeaveRule.limit ? "until \(QueueText.percent(percent))" : "may be used up" }
@@ -121,7 +128,9 @@ enum QueueDrawing {
         if let used = entry.used5h, used >= Queue.Point.late, entry.resets5hAt.map({ $0 > now }) ?? true {
             parts.append("5 hours \(QueueText.percent(used))\(entry.resets5hAt.map { " until \(QueueText.format($0, "HH:mm"))" } ?? "")")
         }
-        if let own = queue.limitThatCounts(entry, now) {
+        if let own = queue.ownLimit(entry, now), queue.isSingleSwitch, queue.isInUse(entry) {
+            parts.append("its own limit of \(own.text) does not count here")
+        } else if let own = queue.ownLimit(entry, now) {
             parts += own.rises(reset: entry.resetsAt, now).map { "\($0.to < LeaveRule.limit ? QueueText.percent($0.to) : "used up") from \(QueueText.time($0.at, now: now))" }
             // Without a known reset the steps have no time.
             if entry.resetsAt == nil, own.usual < own.lastDay { parts.append("\(QueueText.percent(own.lastDay)) on its last day") }
@@ -135,11 +144,18 @@ enum QueueDrawing {
 
     // MARK: - An account that rests
 
-    /// Why it rests, when it is back, and how far it may be used then.
-    private static func resting(_ queue: Queue, _ entry: Queue.Entry, at index: Int, _ back: Queue.Back?, _ now: Date) -> [String] {
+    /// Why it rests, when it is back, how far it may be used then, and its weekly reset.
+    private static func resting(_ queue: Queue, _ entry: Queue.Entry, _ back: Queue.Back?, _ now: Date) -> [String] {
         let why = queue.skippedUntil(entry, now) == nil ? queue.obstacle(of: entry, now) : "skipped"
-        let time = back.map { "back \(QueueText.time($0.at, now: now)) \($0.isAtItsPlace ? "as \(ordinal(index))" : "at the end")" }
-        return [why, time, back?.limit.map(left)].compactMap(\.self)
+        var week = entry
+        week.used5h = nil
+        // "at 98% or more" says nothing about which window it is.
+        let five = why != Queue.Entry.atFiveHours && why != queue.obstacle(of: week, now) && why != "skipped" ? entry.used5h.map { "5 hours \(QueueText.percent($0))" } : nil
+        let time = back.map { "back \(QueueText.time($0.at, now: now)) at \($0.isAtTheEnd ? "the end" : "its place")" }
+        let limit = back == nil ? queue.ownLimit(entry, now)?.percent(reset: entry.resetsAt, now) : back?.limit
+        let reset = entry.known == false ? nil : entry.resetsAt.flatMap { $0 == back?.at || $0 <= now ? nil : "resets \(QueueText.time($0, now: now))" }
+        // A reason can have two parts itself.
+        return [five].compactMap(\.self) + (why?.components(separatedBy: ", ") ?? []) + [time, limit.map(left), reset].compactMap(\.self)
     }
 }
 
@@ -147,8 +163,8 @@ extension Queue {
     /// When an account that is not offered is offered again.
     struct Back: Equatable {
         let at: Date
-        /// Otherwise its week has reset, and it goes to the end.
-        let isAtItsPlace: Bool
+        /// Its week has reset by then. Otherwise it keeps its place, and moves up when others go to the end.
+        let isAtTheEnd: Bool
         /// Its limit rises then, and no window resets.
         let isByLimit: Bool
         /// The limit of its own that holds then.
@@ -157,28 +173,36 @@ extension Queue {
 
     /// Not offered, and it is known why. An account of which only the usage is unknown waits: it can still be offered.
     func rests(_ entry: Entry, _ now: Date) -> Bool {
-        state != .ended && !isInUse(entry) && !entry.hasReset(now) && obstacle(of: entry, now) != nil
-            && (entry.used7d != nil || entry.known == false || skippedUntil(entry, now) != nil)
+        guard state != .ended, !isInUse(entry) else { return false }
+        return entry.known == false || !entry.hasReset(now) && obstacle(of: entry, now) != nil && (entry.used7d != nil || skippedUntil(entry, now) != nil)
     }
 
     /// What keeps an account back ends when its 5 hours reset, when its limit rises, or with its week, and `obstacle` says
     /// whether it has. nil when no such time is known.
     func back(_ entry: Entry, _ now: Date) -> Back? {
         guard entry.known != false else { return nil }
-        let own = limitThatCounts(entry, now), rises = own?.rises(reset: entry.resetsAt, now) ?? []
-        let times = [entry.resets5hAt].compactMap(\.self).map { (at: $0, isByLimit: false) } + rises.map { (at: $0.at, isByLimit: true) }
+        let own = ownLimit(entry, now), rises = own?.rises(reset: entry.resetsAt, now) ?? []
+        let five = [entry.resets5hAt].compactMap(\.self).map { (at: $0, isByLimit: false) }
+        let times = five + rises.map { (at: $0.at, isByLimit: true) }
         if let first = times.filter({ $0.at > now && obstacle(of: entry, $0.at) == nil }).min(by: { $0.at < $1.at }) {
-            return Back(at: first.at, isAtItsPlace: true, isByLimit: first.isByLimit, limit: own?.percent(reset: entry.resetsAt, first.at))
+            return Back(at: first.at, isAtTheEnd: false, isByLimit: first.isByLimit, limit: own?.percent(reset: entry.resetsAt, first.at))
         }
         guard let reset = entry.resetsAt ?? skippedUntil(entry, now), reset > now else { return nil }
-        return Back(at: reset, isAtItsPlace: false, isByLimit: false, limit: isSingleSwitch ? nil : limits.of(entry.id)?.always?.usual)
+        // The new week has nothing used, but the 5 hours can last longer than the old one.
+        var fresh = entry
+        (fresh.used7d, fresh.resetsAt) = (0, reset + 7 * 86400)
+        let after = [reset] + five.map(\.at).filter { $0 > reset }
+        return after.first { obstacle(of: fresh, $0) == nil }.map { Back(at: $0, isAtTheEnd: true, isByLimit: false, limit: limits.of(entry.id)?.always?.usual) }
     }
 
-    /// The limit of its own, unless a `switch-at` has named the percentage.
-    func limitThatCounts(_ entry: Entry, _ now: Date) -> AccountLimit? { isSingleSwitch ? nil : ownLimit(entry, now) }
-
     /// The percentage of its week at which this account is left. In the last hour what is left would be lost.
-    func leavesAt(_ entry: Entry, _ now: Date) -> Double {
+    /// Nothing leaves the target of a `switch-at`, or the last account of a queue that goes round once: both end with it.
+    /// Only a limit of its own says then how far it may be used.
+    func leavesAt(_ entry: Entry, _ now: Date) -> Double? {
+        guard state != .ended else { return nil }
+        if isSingleSwitch && !isInUse(entry) || once && entry.id == accounts.last(where: { !isInUse($0) })?.id {
+            return ownLimit(entry, now)?.percent(reset: entry.resetsAt, now)
+        }
         let rule = leave(entry, now), isLastHour = entry.resetsAt.map { $0 > now && $0 <= now + LeaveRule.hour } ?? false
         return isLastHour && !rule.exact ? LeaveRule.limit : rule.percent
     }

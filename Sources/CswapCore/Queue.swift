@@ -233,6 +233,8 @@ extension Queue.Entry {
     /// The stored usage is from before the last reset, so it says nothing any more.
     func hasReset(_ now: Date) -> Bool { resetsAt.map { $0 <= now } ?? false }
 
+    static let atFiveHours = "5-hour limit"
+
     fileprivate static func skipped(_ until: Date, _ now: Date) -> String { "skipped until \(QueueText.time(until, now: now))" }
 
     /// nil while enough of the week may still be used.
@@ -247,7 +249,7 @@ extension Queue.Entry {
         guard let used7d else { return "usage unknown" }
         if used7d >= LeaveRule.full { return "full" }
         let five = (resets5hAt ?? .distantFuture) > now ? used5h ?? 0 : 0
-        if five >= LeaveRule.full { return "5-hour limit" }
+        if five >= LeaveRule.full { return Self.atFiveHours }
         if 100 - used7d < Self.leastLeft { return "less than \(Int(Self.leastLeft))% left" }
         if let resetsAt, resetsAt <= now + LeaveRule.hour { return "resets within an hour" }
         if hasLimit, let limited = Self.limited(used7d, rule.percent) { return limited }

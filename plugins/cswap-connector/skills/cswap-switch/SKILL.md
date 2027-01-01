@@ -104,7 +104,8 @@ Next      2 b@example.com   ░░░░░░░░░░░░░░░░░�
 - Show it in a code block, and do not make a table or a list of it: side by side, the accounts do not look like a queue.
 - Use the user's language for the words, and keep the bars, the numbers and the order. Keep the columns in line; a Chinese or Japanese character is as wide as two others.
 - The bar is the week of the account: `█` is used, `░` may still be used, `┊` is where the account is left, and `·` stays unused. The percentage is what is used.
-- Below the drawing, say in a sentence what the user has to know now: an open question, a pause and its reason, and the next question. The JSON has every fact, such as `mayStillBeUsed` under `limit`.
+- The lines above and below the drawing belong to the answer too. Say in a few sentences what they say: whether the queue is paused and why, or switches without asking; usage that is old or cannot be read; a proposed new order, which needs the user's choice; an open question and the next one; a switch that failed; a missing LaunchAgent; limits of accounts outside the queue. Leave out the rules and the last switches unless the user asks for them or they have changed.
+- The JSON has the facts of each account, such as `mayStillBeUsed` under `limit`.
 
 ### Set it
 
@@ -131,7 +132,7 @@ Next      2 b@example.com   ░░░░░░░░░░░░░░░░░�
 | Switches without a question | `rules` with `goOnWithoutAnswer: true`, see below |
 | No questions for now; go on again; no queue | `pause`, `resume`, `stop` |
 
-Each answer has the queue before and after. Show both drawings, one below the other. Use `dryRun: true` first when the user has not seen what a change does.
+Each answer has the queue before and after. Show both drawings, one below the other. When they are the same, as after `pause` or `rules`, show one and say what has changed. Use `dryRun: true` first when the user has not seen what a change does.
 
 **Skip or remove.** Use `skip` when the user does not want an account now, and also when their words leave it open. Say until when it holds. Use `remove` only when they do not want to use the account in this queue any more. An account that is used up needs neither: the queue passes over it and offers it again after its reset.
 

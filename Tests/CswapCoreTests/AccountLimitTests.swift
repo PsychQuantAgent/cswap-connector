@@ -174,7 +174,7 @@ struct AccountLimitTests {
         h.set()
         run("limit b 90")
         let line = run("show").line
-        #expect(line.contains("82%  less than 10% may still be used, up to its limit of 90%,") && h.queue?.next(h.clock)?.id == AccountID(c))
+        #expect(line.oneLine.contains("82% less than 10% may still be used, up to its limit of 90%,") && h.queue?.next(h.clock)?.id == AccountID(c))
     }
 
     // spectra-scenario: account-limits / Quota that has become free expires / Ten percent for the last day

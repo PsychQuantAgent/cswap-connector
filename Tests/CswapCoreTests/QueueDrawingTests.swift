@@ -62,7 +62,7 @@ struct QueueDrawingTests {
         h.active = c
         h.pass(minutes: 11)
         let text = run("show").line
-        #expect(text.contains("In use > 3 \(c)   not in the queue\n") || text.contains("> 3 \(c)   not in the queue\n"), "\(text)")
+        #expect(text.contains("In use      > 3 \(c)   not in the queue\n"), "\(text)")
         #expect(text.contains("1 \(a)   ") && text.contains("2 \(b)   ") && text.contains("Next (1st)"))
     }
 
@@ -73,6 +73,7 @@ struct QueueDrawingTests {
         h.pass(minutes: 11)
         let text = run("show").line
         #expect(h.queue?.state == .ended && !text.contains("Next (") && !text.contains("---") && !text.contains(", back "), "\(text)")
+        #expect(!text.contains("until") && !text.contains("         v\n") && text.contains("██████████░░░░░░░░░░  50%\n"), "\(text)")
     }
 
     // MARK: - The bar
@@ -142,7 +143,7 @@ struct QueueDrawingTests {
     @Test func `An account at its 5-hour limit comes back at its place`() {
         h.five[b] = (100, start + 3 * hour)
         h.set()
-        #expect(beside(b).hasSuffix("40%  5-hour limit, back \(at(start + 3 * hour)) as 2nd"), "\(block(b))")
+        #expect(beside(b).hasSuffix("40%  5-hour limit, back \(at(start + 3 * hour)) at its place, resets \(at(resetOf[b]!))") && block(b).hasPrefix("2nd "), "\(block(b))")
         #expect(drawing().contains("--- Resting, back in the queue after their reset ---"))
     }
 
@@ -151,8 +152,10 @@ struct QueueDrawingTests {
         h.used[b] = 85
         h.set()
         run("limit b 85 --last-day 95")
-        #expect(beside(b).hasSuffix("85%  at its limit of 85%, back \(at(resetOf[b]! - day)) as 2nd, until 95%"), "\(block(b))")
+        #expect(beside(b).hasSuffix("85%  at its limit of 85%, back \(at(resetOf[b]! - day)) at its place, until 95%, resets \(at(resetOf[b]!))") && block(b).hasPrefix("2nd "), "\(block(b))")
         #expect(drawing().contains("--- Resting ---"))
+        // By then the week of a is over, so b has moved up: no number may be said for that time.
+        #expect(!drawing().contains { $0.contains("as 2nd") })
         h.used[b] = 88
         h.pass(minutes: 11)
         run("show")
@@ -175,9 +178,15 @@ struct QueueDrawingTests {
             limit.until = entry.resetsAt
             queue.limits = [limit]
             guard queue.obstacle(of: entry, start) != nil, let back = queue.back(entry, start) else { continue }
-            guard back.isAtItsPlace else {
-                #expect(back.at == entry.resetsAt)
-                for minutes in stride(from: 0.0, to: back.at.timeIntervalSince(start) / 60, by: 7) { #expect(queue.obstacle(of: entry, start + minutes * 60) != nil, "\(entry) \(limit)") }
+            if back.isAtTheEnd {
+                // As the next look finds it, with a new week and the same 5 hours.
+                var later = entry
+                (later.used7d, later.resetsAt) = (0, entry.resetsAt! + 7 * day)
+                #expect(back.at >= entry.resetsAt! && queue.obstacle(of: later, back.at) == nil, "\(entry) \(limit)")
+                #expect(back.at == entry.resetsAt || queue.obstacle(of: later, back.at - 60) != nil, "\(entry) \(limit)")
+            }
+            guard !back.isAtTheEnd else {
+                for minutes in stride(from: 0.0, to: entry.resetsAt!.timeIntervalSince(start) / 60, by: 7) { #expect(queue.obstacle(of: entry, start + minutes * 60) != nil, "\(entry) \(limit)") }
                 continue
             }
             inPlace += 1
@@ -195,7 +204,93 @@ struct QueueDrawingTests {
         #expect(beside(b).hasSuffix("not in cswap any more") && drawing().contains("--- Resting ---"), "\(drawing())")
     }
 
+    // spectra-scenario: account-queue / An account comes back / 5 hours that last longer than the week
+    @Test func `The 5 hours can last longer than the week`() {
+        (h.used[b], h.resets[b], h.five[b]) = (100, start + 2 * hour, (100, start + 4 * hour))
+        h.set()
+        #expect(beside(b).hasSuffix("100%  full, back \(at(start + 4 * hour)) at the end, resets \(at(start + 2 * hour))"), "\(block(b))")
+    }
+
+    @Test func `A full 5-hour window without an end has no time`() {
+        h.set()
+        var queue = h.queue!
+        (queue.accounts[1].used5h, queue.accounts[1].resets5hAt) = (100, nil)
+        #expect(queue.back(queue.accounts[1], h.clock) == nil)
+    }
+
+    @Test func `The reason says when it is the 5-hour window`() {
+        h.five[b] = (98, start + 3 * hour)
+        h.set()
+        #expect(beside(b).contains("40%  5 hours 98%, at 98% or more, where it would be left again, back \(at(start + 3 * hour)) at its place"), "\(block(b))")
+    }
+
+    // spectra-scenario: account-limits / A queue with limits / Without a time
+    @Test func `The limit is shown also when nobody knows when the account is back`() {
+        h.set()
+        run("limit b 85")
+        h.missing = [b]
+        h.pass(minutes: 11)
+        run("show")
+        #expect(beside(b).contains("not in cswap any more, until 85%"), "\(block(b))")
+    }
+
+    @Test func `A lost account rests also after its reset`() {
+        h.resets[b] = start + 2 * hour
+        h.set()
+        h.missing = [b]
+        h.pass(minutes: 11)
+        run("show")
+        h.readable = false
+        h.clock = start + 3 * hour
+        #expect(beside(b).hasSuffix("not in cswap any more") && drawing().contains("--- Resting ---"), "\(drawing())")
+    }
+
+    // MARK: - Where the queue leaves nobody
+
+    // spectra-scenario: account-queue / The bar / Nobody leaves it
+    @Test func `The target of a switch in advance and the last account of a round are not left`() {
+        h.set { ($0.rules.leaveAt, $0.rules.exact) = (70, true) }
+        #expect(block(a).contains("50%, until 70%") && !block(b).contains("until") && block(b).contains("████████░░░░░░░░░░░░  40%\n"), "\(drawing())")
+        run("limit b 60")
+        #expect(block(b).contains("40%, until 60%"), "\(drawing())")
+        run("limit a 85")
+        #expect(block(a).contains("its own limit of 85% does not count here") && block(a).contains("50%, until 70%"), "\(drawing())")
+        h.set { $0.once = true }
+        #expect(block(a).contains("until 85%") && block(b).contains("until 60%") && block(c).contains("████░░░░░░░░░░░░░░░░  20%\n"), "\(drawing())")
+    }
+
     // MARK: - Names
+
+    // spectra-scenario: account-queue / Long names / The alias of another account
+    @Test func `A name is not shortened to what means another account`() {
+        let long = "work@a.very.long.company.name.example.com"
+        (h.keys, h.active) = ([a, long, c], a)
+        h.aliases = [c: "work"]
+        (h.used[long], h.resets[long]) = (10, start + 5 * day)
+        h.set()
+        #expect(drawing().contains { $0.contains("2 \(long)   ") }, "\(drawing())")
+        h.aliases = [long: "work"]
+        h.set()
+        #expect(drawing().contains { $0.contains("2 work   ") }, "\(drawing())")
+    }
+
+    @Test func `An account in use outside the queue is shortened too`() {
+        let long = "firstname.lastname.research@university.example.com"
+        h.keys = [a, b, long]
+        (h.used[long], h.resets[long]) = (10, start + 5 * day)
+        h.set([a, b])
+        h.active = long
+        h.pass(minutes: 11)
+        run("show")
+        #expect(drawing().contains { $0.contains("> 3 firstname.lastname.research   not in the queue") }, "\(drawing())")
+    }
+
+    @Test func `Fractions do not move the columns`() {
+        h.used[a] = 97.5
+        h.set()
+        let columns = Set(drawing().compactMap { line in line.range(of: "%, until").map { line.distance(from: line.startIndex, to: $0.lowerBound) } })
+        #expect(columns.count == 1 && drawing().contains { $0.contains(" 97.5%, until") }, "\(drawing())")
+    }
 
     // spectra-scenario: account-queue / Long names / Two of three are shortened
     @Test func `Long names are shortened where that is clear`() {
@@ -244,7 +339,7 @@ struct QueueDrawingTests {
     @Test func `Before and After are two drawings`() {
         h.set()
         let halves = run("move c 2").line.components(separatedBy: "\n\nAfter:\n")
-        #expect(halves.count == 2 && halves.allSatisfy { $0.contains("\n\nIn use  > 1 \(a)   ") && $0.contains("\n\nRules: ") == false || $0.contains("Rules: ") }, "\(halves)")
+        #expect(halves.count == 2 && halves.allSatisfy { $0.contains("\n\nIn use  > 1 \(a)   ") && $0.contains("\n\nNext question: ") && $0.contains("\nRules: ") }, "\(halves)")
         #expect(halves[0].contains("Next      2 \(b)") && halves[0].contains("3rd       3 \(c)") && halves[1].contains("Next      3 \(c)") && halves[1].contains("3rd       2 \(b)"))
     }
 }

@@ -61,7 +61,7 @@ struct QueueChangeTests {
         #expect(outcome.exit == .switched)
         #expect(outcome.line.contains("In use  > 1 \(a)   ██████████░░░░░░░░░┊  50%, until 98%") && outcome.line.contains("2 \(b)   ████████░░░░░░░░░░░┊  40%") && outcome.line.contains("Rules: asks at 80%"))
         #expect(outcome.line.contains("Usage as of \(read); it cannot be read now: cswap did not answer"))
-        #expect(outcome.line.contains("\nNext "))
+        #expect(outcome.line.contains("\nNext      2 \(b)"))
     }
 
     @Test func `Stored usage from before a reset is not shown as if it were current`() {

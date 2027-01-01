@@ -262,13 +262,22 @@ enum QueueText {
     }
 
     /// With the limits there is no room for whole addresses, so only what tells an account from the others of cswap.
-    static func shortNames(_ queue: Queue, if isLong: Bool) -> [String] {
+    private static func shortNames(_ queue: Queue, if isLong: Bool) -> [String] {
+        queue.accounts.map { isLong ? shortName($0.id, queue) : queue.name($0.id) }
+    }
+
+    /// The part before the `@`, unless another account has it too, or a command would take it for another one.
+    static func shortName(_ id: AccountID, _ queue: Queue) -> String {
         func local(_ email: String) -> Substring { email.prefix { $0 != "@" } }
-        let all = Set(queue.names.all.map(\.id.email) + queue.accounts.map(\.id.email))
-        return queue.accounts.map { entry in
-            let whole = queue.name(entry.id), part = local(entry.id.email)
-            return isLong && all.filter { local($0) == part }.count == 1 ? String(part) + whole.dropFirst(entry.id.email.count) : whole
+        let whole = queue.name(id), part = local(id.email)
+        let others = Set((queue.names.all.map(\.id) + queue.accounts.map(\.id) + [queue.inUse]).map(\.email)).filter { $0 != id.email }
+        guard !others.contains(where: { local($0) == part }) else { return whole }
+        switch queue.names.find(String(part)) {
+        case .failure(.unknown): break
+        case .success(let found) where found.isSame(as: id): break
+        default: return whole
         }
+        return String(part) + whole.dropFirst(id.email.count)
     }
 
     /// `after` is set to go on without an answer. Both come from the same look, so what the queue itself has moved

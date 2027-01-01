@@ -45,7 +45,7 @@ Next      2 b@example.com   ░░░░░░░░░░░░░░░░░�
           3 c@example.com   100%  full, back Mon 17:00 at the end
 ```
 
-The bar is the week of the account: `█` is used, `░` may still be used, `┊` is where the account is left, and `·` stays unused. An account that comes back before its week has reset, for example when its 5-hour window ends, keeps its place: `back 14:00 as 2nd`. Long addresses are shortened when a line would be longer than 80 characters.
+The bar is the week of the account: `█` is used, `░` may still be used, `┊` is where the account is left, and `·` stays unused. An account that comes back before its week has reset, for example when its 5-hour window ends, keeps its place: it has the place that it has now in front, and its line says `back Mon 14:00 at its place`. Long addresses are shortened when a line would be longer than 80 characters.
 
 **Order.** The account whose week resets first comes first. An account whose week has reset goes to the end. A full account is passed over and keeps its place. The order changes only like this, or when you change it. If a reset comes at another time than expected, the queue asks whether you want the new order.
 
