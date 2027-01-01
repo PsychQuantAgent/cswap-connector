@@ -128,7 +128,7 @@ When the account list does not show `--to` as active after `cswap switch` ran, `
 ---
 ### Requirement: An unknown target is waited for
 
-When `--from` has reached `--at` and the usage of `--to` is unknown or outdated, `switch-at` SHALL log once that it is waiting and SHALL keep polling. With `--background`, each look SHALL use the same rule. It SHALL NOT switch until the usage of `--to` is known and below `--at`.
+When `--from` has reached `--at` and the usage of `--to` is unknown or outdated, `switch-at` SHALL log once that it is waiting, and why when the target needs a login (capability `account-login`), and SHALL keep polling. With `--background`, each look SHALL use the same rule. It SHALL NOT switch until the usage of `--to` is known and below `--at`.
 
 #### Scenario: Target becomes readable
 
