@@ -32,7 +32,8 @@ struct SkillTests {
     }
 
     @Test func `The skill shows the drawing and no table`() {
-        #expect(missing(["show the drawing in its text", "do not make a table or a list of it", "Use the user's language"], in: "Show it") == [])
+        #expect(missing(["show the drawing in its text", "do not make a table or a list of it", "Use the user's language",
+                         "whether the queue is paused and why", "a proposed new order", "an open question", "a switch that failed", "usage that is old or cannot be read"], in: "Show it") == [])
         #expect(missing(["Show both drawings"], in: "Change it") == [])
     }
 

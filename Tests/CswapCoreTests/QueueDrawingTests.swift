@@ -195,6 +195,16 @@ struct QueueDrawingTests {
         #expect(inPlace > 100)
     }
 
+    // spectra-scenario: account-queue / An account comes back / A skip without a known reset
+    @Test func `A skip without a known reset ends at the place of the account`() {
+        h.set()
+        run("skip b")
+        var queue = h.queue!
+        queue.accounts[1].resetsAt = nil
+        let back = queue.back(queue.accounts[1], h.clock)
+        #expect(back?.at == resetOf[b] && back?.isAtTheEnd == false)
+    }
+
     // spectra-scenario: account-queue / An account comes back / No longer in cswap
     @Test func `An account that cswap has lost comes back at no time`() {
         h.set()
@@ -208,7 +218,7 @@ struct QueueDrawingTests {
     @Test func `The 5 hours can last longer than the week`() {
         (h.used[b], h.resets[b], h.five[b]) = (100, start + 2 * hour, (100, start + 4 * hour))
         h.set()
-        #expect(beside(b).hasSuffix("100%  full, back \(at(start + 4 * hour)) at the end, resets \(at(start + 2 * hour))"), "\(block(b))")
+        #expect(beside(b).hasSuffix("100%  5 hours 100%, full, back \(at(start + 4 * hour)) at the end, resets \(at(start + 2 * hour))"), "\(block(b))")
     }
 
     @Test func `A full 5-hour window without an end has no time`() {
@@ -255,11 +265,29 @@ struct QueueDrawingTests {
         #expect(block(b).contains("40%, until 60%"), "\(drawing())")
         run("limit a 85")
         #expect(block(a).contains("its own limit of 85% does not count here") && block(a).contains("50%, until 70%"), "\(drawing())")
+        h.set([a, c]) { $0.once = true }
+        #expect(block(a).contains("until 85%") && block(c).contains("████░░░░░░░░░░░░░░░░  20%\n"), "\(drawing())")
+        h.set([a, b]) { $0.once = true }
+        #expect(block(b).contains("until 60%"), "\(drawing())")
+    }
+
+    // spectra-scenario: account-queue / The bar / Left while another one rests
+    @Test func `The last account of a round can be left while another one rests`() {
+        h.five[b] = (100, start + 3 * hour)
         h.set { $0.once = true }
-        #expect(block(a).contains("until 85%") && block(b).contains("until 60%") && block(c).contains("████░░░░░░░░░░░░░░░░  20%\n"), "\(drawing())")
+        #expect(block(c).contains("20%, until 98%"), "\(drawing())")
     }
 
     // MARK: - Names
+
+    @Test(arguments: ["98", "2nd"])
+    func `A name is not shortened to a number or a place`(part: String) {
+        let long = "\(part)@a.very.long.company.name.and.more.example.com"
+        (h.keys, h.active) = ([a, long], a)
+        (h.used[long], h.resets[long]) = (10, start + 5 * day)
+        h.set()
+        #expect(drawing().contains { $0.contains("2 \(long)   ") }, "\(drawing())")
+    }
 
     // spectra-scenario: account-queue / Long names / The alias of another account
     @Test func `A name is not shortened to what means another account`() {

@@ -266,12 +266,12 @@ enum QueueText {
         queue.accounts.map { isLong ? shortName($0.id, queue) : queue.name($0.id) }
     }
 
-    /// The part before the `@`, unless another account has it too, or a command would take it for another one.
+    /// The part before the `@`, unless another account has it too, a command would take it for another one, or it looks like a number or a place.
     static func shortName(_ id: AccountID, _ queue: Queue) -> String {
         func local(_ email: String) -> Substring { email.prefix { $0 != "@" } }
         let whole = queue.name(id), part = local(id.email)
         let others = Set((queue.names.all.map(\.id) + queue.accounts.map(\.id) + [queue.inUse]).map(\.email)).filter { $0 != id.email }
-        guard !others.contains(where: { local($0) == part }) else { return whole }
+        guard !others.contains(where: { local($0) == part }), part.first?.isNumber == false else { return whole }
         switch queue.names.find(String(part)) {
         case .failure(.unknown): break
         case .success(let found) where found.isSame(as: id): break

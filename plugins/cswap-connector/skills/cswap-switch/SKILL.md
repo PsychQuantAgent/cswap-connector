@@ -104,7 +104,7 @@ Next      2 b@example.com   ░░░░░░░░░░░░░░░░░�
 - Show it in a code block, and do not make a table or a list of it: side by side, the accounts do not look like a queue.
 - Use the user's language for the words, and keep the bars, the numbers and the order. Keep the columns in line; a Chinese or Japanese character is as wide as two others.
 - The bar is the week of the account: `█` is used, `░` may still be used, `┊` is where the account is left, and `·` stays unused. The percentage is what is used.
-- The lines above and below the drawing belong to the answer too. Say in a few sentences what they say: whether the queue is paused and why, or switches without asking; usage that is old or cannot be read; a proposed new order, which needs the user's choice; an open question and the next one; a switch that failed; a missing LaunchAgent; limits of accounts outside the queue. Leave out the rules and the last switches unless the user asks for them or they have changed.
+- The lines above and below the drawing belong to the answer too. Say in a few sentences what they say: whether the queue is paused and why, or switches without asking, or goes round only once; usage that is old or cannot be read; a proposed new order, which needs the user's choice; an open question and the next one; a switch that failed; a missing LaunchAgent; limits of accounts outside the queue. Leave out the rules and the last switches unless the user asks for them or they have changed.
 - The JSON has the facts of each account, such as `mayStillBeUsed` under `limit`.
 
 ### Set it

@@ -149,8 +149,9 @@ enum QueueDrawing {
         let why = queue.skippedUntil(entry, now) == nil ? queue.obstacle(of: entry, now) : "skipped"
         var week = entry
         week.used5h = nil
-        // "at 98% or more" says nothing about which window it is.
-        let five = why != Queue.Entry.atFiveHours && why != queue.obstacle(of: week, now) && why != "skipped" ? entry.used5h.map { "5 hours \(QueueText.percent($0))" } : nil
+        // "at 98% or more" says nothing about which window it is, and a time after the weekly reset is that of the 5 hours.
+        let isUnclear = why != queue.obstacle(of: week, now) && why != "skipped" || back.map { $0.isAtTheEnd && $0.at != entry.resetsAt } ?? false
+        let five = isUnclear && why != Queue.Entry.atFiveHours ? entry.used5h.map { "5 hours \(QueueText.percent($0))" } : nil
         let time = back.map { "back \(QueueText.time($0.at, now: now)) at \($0.isAtTheEnd ? "the end" : "its place")" }
         let limit = back == nil ? queue.ownLimit(entry, now)?.percent(reset: entry.resetsAt, now) : back?.limit
         let reset = entry.known == false ? nil : entry.resetsAt.flatMap { $0 == back?.at || $0 <= now ? nil : "resets \(QueueText.time($0, now: now))" }
@@ -187,7 +188,9 @@ extension Queue {
         if let first = times.filter({ $0.at > now && obstacle(of: entry, $0.at) == nil }).min(by: { $0.at < $1.at }) {
             return Back(at: first.at, isAtTheEnd: false, isByLimit: first.isByLimit, limit: own?.percent(reset: entry.resetsAt, first.at))
         }
-        guard let reset = entry.resetsAt ?? skippedUntil(entry, now), reset > now else { return nil }
+        // Without a known reset nothing moves the account to the end.
+        if entry.resetsAt == nil, let until = skippedUntil(entry, now) { return Back(at: until, isAtTheEnd: false, isByLimit: false, limit: limits.of(entry.id)?.always?.usual) }
+        guard let reset = entry.resetsAt, reset > now else { return nil }
         // The new week has nothing used, but the 5 hours can last longer than the old one.
         var fresh = entry
         (fresh.used7d, fresh.resetsAt) = (0, reset + 7 * 86400)
@@ -196,11 +199,12 @@ extension Queue {
     }
 
     /// The percentage of its week at which this account is left. In the last hour what is left would be lost.
-    /// Nothing leaves the target of a `switch-at`, or the last account of a queue that goes round once: both end with it.
+    /// Nothing leaves the target of a `switch-at`, or the only other account of a queue that goes round once: both end with it.
     /// Only a limit of its own says then how far it may be used.
     func leavesAt(_ entry: Entry, _ now: Date) -> Double? {
         guard state != .ended else { return nil }
-        if isSingleSwitch && !isInUse(entry) || once && entry.id == accounts.last(where: { !isInUse($0) })?.id {
+        let others = accounts.filter { !isInUse($0) }
+        if !isInUse(entry), isSingleSwitch || once && others.count == 1 {
             return ownLimit(entry, now)?.percent(reset: entry.resetsAt, now)
         }
         let rule = leave(entry, now), isLastHour = entry.resetsAt.map { $0 > now && $0 <= now + LeaveRule.hour } ?? false
