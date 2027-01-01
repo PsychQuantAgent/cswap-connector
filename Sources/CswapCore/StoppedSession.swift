@@ -52,6 +52,16 @@ struct StoppedSession: Codable, Equatable {
         }
 
         func remove() { try? FileManager.default.removeItem(at: url) }
+
+        /// Reads and changes the file while no other process does: the waiting one must not bring back what a prompt has
+        /// removed. Without the lock after a second a hook goes on all the same, because its own time is short. Not inside of another one.
+        func changing<T>(_ body: () -> T) -> T { whenFree(body) ?? body() }
+
+        /// The same, or nil when another process does not let go.
+        func whenFree<T>(_ body: () -> T) -> T? {
+            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            return withFileLock(url.deletingPathExtension().appendingPathExtension("lock"), waiting: 1, body)
+        }
     }
 }
 
@@ -86,15 +96,19 @@ struct WakeUp {
             if wake == nil, let current, session.stopped(byLeft: current) { wake = (current, now() + delay) }
             let left = wake.map { $0.at.timeIntervalSince(now()) } ?? .infinity
             if let wake, left <= 0 {
-                var told = session
-                told.sent = now()
-                // Before the message, because its arrival changes the file.
-                stopped.save(told)
-                return send(wake.notice.followed(by: current ?? wake.notice).textToContinue)
+                let isDone: Void? = stopped.whenFree {
+                    // A prompt can have come since the file was read.
+                    guard var told = stopped.load(), told.id == id else { return }
+                    told.sent = now()
+                    // Before the message, because its arrival changes the file.
+                    stopped.save(told)
+                    send(wake.notice.followed(by: current ?? wake.notice).textToContinue)
+                }
+                if isDone != nil { return }
             }
-            sleep(min(Self.interval, left))
+            sleep(min(Self.interval, max(1, left)))
         }
-        if stopped.load()?.id == id { stopped.remove() }
+        stopped.changing { if stopped.load()?.id == id { stopped.remove() } }
     }
 
     /// The body of `wait-for-switch`.

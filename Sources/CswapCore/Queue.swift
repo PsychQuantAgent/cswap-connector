@@ -43,11 +43,16 @@ public struct Queue: Codable, Equatable, Sendable {
         var asked5h: Date?
         /// The limit of its own at which the user was told that no other account can be taken.
         var toldAt: Double?
+        /// Only a new login helps. Otherwise the end of the login, when that is near.
+        var needsLogin: Bool?
+        var loginEndsAt: Date?
+        /// cswap does not use it.
+        var isDisabled: Bool?
 
         init(_ id: AccountID) { self.id = id }
 
         /// `id` was the email address alone before, and is still read as that.
-        private enum CodingKeys: String, CodingKey { case id = "email", resetsAt, used7d, used5h, resets5hAt, known, askedAt, asked, asked5h, toldAt }
+        private enum CodingKeys: String, CodingKey { case id = "email", resetsAt, used7d, used5h, resets5hAt, known, askedAt, asked, asked5h, toldAt, needsLogin, loginEndsAt, isDisabled }
     }
 
     struct Question: Codable, Equatable, Sendable {
@@ -101,6 +106,8 @@ public struct Queue: Codable, Equatable, Sendable {
     var listed: [ListedAccount]?
     /// When cswap was read last with success.
     var readAt: Date?
+    /// When a look in the background read it last.
+    var lookedAt: Date?
     /// When the switches of the last hour were seen, and always the last one.
     var switches: [Date] = []
     var attempt: Attempt?
@@ -113,12 +120,14 @@ public struct Queue: Codable, Equatable, Sendable {
     /// The reset times changed, and another order would follow them.
     var newOrder: Notice?
     var question: Question?
+    /// When the user was last reminded of a login.
+    var loginToldAt: Date?
     /// From `limits.json`, and stored only there.
     var limits: [AccountLimits.Entry] = []
 
     private enum CodingKeys: String, CodingKey {
-        case format, revision, edition, state, once, isUnclear, until, every, rules, inUse, inUseSince, accounts, listed, readAt
-        case switches, attempt, retry, limitErrors, logsReadAt, stopped, newOrder, question
+        case format, revision, edition, state, once, isUnclear, until, every, rules, inUse, inUseSince, accounts, listed, readAt, lookedAt
+        case switches, attempt, retry, limitErrors, logsReadAt, stopped, newOrder, question, loginToldAt
     }
 
     init(_ ids: [AccountID], inUse: AccountID, now: Date) {
@@ -246,6 +255,7 @@ extension Queue.Entry {
     fileprivate func obstacle(_ now: Date, _ rule: LeaveRule, skippedUntil: Date?, hasLimit: Bool) -> String? {
         if known == false { return "not in cswap any more" }
         if let skippedUntil { return Self.skipped(skippedUntil, now) }
+        if needsLogin == true { return Login.needed }
         guard let used7d else { return "usage unknown" }
         if used7d >= LeaveRule.full { return "full" }
         let five = (resets5hAt ?? .distantFuture) > now ? used5h ?? 0 : 0

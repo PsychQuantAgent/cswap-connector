@@ -30,8 +30,9 @@ extension SwitchAt {
       --at          40 to 99.9, or 100 for the limit itself
       --until       stop at this time; ISO 8601 with an offset, such as
                     2026-01-31T14:00:00+08:00 (default: the 7-day reset of --from)
-      --interval    seconds between reads, 1 to 3600 (default: 60); with --background
-                    at least 10
+      --interval    seconds between reads, 1 to 3600; with --background at least 10.
+                    Without it: 10 minutes, 2 minutes from 15 points before --at, and
+                    1 minute from 5 points before it
       --background  keep watching after this terminal or session closes, also after a
                     restart; launchd starts a short look each time, and nothing is left
                     when it ends. Not while there is a queue

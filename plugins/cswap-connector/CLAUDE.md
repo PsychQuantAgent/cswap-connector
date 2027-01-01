@@ -28,7 +28,7 @@ Shows [claude-swap](https://github.com/realiti4/claude-swap) (`cswap`) account u
 | Waking a main session that the limit of the account that was left stopped (`StoppedSession`, `WakeUp`, `SessionInbox`; `stop-failure` starts `wait-for-switch`) | hook, background process | done |
 | Estimate of when the active account runs out (`UsageTracker`; `usage-update` reads the session logs in its own process) | hook, mcp, subcommand | done |
 | One program per plugin version, and removal of versions that nothing uses (wrapper, `ProgramVersions`; runs in `usage-update`) | shared | done |
-| `schemaVersion` guard, 5 s timeout, fail-open messages (`Reader`) | shared | done |
+| `schemaVersion` guard, 5 s timeout (30 s in the background), fail-open messages (`Reader`) | shared | done |
 
 All entry points are subcommands of one Swift binary (`Sources/`), reached through `bin/cswap-connector-wrapper.sh`, which downloads the release binary for the plugin version into `${CLAUDE_PLUGIN_DATA}/versions/<version>`. Set `CSWAP_CONNECTOR_BIN` to a local build to bypass the download.
 

@@ -228,6 +228,7 @@ final class WrapperInstallTests {
         try start(plugin.appendingPathComponent("bin/cswap-connector-wrapper.sh").path, ["switch-notice"], input: Data(input.utf8)).finish().out
     }
 
+    // spectra-scenario: switch-notice / No notice
     @Test func `Without a notice, or once it was seen, no program starts`() throws {
         _ = try wrapper("__install").finish()
         #expect(try notice(toolBatch()).isEmpty)
@@ -265,6 +266,7 @@ final class WrapperInstallTests {
         ]
     }
 
+    // spectra-scenario: switch-notice / A notice after a tool call with a secret
     @Test(arguments: [true, false], ["en_US.UTF-8", "C"])
     func `The input reaches the program unchanged, and only as input`(development: Bool, language: String) throws {
         let program = try recorder()

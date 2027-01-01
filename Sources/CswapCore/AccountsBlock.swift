@@ -5,6 +5,7 @@ public struct AccountsBlock: Sendable {
     public static let header = "cswap accounts"
 
     let timeZone: TimeZone
+    var now: @Sendable () -> Date = { Date() }
 
     public init(timeZone: TimeZone = .current) {
         self.timeZone = timeZone
@@ -32,6 +33,13 @@ public struct AccountsBlock: Sendable {
             parts[parts.count - 1] += " (as of \(minutes) min ago)"
         } else {
             parts.append("usage unavailable (\(account.usageError ?? "unknown"))")
+        }
+        if !account.isDisabled {
+            switch Login(account, now()) {
+            case .expired?: parts.append("sign in again: `cswap login \(account.number)`")
+            case .ends(let end)?: parts.append("login ends \(format(end))")
+            case nil: break
+            }
         }
         return parts.joined(separator: " · ")
     }

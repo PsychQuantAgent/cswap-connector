@@ -42,14 +42,17 @@ public struct SwitchNoticeHook: Sendable {
 
     /// The session goes on, so nothing has to wake it any more. Returns the wait that this ends.
     private func goesOn(_ arrived: Bool) -> StoppedSession? {
-        guard var wait = stopped?.load(), wait.arrived != true else { return nil }
-        if arrived, wait.sent != nil {
-            wait.arrived = true
-            stopped?.save(wait)
-        } else {
-            stopped?.remove()
+        guard let stopped, stopped.load() != nil else { return nil }
+        return stopped.changing {
+            guard var wait = stopped.load(), wait.arrived != true else { return nil }
+            if arrived, wait.sent != nil {
+                wait.arrived = true
+                stopped.save(wait)
+            } else {
+                stopped.remove()
+            }
+            return wait
         }
-        return wait
     }
 
     /// UserPromptSubmit. A prompt of the user ends Claude Code's own wait for the reset, but a message in the inbox does not.
@@ -67,7 +70,9 @@ public struct SwitchNoticeHook: Sendable {
     }
 
     /// SessionStart, also after `/clear`: the process has another conversation, or its user is back.
-    public func sessionStarted() { stopped?.remove() }
+    public func sessionStarted() {
+        if let stopped, stopped.load() != nil { stopped.changing { stopped.remove() } }
+    }
 
     /// SessionStart, after these accounts were read, which the session sees.
     public func showedAccounts(_ accounts: [Account], session: String?, now: Date = Date()) {
@@ -80,10 +85,13 @@ public struct SwitchNoticeHook: Sendable {
     public func stopped(_ input: HookInput, now: Date = Date(), start: (String) -> Void) {
         guard input.error == "rate_limit", input.agentID == nil, let stopped else { return }
         // Claude Code waits for another reset now, whichever limit it was.
-        stopped.remove()
-        guard let limits = [input.lastAssistantMessage, input.errorDetails].compactMap({ $0.flatMap { LimitErrors(text: $0, logged: now) } }).first else { return }
-        let session = StoppedSession(id: UUID().uuidString, at: now, limits: limits)
-        if stopped.save(session) { start(session.id) }
+        let limits = [input.lastAssistantMessage, input.errorDetails].compactMap { $0.flatMap { LimitErrors(text: $0, logged: now) } }.first
+        let session = limits.map { StoppedSession(id: UUID().uuidString, at: now, limits: $0) }
+        let isStored = stopped.changing {
+            stopped.remove()
+            return session.map { stopped.save($0) } ?? false
+        }
+        if isStored, let session { start(session.id) }
     }
 
     /// The secret of the session's inbox. The program removes it from its environment, so that nothing it starts gets it.

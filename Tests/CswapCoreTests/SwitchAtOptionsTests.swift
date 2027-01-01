@@ -19,7 +19,7 @@ struct SwitchAtOptionsTests {
 
     @Test func `Defaults`() throws {
         let options = try watch(Self.valid)
-        #expect(options == SwitchAtOptions(from: from, to: to, at: 99, until: nil, interval: 60, dryRun: false))
+        #expect(options == SwitchAtOptions(from: from, to: to, at: 99, until: nil, interval: nil, dryRun: false))
     }
 
     @Test func `Every option`() throws {
@@ -78,7 +78,7 @@ struct SwitchAtOptionsTests {
     // MARK: - Commands
 
     @Test func `Command forms`() throws {
-        let options = SwitchAtOptions(from: from, to: to, at: 99, until: nil, interval: 60, dryRun: false)
+        let options = SwitchAtOptions(from: from, to: to, at: 99, until: nil, interval: nil, dryRun: false)
         #expect(try SwitchAtCommand.parse(Self.valid + ["--background"], now: start).get() == .register(options))
         #expect(try SwitchAtCommand.parse(["--status"], now: start).get() == .status)
         #expect(try SwitchAtCommand.parse(["--cancel"], now: start).get() == .cancel)

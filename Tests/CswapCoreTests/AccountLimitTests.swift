@@ -22,7 +22,7 @@ struct AccountLimitTests {
     /// One look of launchd with this usage of the account in use.
     func look(at used: Double) -> String? {
         h.used[h.active!] = used
-        _ = h.subject.step()
+        _ = h.stepNow()
         return h.active
     }
 

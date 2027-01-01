@@ -129,6 +129,11 @@ struct QueueToolsTests {
         #expect(readOnly == ["cswap_usage": true, "cswap_switch_preview": true, "cswap_settings": true, "cswap_queue": true, "cswap_queue_change": false])
         let needInput = tools.filter { ($0["inputSchema"] as? [String: Any])?["required"] as? [String] ?? [] != [] }
         #expect(needInput.compactMap { $0["name"] as? String } == ["cswap_queue_change"])
+        // For the others an empty object is enough, and nothing else in the schema forbids it.
+        for tool in tools where readOnly[tool["name"] as? String ?? ""] == true {
+            let schema = try #require(tool["inputSchema"] as? [String: Any])
+            #expect(schema["type"] as? String == "object" && Set(schema.keys).isSubset(of: ["type", "properties", "required", "additionalProperties", "$schema"]), "\(schema)")
+        }
         let schema = try #require(tools.first { $0["name"] as? String == "cswap_queue_change" }?["inputSchema"] as? [String: Any])
         let goOn = (schema["properties"] as? [String: [String: Any]])?["goOnWithoutAnswer"]
         #expect((goOn?["description"] as? String)?.contains("only when the user said this clearly in this conversation") == true)

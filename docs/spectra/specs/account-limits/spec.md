@@ -630,7 +630,7 @@ When it sets up a queue, the `cswap-switch` skill SHALL tell Claude to ask how f
 ---
 ### Requirement: The user hears when no other account is offered
 
-When the account in use has reached a limit of its own below 100% and no other account is offered, the user SHALL be told once for this limit: what was used, and why each of the others is not offered. It is no question, and the question SHALL still come when an account is offered again. After a change that moves this limit, the user SHALL be told again. The text SHALL name the accounts that `queue switch` takes all the same, or none. After a rate limit, cswap's own choice SHALL NOT be proposed when an account of the running queue is not offered because of a skip or a limit of its own, and in every other state, also without a queue, when that choice is such an account, or when this cannot be known: `limits.json` cannot be read, or the user has a limit below 100% or a skip for that address and the accounts cannot be read. Claude SHALL be told the limit or the skip as the reason, and not another obstacle of the account. Claude SHALL be told that instead, without a notification.
+When the account in use has reached a limit of its own below 100% and no other account is offered, the user SHALL be told once for this limit: what was used, and why each of the others is not offered. It is no question, and the question SHALL still come when an account is offered again. After a change that moves this limit, the user SHALL be told again. The text SHALL name the accounts that `queue switch` takes all the same, or none. After a rate limit, cswap's own choice SHALL NOT be proposed when an account of the running queue is not offered because of a skip or a limit of its own, and in every other state, also without a queue, when that choice is such an account, or when this cannot be known: `limits.json` cannot be read, or the user has a limit below 100% or a skip for that address and the accounts cannot be read. Claude SHALL be told the limit or the skip as the reason, and not another obstacle of the account. Claude SHALL be told that instead, without a notification. This does not keep an account with a larger plan from being proposed in place of one with a small plan (capability `switch-proposal`).
 
 #### Scenario: No other account is offered
 
@@ -666,3 +666,15 @@ When the account in use has reached a limit of its own below 100% and no other a
 - **GIVEN** b skipped, c with a limit of 60%, and a queue that was paused, stopped, or left by a switch by hand
 - **WHEN** a limit stops a session, and cswap would take b, or c at 20%, or c at 60%
 - **THEN** b is not proposed, c is at 20% and not at 60%, and Claude is told why
+
+---
+### Requirement: A limit without an organization counts for each account with its address
+
+An older cswap does not report the organization of an account. A limit or a skip that was set then has only the email address. When cswap reports two accounts with this address later, it SHALL hold for both of them until it is set again for one of them by its number, because it is not known which one was meant and keeping one back too much does less harm.
+
+No executable check: the matching of accounts without an organization is tested in `account-identity`.
+
+#### Scenario: Two accounts later
+
+- **WHEN** cswap reports two accounts with the address of a limit that has no organization
+- **THEN** the limit holds for both

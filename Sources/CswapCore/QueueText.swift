@@ -131,6 +131,11 @@ enum QueueText {
 
     static func byHand(_ left: String, _ active: String) -> String { "the account in use was changed by hand, from \(left) to \(active)" }
 
+    /// cswap has reported the switch, and nobody could look after it.
+    static func reported(_ name: String, _ at: Date) -> String {
+        "switched: cswap reported the switch to \(name) at \(SwitchAt.timestamp(at)), but the accounts could not be read after it"
+    }
+
     static func tried(_ attempt: Queue.Attempt, _ name: String) -> String {
         "the switch to \(name) was tried at \(SwitchAt.timestamp(attempt.at)), and it is not known whether it worked; look at `cswap list`"
     }

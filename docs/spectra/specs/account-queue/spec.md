@@ -100,7 +100,7 @@ The queue SHALL be a list of accounts that the user agreed to. When the 7-day wi
 ---
 ### Requirement: The queue asks for a reason and once
 
-The queue SHALL ask when the account in use reached one of three points of its 7-day window: 80%, or the percentage that the user set to ask at; 95%; and 98%, or the percentage at which the queue leaves an account. Points that are the same SHALL count as one, and their order SHALL be that of the percentages. A point above the percentage at which the queue leaves an account SHALL NOT be asked about, so 80% and 95% mean nothing when that is lower. At 100% there SHALL be no question, because it means the limit itself. A queue that goes on without an answer SHALL NOT ask at the percentage at which it leaves an account, because it switches there. In the last hour before the 7-day reset of the account in use, its 7-day usage SHALL NOT be a reason, unless the account has a limit of its own for that hour (capability `account-limits`). The queue SHALL ask once at 95% of the 5-hour window, when that resets in more than 1 hour. It SHALL also ask when an offered account has quota that expires before that of the account in use, once each at 2 days, 1 day and 12 hours before its reset. That question SHALL offer this account, also when another one is next. When several points have passed, also for different reasons or accounts, one question SHALL be asked. It covers all of them, and none of them is asked again. Each point SHALL count once on the whole Mac for each window. When the queue has switched away from an account, with or without an answer, the points before the reset of that account that have passed SHALL count as asked, because the user or the queue has just left it. The later ones SHALL still come once each. A reset SHALL NOT be a reason. Without an offered account the queue SHALL NOT ask, and the point SHALL stay open.
+The queue SHALL ask when the account in use reached one of three points of its 7-day window: 80%, or the percentage that the user set to ask at; 95%; and 98%, or the percentage at which the queue leaves an account. Points that are the same SHALL count as one, and their order SHALL be that of the percentages. A point above the percentage at which the queue leaves an account SHALL NOT be asked about, so 80% and 95% mean nothing when that is lower. At 100% there SHALL be no question, because it means the limit itself. A queue that goes on without an answer SHALL NOT ask at the percentage at which it leaves an account, because it switches there. In the last hour before the 7-day reset of the account in use, its 7-day usage SHALL NOT be a reason, unless the account has a limit of its own for that hour (capability `account-limits`). The queue SHALL ask once at 95% of the 5-hour window, when that resets in more than 1 hour. It SHALL also ask when an offered account has quota that expires before that of the account in use, once each at 2 days, 1 day and 12 hours before its reset. That question SHALL offer this account, also when another one is next. When several points have passed, also for different reasons or accounts, one question SHALL be asked. It covers all of them, and none of them is asked again. Each point SHALL count once on the whole Mac for each window. When the queue has switched away from an account, with or without an answer, the points before the reset of that account that have passed SHALL count as asked, because the user or the queue has just left it, also when the user has switched on by hand before the queue saw it. The later ones SHALL still come once each. A reset SHALL NOT be a reason. Without an offered account the queue SHALL NOT ask, and the point SHALL stay open.
 
 #### Scenario: The percentage is reached
 
@@ -218,10 +218,21 @@ The queue SHALL ask when the account in use reached one of three points of its 7
 - **WHEN** the queue has switched to b by itself, and the 5 hours of a are over at a later look
 - **THEN** nothing is asked
 
+#### Scenario: An account that was just left
+
+- **WHEN** the queue has switched away from an account
+- **THEN** it is not asked about for the points that have passed
+
+##### Example: Switched on by hand
+
+- **GIVEN** a that expires in 20 hours, `queue switch b` that cswap reported as done, and a list that could not be read after it
+- **WHEN** the user switches to c by hand, the queue is resumed, and a break comes
+- **THEN** nothing is asked about a
+
 ---
 ### Requirement: The question comes at a break
 
-The `Stop` hook SHALL ask only when its input has both `background_tasks` and `session_crons` and both are empty. It SHALL read cswap only at such a break, and only when 10 minutes have passed since the last look. It SHALL NOT switch and SHALL NOT start anything that switches. In a session of `claude -p` or of the SDK nothing SHALL be shown, because nobody reads it there and the question would be used up.
+The `Stop` hook SHALL ask only when its input has both `background_tasks` and `session_crons` and both are empty. It SHALL read cswap only at such a break, and only when the next look is due ("The time to the next look follows the distance"). It SHALL NOT switch and SHALL NOT start anything that switches. In a session of `claude -p` or of the SDK nothing SHALL be shown, because nobody reads it there and the question would be used up.
 
 #### Scenario: A task is running
 
@@ -357,11 +368,11 @@ The text can wait for some time, and Claude can have asked something else meanwh
 ---
 ### Requirement: An ordinary end of an answer costs almost nothing
 
-Without a queue, or before the next look is due, the `Stop` hook SHALL start no program. The hooks of all sessions together SHALL read cswap at most once in 10 minutes, also when a question is due, and also while cswap fails or a background look runs in between. A question that is due is asked from the usage that is stored, as long as that is at most 10 minutes old. There is one exception: when it is not known whether a switch worked, the next look SHALL be due at once, once for each switch.
+Without a queue, or before the next look is due, the `Stop` hook SHALL start no program. The hooks of all sessions together SHALL read cswap at most once in the time that fits the distance ("The time to the next look follows the distance"), also when a question is due, and at most once in 10 minutes while cswap fails, also when a background look runs in between. A question that is due is asked from the usage that is stored, as long as that is at most 10 minutes old. There is one exception: when it is not known whether a switch worked, the next look SHALL be due at once, once for each switch.
 
 #### Scenario: Nothing is due
 
-- **WHEN** a session ends its answer without a queue, or less than 10 minutes after the last look
+- **WHEN** a session ends its answer without a queue, or before the next look is due
 - **THEN** the wrapper ends after a few file tests
 
 ##### Example: No program on the path
@@ -530,7 +541,7 @@ An account SHALL be switched only by `queue switch`, which Claude runs after the
 ---
 ### Requirement: Frequent switching is prevented
 
-The program SHALL refuse a switch within 3 minutes of the last one. The time counts from the moment at which cswap reported the switch, or, without such a report, at which the new account was seen in use. A switch of which it is not known whether it worked SHALL count from its start. After the third switch within 1 hour, the queue SHALL pause and ask. `queue resume` SHALL NOT forget these switches: until the hour is over, the queue pauses again after each further one. Both SHALL also count the switches that an earlier queue or a `switch-at` made, also after `queue stop`, because they are what gets accounts flagged.
+The program SHALL refuse a switch within 3 minutes of the last one. The time counts from the moment at which cswap reported the switch, or, without such a report, at which the new account was seen in use. A switch of which it is not known whether it worked SHALL count from its start. Each of them SHALL have a line of its own in the history, which a later attempt neither replaces nor removes. After the third switch within 1 hour, the queue SHALL pause and ask, and say how often cswap was told to switch. When nobody knows the result of the third one, it SHALL do so 2 minutes after its start, also when the account from before is in use. `queue resume` SHALL NOT forget these switches: until the hour is over, the queue pauses again after each further one. Both SHALL also count the switches that an earlier queue or a `switch-at` made, also after `queue stop`, because they are what gets accounts flagged.
 
 #### Scenario: Shortly after a switch
 
@@ -595,10 +606,27 @@ The program SHALL refuse a switch within 3 minutes of the last one. The time cou
 - **WHEN** `queue switch` runs at 08:22 and at 08:24
 - **THEN** the first is refused, and after the second the queue is paused
 
+#### Scenario: An attempt whose result nobody knows
+
+- **WHEN** it is not known whether a switch worked
+- **THEN** it counts, whatever comes after it
+
+##### Example: The next one fails
+
+- **GIVEN** `queue switch b` that did not end in time, with a still in use
+- **WHEN** it is run again 5 minutes later and fails for certain
+- **THEN** the history has the first attempt with an unknown result, and nothing of the second
+
+##### Example: Stopped three times
+
+- **GIVEN** a program that is stopped right after `cswap switch`, three times within an hour, and a user who switches back by hand each time
+- **WHEN** the queue looks after the third time
+- **THEN** it is paused, because this was the third switch within an hour
+
 ---
 ### Requirement: A queue can go on without an answer
 
-When the user set the queue to go on, a LaunchAgent SHALL start one look every 2 minutes, which ends by itself. It SHALL switch only when the account in use reached 98%, or the percentage that the user set, and only to an offered account below that percentage. 100% SHALL mean that the limit was really reached: the account shows at least 99%, and Claude Code logged the error of a request that this limit stopped. In the last hour before the 7-day reset of the account in use, its 7-day usage SHALL be a reason only when the limit was really reached, or a limit that the account has of its own for that hour (capability `account-limits`). When cswap cannot be read again after the logs were searched, this look SHALL NOT switch. The LaunchAgent SHALL exist only while the queue goes on. There is one for all Claude config folders of a user, so one that belongs to another folder SHALL NOT be used, changed or removed, and going on SHALL be refused with that reason. A failed switch SHALL be tried again after 1, 2, 5 and then every 10 minutes.
+When the user set the queue to go on, a LaunchAgent SHALL start one look every minute, which ends by itself, and at once when it is not due ("The time to the next look follows the distance"). It SHALL switch only when the account in use reached 98%, or the percentage that the user set, and only to an offered account below that percentage. 100% SHALL mean that the limit was really reached: the account shows at least 99%, and Claude Code logged the error of a request that this limit stopped. In the last hour before the 7-day reset of the account in use, its 7-day usage SHALL be a reason only when the limit was really reached, or a limit that the account has of its own for that hour (capability `account-limits`). When cswap cannot be read again after the logs were searched, this look SHALL NOT switch. The LaunchAgent SHALL exist only while the queue goes on. There is one for all Claude config folders of a user, so one that belongs to another folder SHALL NOT be used, changed or removed, and going on SHALL be refused with that reason. A failed switch SHALL be tried again after 1, 2, 5 and then every 10 minutes.
 
 #### Scenario: Limit at night
 
@@ -989,7 +1017,7 @@ A `queue.json` that cannot be read, that has values which no change can set, or 
 ---
 ### Requirement: The queue is drawn as a line
 
-The accounts SHALL be drawn below each other in three parts: the one in use, those that wait, in their order, and below a heading those that rest. An account rests when the queue does not offer it, except when only its usage is unknown: then it waits. Each account that waits SHALL have its place in the list: `Next` for the one that is taken next, and otherwise a word such as `3rd`. `In use` stands for the first place and `Next` for the second; when an account has another place, it SHALL be added, as in `In use (2nd)`. An arrow SHALL lead from each account to the one that waits after it. An account that rests and keeps its place SHALL have the place that it has now.
+The accounts SHALL be drawn below each other in three parts: the one in use, those that wait, in their order, and below a heading those that rest. An account rests when the queue does not offer it, except when only its usage is unknown: then it waits. One that needs a login rests, without a time (capability `account-login`). Each account that waits SHALL have its place in the list: `Next` for the one that is taken next, and otherwise a word such as `3rd`. `In use` stands for the first place and `Next` for the second; when an account has another place, it SHALL be added, as in `In use (2nd)`. An arrow SHALL lead from each account to the one that waits after it. An account that rests and keeps its place SHALL have the place that it has now.
 
 The account in use and those that wait SHALL have a bar of 20 places for the week: what is used, what may still be used, a mark where the account is left, and what stays unused behind it. Beside it SHALL stand the percentage that is used and the one at which the account is left, or that it may be used up. The queue does not leave the target of a `switch-at`, or the only other account of a queue that goes round once; such an account SHALL have a mark and a second percentage only for a limit of its own. One text below the account SHALL say what changes later: when its limit rises, whether its limit is only for this week, its weekly reset, and a 5-hour window that is at 95% or more. When nothing of this is known, there SHALL be no such text.
 
@@ -1129,3 +1157,97 @@ The `cswap-switch` skill SHALL tell Claude to show the drawing of the queue as i
 
 - **WHEN** the user asks to see the queue
 - **THEN** Claude shows the drawing, and not a table
+
+---
+### Requirement: The time to the next look follows the distance
+
+The time from one read of cswap to the next SHALL depend on how far the account in use is from the next percentage that matters: 10 minutes when that is more than 15 points away, 2 minutes from 15 points on, and 1 minute from 5 points on. This holds for the hooks at a break and for the looks in the background. The percentages that matter are those of the week at which the queue still asks, the one at which a queue that goes on leaves the account until it has left it, and the same for its 5-hour window when that resets in more than 1 hour. A limit of the account counts for its week. In the last hour before the weekly reset only the percentage at which the account is left then counts for the week, and the one that the account has of its own for that hour, also when the queue only asks. When the usage of the account in use is not known, the time SHALL be 2 minutes. An interval that the user named for a `switch-at` SHALL hold instead: launchd keeps to it, and each of its looks reads.
+
+A look in the background that is not due SHALL end without a read, unless a switch has an open result or the end time of a `switch-at` has come. Only such a look switches without an answer. So when the stored usage has reached the percentage at which the account is left, a look SHALL be due 1 minute after the last one in the background, whoever else has read cswap meanwhile. A switch that has failed SHALL NOT make looks more frequent than that.
+
+#### Scenario: The distance to the next percentage
+
+- **WHEN** the account in use comes near a percentage that matters
+- **THEN** cswap is read more often
+
+##### Example: Three steps
+
+- **GIVEN** a queue that asks at 80%, 95% and 98%
+- **WHEN** the account in use is at 64.9%, 65%, 75%, 80%, 90% and 98%
+- **THEN** the times are 10, 2, 1, 2, 1 and 10 minutes
+
+##### Example: What counts
+
+- **GIVEN** a queue that goes on with the account at 99%, one with a limit of 53% at 50%, one at 92% of 5 hours that reset in 3 hours and in 30 minutes, and one in its last hour
+- **WHEN** the time to the next look is worked out
+- **THEN** it is 1 minute for the first three, and 10 minutes for the 5 hours that reset soon and for the last hour at 79%
+
+##### Example: Breaks
+
+- **GIVEN** a queue, and a break every minute
+- **WHEN** the account in use is at 50%, after 20 minutes at 68%, and after 30 minutes at 77%
+- **THEN** cswap is read every 10 minutes, then every 2, and then every minute
+
+##### Example: In the background
+
+- **GIVEN** a queue that goes on, whose look launchd starts every minute, sometimes 2 seconds early
+- **WHEN** the account in use is at 50%, after 10 minutes at 84%, and after 20 minutes at 94%
+- **THEN** cswap is read every 10 minutes, then every 2, and then every minute
+
+##### Example: Others read all the time
+
+- **GIVEN** a registered switch at 95%, without an interval and with one of an hour, and someone who reads cswap half a minute before each look
+- **WHEN** the account is at 97%
+- **THEN** the switch is made
+
+##### Example: After a failed switch
+
+- **GIVEN** a queue that goes on and whose switch has failed because of the 5 hours
+- **WHEN** the 5 hours have reset and the week is at 30%
+- **THEN** cswap is read every 10 minutes
+
+---
+### Requirement: A look in the background holds up nobody
+
+A look in the background SHALL read cswap without the lock of the queue, with 30 seconds for each read, also for the one after its own switch, so that a command of the user does not wait for it. When the queue that is stored has changed until the read is done, by the user or by a reading of someone else, the list SHALL NOT be used: the look SHALL end when it is not due any more, and otherwise read the accounts again with the lock and go by that. Before it switches, or ends a `switch-at` because of what the list says, it SHALL read the accounts again with the lock, and decide by that. It need not do so when the list shows that someone has switched by hand, or when the end time of the `switch-at` has come.
+
+#### Scenario: A slow background look
+
+- **WHEN** something changes while a look in the background reads cswap
+- **THEN** what has changed counts
+
+##### Example: A command of the user meanwhile
+
+- **GIVEN** a queue that goes on with a at 98%
+- **WHEN** the user pauses the queue during the read of a look
+- **THEN** the command works at once, the queue is paused, and nothing is switched
+
+##### Example: A switch by hand meanwhile
+
+- **GIVEN** the same
+- **WHEN** the user switches to c by hand right after the first read
+- **THEN** the second read finds it, the queue is paused, and nothing is switched
+
+##### Example: A switch of the user meanwhile
+
+- **GIVEN** a queue that goes on with a at 90%
+- **WHEN** the user switches to c with the queue during the read of a look
+- **THEN** the queue goes on with c, and does not say that someone switched by hand
+
+##### Example: Another reading meanwhile
+
+- **GIVEN** a queue that goes on with a at 98%
+- **WHEN** a hook reads cswap and stores the usage during the read of a look
+- **THEN** the look reads again and switches to b; it does not when the week of a has ended meanwhile
+
+##### Example: A login meanwhile
+
+- **GIVEN** b needs a login, and the user was reminded of it
+- **WHEN** the user signs in to b and a hook stores that during the read of a look
+- **THEN** b stays signed in, and no reminder comes
+
+##### Example: The target is back
+
+- **GIVEN** a registered switch from a to b, a at 96%, and a list without b
+- **WHEN** b is in cswap again right after that read
+- **THEN** the switch is made

@@ -40,12 +40,12 @@ extension QueueSwitch {
             queue.limits = (try? store.readLimits().get().accounts) ?? []
 
             // The first look here, so that it is known at once whether the switch was due already.
-            queue = advance(queue, before: nil, accounts)
+            queue = advance(queue, before: nil, accounts, reader: reader)
             // Only a switch that was made leaves one account. Otherwise nothing has changed, and `undo` is for the change before.
             if queue.state == .ended { return SwitchAtOutcome(exit: .switched, line: "ended at once: \(queue.stopped?.text ?? "")" + (queue.accounts.count == 1 ? forgetLastChange() : "")) }
             // The file of an ended queue can still be there.
             guard store.queue?.edition == queue.edition else { return SwitchAtOutcome(exit: .agentFailed, line: "nothing is registered, because the switch cannot be stored") }
-            if let error = agent.register(every: options.interval) {
+            if let error = agent.register(every: options.interval ?? QueueAgent.interval) {
                 let tried = queue.attempt.map { attempt in
                     let name = queue.name(attempt.to)
                     return attempt.failed.map { "the switch to \(name) failed: \($0)" } ?? QueueText.tried(attempt, name)
@@ -53,7 +53,7 @@ extension QueueSwitch {
                 let left = store.remove() ? nil : "it is still stored, so end it with `switch-at --cancel`"
                 return SwitchAtOutcome(exit: .agentFailed, line: [error, tried, left].compactMap(\.self).joined(separator: "; "))
             }
-            return SwitchAtOutcome(exit: .switched, line: "registered: " + SwitchAt.announcement(options.with(interval: max(options.interval, QueueAgent.shortest)), options.until ?? now()) + forgetLastChange())
+            return SwitchAtOutcome(exit: .switched, line: "registered: " + SwitchAt.announcement(options.with(interval: options.interval.map { max($0, QueueAgent.shortest) }), options.until ?? now()) + forgetLastChange())
         } ?? Self.busy
     }
 

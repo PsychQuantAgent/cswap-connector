@@ -58,8 +58,12 @@ public struct QueueSwitch: Sendable {
         let (next, made) = queue.noting(accounts, now, line: line)
         guard let made else { return (next, nil) }
         if let line, line.confirmed == nil { store.put(line.worked(now), inPlaceOf: line) }
-        return (next, announce(SwitchNotice(from: queue.name(made.from), to: next.name(made.to), why: made.why, toUsed: made.toUsed, at: made.at, limits: made.limits,
-                                            fromAccount: made.from, toAccount: made.to)))
+        return (next, tell(made, queue, next))
+    }
+
+    private func tell(_ made: Queue.Attempt, _ queue: Queue, _ next: Queue) -> String? {
+        announce(SwitchNotice(from: queue.name(made.from), to: next.name(made.to), why: made.why, toUsed: made.toUsed, at: made.at, limits: made.limits,
+                              fromAccount: made.from, toAccount: made.to))
     }
 
     /// Stores the queue and keeps its job up to date. Not from the job itself, which would end before it is there again,
@@ -145,7 +149,7 @@ public struct QueueSwitch: Sendable {
                 commit(queue, before: stored)
                 return refusal
             case .success(let id):
-                let (next, outcome) = carryOut(queue, before: stored, accounts, to: id, why: "the user agreed to it", by: .answer)
+                let (next, outcome) = carryOut(queue, before: stored, accounts, to: id, why: "the user agreed to it", by: .answer, reader: reader)
                 refresh(next)
                 return outcome
             }
@@ -156,19 +160,18 @@ public struct QueueSwitch: Sendable {
         SwitchAtOutcome(exit: .cannotRead, line: "the queue is paused, because \(why). Nothing is switched. `queue stop` sets that file aside, and then a new queue can be set")
     }
 
-    private func carryOut(_ queue: Queue, before: Queue?, _ accounts: [Account], to id: AccountID, why: String, by: SwitchRecord.Origin) -> (queue: Queue, outcome: SwitchAtOutcome) {
+    private func carryOut(_ queue: Queue, before: Queue?, _ accounts: [Account], to id: AccountID, why: String, by: SwitchRecord.Origin, reader: Reader) -> (queue: Queue, outcome: SwitchAtOutcome) {
         var next = queue
         let time = now(), name = queue.name(id)
         let attempt = Queue.Attempt(
             from: queue.inUse, to: id, at: time, why: why, by: by, toUsed: UsageReading(accounts.one(id), now: time).text,
             limits: LimitErrors.resets(of: accounts.one(queue.inUse), now: time))
         next.attempt = attempt
-        // The one before has not worked until now, or it would be in use.
-        let line = SwitchRecord(attempt), previous = store.line(of: queue.attempt)
-        next.switches.removeAll { $0 == previous?.at }
+        // The line of one before it stays, when nobody knows its result: it counts.
+        let line = SwitchRecord(attempt)
         // Without both on disk, a crash would make the queue take its own switch for one by hand.
         if let error = record(next, before: before) { return (queue, SwitchAtOutcome(exit: .agentFailed, line: "nothing was switched: \(error)")) }
-        if let error = store.put(line, inPlaceOf: previous) {
+        if let error = store.put(line) {
             record(queue, before: next)
             return (queue, SwitchAtOutcome(exit: .agentFailed, line: "nothing was switched: \(store.history.path) cannot be written: \(error)"))
         }
@@ -200,17 +203,32 @@ public struct QueueSwitch: Sendable {
 
     /// One look that launchd starts. Returns whether the job has nothing to do any more.
     public func step() -> Bool {
-        store.withLock(waiting: Self.wait) { () -> Bool in
+        let seen = store.queue.flatMap { $0.needsAgent && $0.state == .running ? $0 : nil }
+        if let seen, !seen.isStepDue(now() + LookTimes.tolerance) { return false }
+        // It can take long, and a command of the user must not wait for it. So it is without the lock.
+        let accounts = seen.map { _ in (try? reader.inBackground.accounts().get()) ?? [] }
+        return store.withLock(waiting: Self.wait) { () -> Bool in
             guard let queue = store.queue, queue.needsAgent else { return true }
-            guard queue.state == .running else { return false }
-            return !advance(queue, before: queue).needsAgent
+            guard queue.state == .running, let accounts else { return false }
+            let reader = reader.inBackground
+            if queue == seen { return !advance(queue, before: queue, accounts, isFromBefore: true, reader: reader).needsAgent }
+            // What someone has stored meanwhile can be newer than the list, so that is not used.
+            guard queue.isStepDue(now() + LookTimes.tolerance) else { return false }
+            return !advance(queue, before: queue, (try? reader.accounts().get()) ?? [], reader: reader).needsAgent
         } ?? (store.queue?.needsAgent != true)
     }
 
-    /// Reads cswap, and switches when it is due.
-    func advance(_ stored: Queue, before: Queue?, _ first: [Account]? = nil) -> Queue {
-        var accounts = first ?? (try? reader.accounts().get()) ?? []
+    /// Brings the queue up to date with this list, and switches when it is due.
+    /// `isFromBefore`: it was read without the lock, so it is read again before a switch or an end.
+    func advance(_ stored: Queue, before: Queue?, _ first: [Account], isFromBefore: Bool = false, reader: Reader) -> Queue {
+        var accounts = first, isFromBefore = isFromBefore
         var queue = accounts.isEmpty ? stored : look(stored, accounts, now()).queue
+        if !accounts.isEmpty { queue.lookedAt = now() }
+        func readAgain() {
+            isFromBefore = false
+            accounts = (try? reader.accounts().get()) ?? []
+            if !accounts.isEmpty { queue = look(queue, accounts, now()).queue }
+        }
         if queue.due(accounts, now()) == .logs {
             let time = now()
             if let found = LimitErrorSearch(folder: logs).look(since: queue.countsErrorsFrom, now: time) {
@@ -218,15 +236,25 @@ public struct QueueSwitch: Sendable {
                 queue.logsReadAt = time
             }
             // That can take seconds, in which someone can switch by hand. Without a new list there is no switch in this look.
-            if !queue.limitErrors.isEmpty {
-                accounts = (try? reader.accounts().get()) ?? []
-                if !accounts.isEmpty { queue = look(queue, accounts, now()).queue }
+            if !queue.limitErrors.isEmpty { readAgain() }
+        }
+        // The end time of a `switch-at` does not depend on the list.
+        if isFromBefore, queue.until.map({ now() < $0 }) ?? true {
+            switch queue.due(accounts, now()) {
+            case .switchTo, .end: readAgain()
+            case .nothing, .logs: break
             }
         }
         switch queue.due(accounts, now()) {
         case .nothing, .logs: break
-        case .end(let text): queue.stop(text, now())
-        case .switchTo(let id, let why): return carryOut(queue, before: before, accounts, to: id, why: why, by: .queue).queue
+        case .end(let text):
+            if let attempt = queue.attempt, let at = store.line(of: attempt)?.confirmed {
+                _ = tell(attempt, queue, queue)
+                queue.stop(QueueText.reported(queue.name(attempt.to), at), now())
+            } else {
+                queue.stop(text, now())
+            }
+        case .switchTo(let id, let why): return carryOut(queue, before: before, accounts, to: id, why: why, by: .queue, reader: reader).queue
         }
         record(queue, before: before)
         return queue
@@ -286,6 +314,7 @@ extension Queue {
         func no(_ why: String) -> SwitchAtOutcome { Self.no(why) }
         let name = name(entry.id)
         if entry.known == false { return no("\(name) is not in cswap any more") }
+        if entry.needsLogin == true { return no("\(name) has to be signed in again: \(QueueText.signIn(entry.id, self)) \(QueueText.inTerminal)") }
         guard let used = entry.used, entry.used7d != nil else { return no("the usage of \(name) is unknown now") }
         guard used < LeaveRule.full else { return no("\(name) has used \(AccountsBlock.formatPercent(used))") }
         // Below that the user's own choice counts, unless the queue would undo it by itself.

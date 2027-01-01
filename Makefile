@@ -8,7 +8,7 @@
 NAME := cswap-connector
 NOTARY_PROFILE ?= che-mcps-notary
 
-.PHONY: test build-universal sign notarize checksum release-signed
+.PHONY: test build-universal test-universal sign notarize checksum release-signed
 
 test:
 	swift test
@@ -19,8 +19,15 @@ build-universal:
 	cp "$$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)/$(NAME)" dist/$(NAME)
 	cp plugins/$(NAME)/THIRD-PARTY-NOTICES.md dist/
 	lipo -archs dist/$(NAME)
+	# Half of the program is symbols that only a debugger reads.
+	strip -rSTx dist/$(NAME)
 
-sign: build-universal
+# The tests that start the program, with the one that is released.
+test-universal: build-universal
+	codesign --force --sign - dist/$(NAME)
+	CSWAP_TEST_PROGRAM="$(CURDIR)/dist/$(NAME)" swift test --filter 'MCPTests|SwitchAtCLITests|WrapperTests|WrapperInstallTests|SessionContextTests|QueueDialogTests|HookPrivacyTests'
+
+sign: build-universal test-universal
 	@test -n "$(DEVELOPER_ID)" || { echo "DEVELOPER_ID is required" >&2; exit 2; }
 	codesign --force --options runtime --timestamp --sign "$(DEVELOPER_ID)" dist/$(NAME)
 	codesign --verify --deep --strict dist/$(NAME)

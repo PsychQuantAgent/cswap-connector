@@ -78,9 +78,10 @@ struct QueueHookTests {
         #expect(h.reads == 0)
         h.readable = true
         h.used[a] = 95
-        h.pass(minutes: 9)
+        // 95% is 14 points away then.
+        h.pass(minutes: 1.9)
         #expect(h.breakLine() == nil && h.reads == 0)
-        h.pass(minutes: 1)
+        h.pass(minutes: 0.1)
         #expect(h.breakLine()?.contains("has used 95% of its week") == true)
         #expect(h.reads == 1)
     }

@@ -58,15 +58,19 @@ public struct QueueAskHook: Sendable {
         case .unreadable(let why): return store.claimNextLook() ? .unreadable(why) : nil
         case .queue(let queue): stored = queue
         }
-        var next = stored
+        var next = stored, hasFailed = false
         // What is waiting to be told needs no reading, and neither does a question right after someone else has read.
         // But after a switch with an open result it is not known which account is in use.
-        if next.untold == nil, !stored.isFresh(time) || store.isOpen(stored, time) {
-            guard case .success(let accounts) = queue.reader.accounts() else {
+        if next.untold == nil, !stored.isFresh(time) || stored.isLookDue(time) || store.isOpen(stored, time) {
+            if case .success(let accounts) = queue.reader.accounts() {
+                next = queue.look(stored, accounts, time).queue
+            } else {
+                hasFailed = true
                 store.setNextLook(time + Queue.lookEvery)
-                return nil
+                // What is stored can still be a reason to ask.
+                var copy = stored
+                guard stored.isFresh(time), !store.isOpen(stored, time), copy.ask(time) != nil else { return nil }
             }
-            next = queue.look(stored, accounts, time).queue
         }
         let line: Line?
         if let untold = next.untold {
@@ -74,9 +78,12 @@ public struct QueueAskHook: Sendable {
             next.markTold()
         } else {
             let rule = next.rules.goOnWithoutAnswer ? next.leavesAt(time) : nil
-            line = next.ask(time).map { .question($0, goesOnAt: rule) } ?? next.tellStuck(time).map { .said($0) }
+            line = next.ask(time).map { .question($0, goesOnAt: rule) } ?? (next.tellStuck(time) ?? next.remindOfLogins(time)).map { .said($0) }
         }
-        return queue.commit(next, before: stored) == nil ? line : nil
+        let error = queue.commit(next, before: stored)
+        // The stored usage can ask for an earlier one.
+        if hasFailed { store.setNextLook(time + Queue.lookEvery) }
+        return error == nil ? line : nil
     }
 }
 
@@ -121,9 +128,8 @@ public struct QueueHints: Sendable {
     /// UserPromptSubmit: once, in the session that showed it, if it is still open. It waits for a prompt that can be the user's.
     func forPrompt(_ session: String?, prompt: String? = nil) -> String? {
         guard let session, PromptOrigin(prompt) == .user else { return nil }
-        let url = file(session)
-        guard let shown = try? String(contentsOf: url, encoding: .utf8).split(separator: " ").map(String.init) else { return nil }
-        unlink(url.path)
+        guard let data = claimFile(file(session)) else { return nil }
+        let shown = String(decoding: data, as: UTF8.self).split(separator: " ").map(String.init)
         guard let queue = store.queue, shown.count == 3, let time = AccountsBlock.parseDate(shown[2]) else { return nil }
         func isShown(_ topic: Topic, _ date: Date) -> Bool { [topic.rawValue, SwitchAt.timestamp(date)] == shown.prefix(2) }
 
@@ -149,7 +155,12 @@ public struct QueueHints: Sendable {
         case .unreadable(let why): return "cswap queue: it is paused, because \(why). Nothing is switched."
         case .queue(let queue):
             guard queue.state != .ended else { return nil }
-            if queue.isSingleSwitch { return "cswap queue: a switch \(queue.singleText) is waiting, set up with `switch-at`." }
+            if queue.isSingleSwitch { 
+                let waits = queue.accounts.first { !queue.isInUse($0) && $0.needsLogin == true }.map {
+                    " \(queue.name($0.id)) has to be signed in again before that. Tell the user to run \(QueueText.signIn($0.id, queue)) \(QueueText.inTerminal)."
+                }
+                return "cswap queue: a switch \(queue.singleText) is waiting, set up with `switch-at`.\(waits ?? "")"
+            }
             var text = "cswap queue: \(queue.accounts.map { queue.name($0.id) + (queue.isInUse($0) ? " (in use)" : "") }.joined(separator: ", "))."
             if let next = queue.next(now) { text += " Next is \(queue.name(next.id))." }
             if queue.state == .paused { text += " It is paused, because \(queue.stopped?.text ?? "it was stopped").\(agreed("going on", QueueText.howTo("resume", "`queue resume`", queue) + ".", queue))" }
@@ -166,9 +177,11 @@ public struct QueueHints: Sendable {
     }
 
     /// StopFailure: the next account of the queue, or nil when cswap's own choice is to be proposed.
-    func afterLimit(_ reader: Reader, _ now: Date) -> (number: Int, name: String, text: String, isProposal: Bool)? {
+    /// `listed` gets what was read, if anything was.
+    func afterLimit(_ reader: Reader, _ now: Date, listed: ([Account]) -> Void = { _ in }) -> (number: Int, name: String, text: String, isProposal: Bool)? {
         guard let stored = store.queue, stored.state == .running else { return nil }
         let accounts = (try? reader.accounts().get()) ?? []
+        listed(accounts)
         let queue = accounts.isEmpty ? stored : stored.noting(accounts, now, line: store.line(of: stored.attempt)).queue
         guard queue.state == .running else { return nil }
         guard let id = queue.next(now)?.id else {
@@ -186,17 +199,15 @@ public struct QueueHints: Sendable {
 
     /// StopFailure, for cswap's own choice: what Claude is told in its place when the user keeps this account back, or nil.
     /// A limit and a skip belong to the account, so they count without a running queue too.
-    func keptBack(_ target: AccountRef, _ reader: Reader, _ now: Date) -> String? {
-        let limits: [AccountLimits.Entry], accounts: [Account], name: String, why: String
+    /// `accounts` is empty when cswap cannot be read.
+    func keptBack(_ target: AccountRef, _ accounts: [Account], _ now: Date) -> String? {
+        let limits: [AccountLimits.Entry], name: String, why: String
         switch store.readLimits() {
         case .failure(let error): return instead(of: "account \(target.number) (\(target.email))", "what the user has set for single accounts is not known: \(error.why)", nil)
         case .success(let stored): limits = stored.accounts
         }
         guard limits.contains(where: { $0.account.email == target.email }) else { return nil }
-        accounts = (try? reader.accounts().get()) ?? []
-        let queue = store.queue.map { accounts.isEmpty ? $0 : $0.noting(accounts, now, line: store.line(of: $0.attempt)).queue }
-        // A queue can know a reset that cswap does not report at this moment.
-        let holding = limits.current(accounts, queue, now)
+        let queue = queue(accounts, now), holding = limits.current(accounts, queue, now)
         if accounts.isEmpty {
             // Without the usage and the resets it cannot be known, and the user has set something for this address.
             guard holding.contains(where: { $0.account.email == target.email && ($0.isSkipped || [$0.week, $0.always].contains { $0.map { $0.usual < LeaveRule.limit } ?? false }) }) else { return nil }
@@ -210,6 +221,18 @@ public struct QueueHints: Sendable {
             (name, why) = (AccountNames(accounts).name(account.id), "the user keeps it back (\(reason))")
         }
         return instead(of: name, why, queue.flatMap { $0.state == .paused ? $0 : nil })
+    }
+
+    /// What the user has set and what holds now, or nil when it cannot be read.
+    func settings(_ accounts: [Account], _ now: Date) -> AccountChoice.Settings? {
+        guard let stored = try? store.readLimits().get() else { return nil }
+        let queue = queue(accounts, now), counts = queue.map { $0.state != .ended && !$0.isSingleSwitch } ?? false
+        return .init(limits: stored.accounts.current(accounts, queue, now), rules: counts ? queue!.rules : Queue.Rules())
+    }
+
+    /// The queue as of now. It can know a reset that cswap does not report at this moment.
+    private func queue(_ accounts: [Account], _ now: Date) -> Queue? {
+        store.queue.map { accounts.isEmpty ? $0 : $0.noting(accounts, now, line: store.line(of: $0.attempt)).queue }
     }
 
     private func instead(of name: String, _ why: String, _ paused: Queue?) -> String {

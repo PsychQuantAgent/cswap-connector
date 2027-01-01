@@ -94,6 +94,7 @@ The reader SHALL map each failure to exactly one message and SHALL NOT raise or 
 | cswap prints `{"schemaVersion":1,"error":{"message":"lock busy"}}` and exits 1 | `cswap error: lock busy` |
 | cswap exits 1 with no parsable JSON | `cswap error: exit code 1` |
 | cswap does not finish within 5 seconds | `cswap did not answer within 5 s` |
+| the same for a read in the background within 30 seconds | `cswap did not answer within 30 s` |
 | platform is not macOS | `unsupported platform` |
 
 ##### Example: a line break in cswap's message
@@ -102,23 +103,10 @@ The reader SHALL map each failure to exactly one message and SHALL NOT raise or 
 - **WHEN** the reader maps the failure
 - **THEN** the message is `cswap error: first second`
 
-
-<!-- @trace
-source: idd-3-fix1
-updated: 2026-12-21
-code:
-  - Sources/CswapCore/Models.swift
-  - Sources/CswapCore/Reader.swift
-  - Sources/CswapCore/Settings.swift
-  - Tests/CswapCoreTests/ReaderTests.swift
-  - Tests/CswapCoreTests/SettingsTests.swift
-  - Tests/CswapCoreTests/SkillTests.swift
--->
-
 ---
 ### Requirement: Reader bounds every cswap call by a timeout
 
-The reader SHALL terminate a cswap process that has not exited within 5 seconds and SHALL report the timeout failure. It MUST NOT leave the child process running after it returns.
+The reader SHALL terminate a cswap process that has not exited within 5 seconds, or within 30 seconds for a read that neither a session nor a user waits for, and SHALL report the timeout failure. Such reads are the looks of the queue in the background and those of `switch-at` in a terminal after its first one. The look with which `switch-at --background` registers a switch is not one of them, also when it switches at once, because the user waits for it. It MUST NOT leave the child process running after it returns.
 
 #### Scenario: Slow cswap is terminated
 
@@ -131,17 +119,28 @@ The reader SHALL terminate a cswap process that has not exited within 5 seconds 
 - **WHEN** it is run
 - **THEN** the call ends with a timeout in under 4 seconds and the child process no longer exists
 
+#### Scenario: A busy Mac
 
-<!-- @trace
-source: idd-3-examples-for-existing-tests
-updated: 2026-12-21
-code:
-  - Tests/CswapCoreTests/MCPTests.swift
-  - Tests/CswapCoreTests/RateLimitTests.swift
-  - Tests/CswapCoreTests/ReaderTests.swift
-  - Tests/CswapCoreTests/SessionContextTests.swift
-  - plugins/cswap-connector/skills/cswap-switch/SKILL.md
--->
+- **WHEN** a look in the background reads cswap
+- **THEN** cswap has 30 seconds
+
+##### Example: 30 seconds for a look
+
+- **GIVEN** a cswap that does not answer
+- **WHEN** it is read for a hook, and then in the background
+- **THEN** the limits are 5 and 30 seconds, and each message names its own
+
+##### Example: The result of a switch
+
+- **GIVEN** a queue that goes on with the account in use at 98%
+- **WHEN** a look in the background switches
+- **THEN** each of its three reads has 30 seconds
+
+##### Example: Due when it is registered
+
+- **GIVEN** a at 99%
+- **WHEN** the user registers a switch from a at 95%, and it is made at once
+- **THEN** each read has 5 seconds
 
 ---
 ### Requirement: Reader decodes the dry-run outcome
@@ -195,7 +194,7 @@ code:
 ---
 ### Requirement: Reader decodes the switch settings
 
-For `cswap config list --json`, the reader SHALL return the entries whose key starts with `autoswitch.`, in cswap's order, each with its key, its value unchanged, and whether it is set. The value SHALL be accepted as any JSON type, including null. An integer that fits in 64 bits SHALL be returned exactly, any other number as a double, and a number outside the range of a double as the text `(unreadable)`. An entry with another key SHALL be skipped before its value is read. The reader MUST NOT return the payload's `path`, its `unrecognized` list, or any other key. When the payload has no readable `settings` array, the reader SHALL return the failure `cswap error: output had no settings`. The schema, timeout and failure rules of the other invocations SHALL apply.
+For `cswap config list --json`, the reader SHALL return the entries whose key starts with `autoswitch.`, in cswap's order, each with its key, its value unchanged, and whether it is set. The value SHALL be accepted as any JSON type, including null. An integer that fits in 64 bits, with or without a sign, SHALL be returned exactly, any other number as a double, and a number outside the range of a double as the text `(unreadable)`; this also holds for the own threshold of an account. Of two keys of an object that are the same text in different Unicode forms, one MAY be lost: no setting of cswap has such keys. An entry with another key SHALL be skipped before its value is read. The reader MUST NOT return the payload's `path`, its `unrecognized` list, or any other key. When the payload has no readable `settings` array, the reader SHALL return the failure `cswap error: output had no settings`. The schema, timeout and failure rules of the other invocations SHALL apply.
 
 #### Scenario: Only the switch settings are returned
 
@@ -232,18 +231,11 @@ For `cswap config list --json`, the reader SHALL return the entries whose key st
 - **WHEN** the reader decodes the payload
 - **THEN** it returns only `autoswitch.threshold` with the value 80
 
+##### Example: Large integers
 
-<!-- @trace
-source: idd-3-fix1
-updated: 2026-12-21
-code:
-  - Sources/CswapCore/Models.swift
-  - Sources/CswapCore/Reader.swift
-  - Sources/CswapCore/Settings.swift
-  - Tests/CswapCoreTests/ReaderTests.swift
-  - Tests/CswapCoreTests/SettingsTests.swift
-  - Tests/CswapCoreTests/SkillTests.swift
--->
+- **GIVEN** a setting with the value 18446744073709551615
+- **WHEN** the settings are read
+- **THEN** the value is the same integer
 
 ---
 ### Requirement: Reader decodes each account's own switch settings

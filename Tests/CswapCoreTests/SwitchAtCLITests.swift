@@ -224,6 +224,18 @@ struct WrapperTests {
         #expect(result.err == "cswap-connector: CSWAP_CONNECTOR_BIN is not executable\n")
     }
 
+    // spectra-scenario: switch-at / Binary cannot be installed / An override that cannot be started
+    @Test(arguments: [("switch-at", Int32(7)), ("queue", 7), ("plan-rules", 7), ("queue-ask", 0), ("stop-failure", 0), ("pending-hint", 0)])
+    func `An override that cannot be started is reported`(subcommand: String, code: Int32) throws {
+        // Marked as a program, but no processor of this Mac can run it.
+        let file = temporaryDirectory().appendingPathComponent("broken")
+        try Data([0xcf, 0xfa, 0xed, 0xfe, 0, 0, 0, 0] + [UInt8](repeating: 0, count: 64)).write(to: file)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: file.path)
+        let result = try run(subcommand, environment: ["CSWAP_CONNECTOR_BIN": file.path])
+        #expect(result.code == code, "\(result)")
+        #expect(code == 0 || result.err.hasSuffix("cswap-connector: CSWAP_CONNECTOR_BIN could not be started\n"), "\(result)")
+    }
+
     @Test func `The binary's exit code is passed on`() throws {
         let result = try run("switch-at", environment: ["CSWAP_CONNECTOR_BIN": MCPTests.binary.path])
         #expect(result.code == 2)

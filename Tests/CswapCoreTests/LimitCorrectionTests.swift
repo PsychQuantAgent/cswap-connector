@@ -123,7 +123,7 @@ struct LimitCorrectionTests {
         h.program = "/data/versions/0.9.0/cswap-connector"
         let before = h.launchctl.changes.count
         h.used[a] = 99
-        #expect(!h.subject.step() && h.active == b)
+        #expect(!h.stepNow() && h.active == b)
         #expect(h.launchctl.changes.count == before && h.agent.isRegistered)
         // The next session start does it.
         h.subject.refreshAgent()

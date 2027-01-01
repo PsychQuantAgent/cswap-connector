@@ -20,7 +20,7 @@ struct SwitchAtTests {
     @Test func `The switch gets a longer time limit than a read`() {
         let h = SwitchAtHarness(ScriptedCswap([.result(0, usage(99)), .result(0, usage(99)), .result(0, usage(99, active: to))]))
         _ = h.run()
-        #expect(h.cswap.timeouts == [5, 5, 120, 5])
+        #expect(h.cswap.timeouts == [5, 30, 120, 30])
     }
 
     @Test func `Target full`() {
@@ -140,7 +140,7 @@ struct SwitchAtTests {
             [.result(0, usage(99)), .result(0, usage(99)), .failure(.timedOut), .result(0, usage(99, active: to))], onSwitch: [.failure(.timedOut)]))
         #expect(h.run().exit == .switched)
         #expect(h.cswap.switches.count == 1)
-        #expect(h.lines.contains("switch attempt failed: no reading, cswap did not answer within 5 s (cswap: no answer within 120 s); trying again"))
+        #expect(h.lines.contains("switch attempt failed: no reading, cswap did not answer within 30 s (cswap: no answer within 120 s); trying again"))
     }
 
     @Test func `cswap's own success report is not enough`() {

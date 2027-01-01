@@ -58,6 +58,7 @@ struct QueueStepTests {
         _ = h.subject.step()
         #expect(h.switches.isEmpty)
         h.stop(a)
+        h.pass(minutes: 1)
         _ = h.subject.step()
         #expect(h.switches == [b])
     }
@@ -86,7 +87,7 @@ struct QueueStepTests {
         #expect(h.agent.isRegistered && h.launchctl.loaded)
         let plist = try #require(PropertyListSerialization.propertyList(from: Data(contentsOf: h.agent.plistURL), format: nil) as? [String: Any])
         #expect(plist["ProgramArguments"] as? [String] == [h.program, "queue-step"])
-        #expect(plist["StartInterval"] as? Int == 120)
+        #expect(plist["StartInterval"] as? Int == 60)
         #expect(plist["KeepAlive"] == nil && plist["RunAtLoad"] == nil)
         // On a busy Mac, `Background` made `cswap list` take 12 seconds instead of half a second, so every look timed out.
         #expect(plist["ProcessType"] == nil)
@@ -128,7 +129,7 @@ struct QueueStepTests {
             h.used[next] = 5
             _ = h.subject.step()
             #expect(h.active == next)
-            h.pass(minutes: 4)
+            h.pass(minutes: 11)
         }
         h.used[a] = 99
         h.used[b] = 5

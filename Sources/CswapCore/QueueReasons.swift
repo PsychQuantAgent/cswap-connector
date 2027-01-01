@@ -33,7 +33,7 @@ extension Queue {
             if five { accounts[index].asked5h = current.resets5hAt }
         }
         for (entry, points) in expiring { index(of: entry.id).map { accounts[$0].asked.formUnion(points) } }
-        let question = Question(at: now, to: to.id, text: text, about: week ? .week : five ? .fiveHours : .expiry)
+        let question = Question(at: now, to: to.id, text: text + QueueText.loginEnds(to, self, now), about: week ? .week : five ? .fiveHours : .expiry)
         self.question = question
         return question
     }
@@ -127,7 +127,7 @@ extension Queue {
         let to = accounts.first { !isInUse($0) }?.id ?? inUse
         let last = list.isEmpty ? nil : SwitchDecision.decide(accounts: list, from: inUse, to: to, at: rules.leave, limits: limits, errors: limitErrors, until: .distantFuture, now: now)
         return SwitchDecision.overdue(until, last, from: name(inUse), to: name(to), at: rules.leave,
-                                      because: earliestSwitch.flatMap { $0 > now ? QueueText.tooEarly($0) : nil })
+                                      because: earliestSwitch.flatMap { $0 > now ? QueueText.tooEarly($0) : nil }, needsLogin: Login(list.one(to), now) == .expired)
     }
 
     static let betweenSwitches: TimeInterval = 180
