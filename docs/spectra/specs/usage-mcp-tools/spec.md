@@ -36,7 +36,7 @@ code:
 ---
 ### Requirement: cswap_switch_preview reports cswap's own choice
 
-`cswap_switch_preview` SHALL return the reader's dry-run outcome, except for the account of a `switch` result with a small plan, for which the capability `switch-proposal` decides. For that it SHALL read the accounts too; a failure of that read SHALL NOT be a failure of the tool. A `switch` result SHALL name the account with its number and email address, and SHALL end with the commands `cswap switch <number>` and `cswap run <number>`, and with the sentence `Switching happens only after the user agrees.` The number is used because two accounts can have the same email address.
+`cswap_switch_preview` SHALL return the reader's dry-run outcome, except for the account of a `switch` result with a small plan, for which the capability `switch-proposal` decides. For that it SHALL read the accounts too; a failure of that read SHALL NOT be a failure of the tool. Both reads together SHALL take no more than the time that the hook after a rate limit has for its reads. A `switch` result SHALL name the account with its number and email address, and SHALL end with the commands `cswap switch <number>` and `cswap run <number>`, and with the sentence `Switching happens only after the user agrees.` The number is used because two accounts can have the same email address.
 
 #### Scenario: Preview proposes without switching
 
@@ -55,10 +55,16 @@ code:
 - **WHEN** `cswap_switch_preview` is called
 - **THEN** the result is no error and names account 2
 
+##### Example: A slow cswap
+
+- **GIVEN** a cswap that needs 1.3 seconds for the dry run
+- **WHEN** `cswap_switch_preview` is called
+- **THEN** the read of the accounts gets only the rest of the 6 seconds
+
 ---
 ### Requirement: Tool failures are reported as tool errors
 
-On a reader failure, `cswap_usage`, `cswap_switch_preview` and `cswap_settings` SHALL each return a result with `isError` true whose text is `cswap-connector: <reader message>`, and the server SHALL keep running. When a tool needs more than one cswap call and one of them fails, the result SHALL hold only that failure and no data from another call, and no further call SHALL be made after a failed one.
+On a reader failure, `cswap_usage`, `cswap_switch_preview` and `cswap_settings` SHALL each return a result with `isError` true whose text is `cswap-connector: <reader message>`, and the server SHALL keep running. When a tool needs more than one cswap call and one of them fails, other than the read of the accounts in `cswap_switch_preview`, the result SHALL hold only that failure and no data from another call, and no further call SHALL be made after a failed one.
 
 #### Scenario: Schema mismatch during a session
 
