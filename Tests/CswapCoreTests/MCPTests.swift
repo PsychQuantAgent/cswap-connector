@@ -136,9 +136,9 @@ final class MCPTests {
         #expect(text.contains("cswap switch 2"))
         #expect(text.contains("cswap run 2"))
         #expect(text.hasSuffix("Switching happens only after the user agrees."))
-        // The only cswap call was the dry run: nothing that could switch accounts.
+        // The dry run, and the list for the plans: nothing that could switch accounts.
         let calls = try String(contentsOf: callLog, encoding: .utf8).split(separator: "\n").map(String.init)
-        #expect(calls == [Reader.dryRunArguments.joined(separator: " ")])
+        #expect(calls == [Reader.dryRunArguments.joined(separator: " "), "list --json"])
     }
 
     @Test func `Preview failure is a tool error`() throws {

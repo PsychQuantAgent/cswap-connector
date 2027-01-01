@@ -21,7 +21,7 @@ public enum UsageTools {
     public static let usageDescription =
         "List every cswap account with its active marker, plan, and 5-hour / 7-day / per-model usage and reset times, and an estimate of when the active one reaches 100%. Read-only."
     public static let previewDescription =
-        "Preview which account cswap's own auto-switch strategy would move to right now, without switching. Read-only; the user decides."
+        "Preview which account cswap's own auto-switch strategy would move to right now, without switching. When that account has a small plan (Pro, Team, Free) and one with a larger plan can be used, that one is named instead, with the reason. Read-only; the user decides."
     public static let settingsDescription =
         "Show cswap's auto-switch settings (switch thresholds, strategy, models), each account's own threshold, and which accounts are disabled. Values are as cswap reports them; it does not say which line applies to an account or whether auto-switch is running. Read-only."
 
@@ -35,12 +35,16 @@ public enum UsageTools {
         }
     }
 
-    public static func preview(reader: Reader) -> ToolOutput {
+    /// `hints` know what the user has set for single accounts. Without them cswap's choice is passed on as it is.
+    public static func preview(reader: Reader, hints: QueueHints? = nil, now: Date = Date()) -> ToolOutput {
         switch reader.switchPreview() {
         case .failure(let failure):
             return ToolOutput(texts: [failOpenLine(failure)], isError: true)
         case .success(.switchTo(let target, let trigger)):
-            return ToolOutput(texts: ["switch\n" + ProposalText.render(target, trigger: trigger)], isError: false)
+            // When the accounts cannot be read, cswap's own choice is still an answer.
+            let accounts = (try? reader.accounts().get()) ?? []
+            let choice = AccountChoice.between(target, and: accounts, limits: hints?.limits(accounts, now), now)
+            return ToolOutput(texts: ["switch\n" + choice.text(trigger: trigger)], isError: false)
         case .success(.noSwitch(let reason)):
             return ToolOutput(texts: ["no-switch: cswap would stay on the current account (\(reason))."], isError: false)
         case .success(.blocked):

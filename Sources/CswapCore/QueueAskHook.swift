@@ -186,17 +186,15 @@ public struct QueueHints: Sendable {
 
     /// StopFailure, for cswap's own choice: what Claude is told in its place when the user keeps this account back, or nil.
     /// A limit and a skip belong to the account, so they count without a running queue too.
-    func keptBack(_ target: AccountRef, _ reader: Reader, _ now: Date) -> String? {
-        let limits: [AccountLimits.Entry], accounts: [Account], name: String, why: String
+    /// `accounts` is empty when cswap cannot be read.
+    func keptBack(_ target: AccountRef, _ accounts: [Account], _ now: Date) -> String? {
+        let limits: [AccountLimits.Entry], name: String, why: String
         switch store.readLimits() {
         case .failure(let error): return instead(of: "account \(target.number) (\(target.email))", "what the user has set for single accounts is not known: \(error.why)", nil)
         case .success(let stored): limits = stored.accounts
         }
         guard limits.contains(where: { $0.account.email == target.email }) else { return nil }
-        accounts = (try? reader.accounts().get()) ?? []
-        let queue = store.queue.map { accounts.isEmpty ? $0 : $0.noting(accounts, now, line: store.line(of: $0.attempt)).queue }
-        // A queue can know a reset that cswap does not report at this moment.
-        let holding = limits.current(accounts, queue, now)
+        let queue = queue(accounts, now), holding = limits.current(accounts, queue, now)
         if accounts.isEmpty {
             // Without the usage and the resets it cannot be known, and the user has set something for this address.
             guard holding.contains(where: { $0.account.email == target.email && ($0.isSkipped || [$0.week, $0.always].contains { $0.map { $0.usual < LeaveRule.limit } ?? false }) }) else { return nil }
@@ -210,6 +208,16 @@ public struct QueueHints: Sendable {
             (name, why) = (AccountNames(accounts).name(account.id), "the user keeps it back (\(reason))")
         }
         return instead(of: name, why, queue.flatMap { $0.state == .paused ? $0 : nil })
+    }
+
+    /// The limits and skips of single accounts that hold now, or nil when they cannot be read.
+    func limits(_ accounts: [Account], _ now: Date) -> [AccountLimits.Entry]? {
+        (try? store.readLimits().get()).map { $0.accounts.current(accounts, queue(accounts, now), now) }
+    }
+
+    /// The queue as of now. It can know a reset that cswap does not report at this moment.
+    private func queue(_ accounts: [Account], _ now: Date) -> Queue? {
+        store.queue.map { accounts.isEmpty ? $0 : $0.noting(accounts, now, line: store.line(of: $0.attempt)).queue }
     }
 
     private func instead(of name: String, _ why: String, _ paused: Queue?) -> String {

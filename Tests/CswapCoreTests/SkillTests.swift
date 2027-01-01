@@ -37,6 +37,11 @@ struct SkillTests {
         #expect(missing(["Show both drawings"], in: "Change it") == [])
     }
 
+    // spectra-scenario: switch-proposal / The skill has the rules of the queue / Small plans
+    @Test func `The skill leaves small plans out of a queue, and says so`() {
+        #expect(missing(["(`Pro`, `Team` or `Free` in the accounts block) out of the queue that you suggest", "say which ones you left out and why", "Put one in when the user names it"], in: "Set it") == [])
+    }
+
     @Test func `The skill agrees on limits, and prefers skip`() {
         #expect(missing(["Ask how far each account may be used", "Do not add a limit that the user did not name"], in: "Set it") == [])
         #expect(missing(["also when their words leave it open. Say until when it holds", "| `skip` with `account`", "| `undo`:"], in: "Change it") == [])

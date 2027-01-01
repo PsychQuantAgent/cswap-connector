@@ -27,9 +27,9 @@ For several accounts that are used in turn there is the queue, which asks the us
 |---|---|---|
 | The `cswap accounts` block in context | Every session start, `/clear`, compaction, resume, fork | Each account: active marker `*`, plan, `5h` / `7d` / per-model windows with reset times. `(as of N min ago)` marks a stale reading. |
 | MCP tool `cswap_usage` | Any time mid-session | The same block, plus the accounts as JSON |
-| MCP tool `cswap_switch_preview` | Any time mid-session | `switch` with cswap's proposed account, `no-switch`, or `blocked` (every account exhausted) |
+| MCP tool `cswap_switch_preview` | Any time mid-session | `switch` with cswap's proposed account, or with one that has a larger plan when that of cswap's account is small, `no-switch`, or `blocked` (every account exhausted) |
 | MCP tool `cswap_settings` | Any time mid-session | cswap's `autoswitch.*` settings (`set` or `default`), each account's own threshold, and which accounts are disabled |
-| A `cswap proposes switching to account …` note before a prompt | After a rate-limit failure in this session | cswap's proposal, recorded when the failure happened |
+| A `cswap proposes switching to account …` or `cswap-connector proposes …` note before a prompt | After a rate-limit failure in this session | The proposal, recorded when the failure happened |
 | MCP tool `cswap_queue` | Any time | The queue: the order, whose turn it is, what is used, resets, the next account, an open question, rules |
 | A line that starts with `cswap queue:`, in your context | At a session start while there is a queue; before a prompt, after the user was shown a question; after a rate limit | The state of the queue, or the question with the command that carries out a yes. See "When the queue has asked". |
 | A report below the accounts block that starts with `cswap switch report:` | Once, at the first session start after a switch in advance or a queue that goes round once has ended | What was switched and when, or why not. Tell the user in your next reply. |
@@ -53,7 +53,7 @@ If the active account will not last, tell the user which window is the problem a
 
 ## How to propose
 
-If there is a queue, propose its next account, and use `queue switch` after the user agreed. Otherwise use cswap's own choice, from `cswap_switch_preview` or from the rate-limit note; do not rank accounts yourself. Show both commands and let the user choose:
+If there is a queue, propose its next account, and use `queue switch` after the user agreed. Otherwise use the choice from `cswap_switch_preview` or from the rate-limit note; do not rank accounts yourself. That is cswap's own choice, unless its account has a small plan (`Pro`, `Team` or `Free`) and one with a larger plan can be used: a small one is soon used up, and then the next switch follows. Pass on what the text says about the plan. The user can name any account all the same. Show both commands and let the user choose:
 
 - `cswap switch <number>`: switches the login for **all** Claude Code sessions on this machine.
 - `cswap run <number>`: runs one Claude Code process as that account, **in this terminal only**.
@@ -110,11 +110,12 @@ Next      2 b@example.com   ░░░░░░░░░░░░░░░░░�
 ### Set it
 
 1. Ask which accounts belong to the queue, unless the user has said so. Call `cswap_usage`, and list the user's recorded rules (see "The user's own rules").
-2. Suggest an order: the soonest weekly reset first. When two accounts reset at about the same time, ask which one is first. Keep an order that the user names.
-3. Ask how far each account may be used, unless the user has said it: some keep a rest for others, some may be used up, and some may be used further shortly before their weekly reset. An account without a limit of its own is left at `leaveAt`. Do not add a limit that the user did not name. When you suggest one, call it a suggestion.
-4. Call `cswap_queue_change` with `action: "set"`, the accounts and `dryRun: true`. The account in use must be one of them.
-5. Show the result: the drawing, which has the order, the resets and the limits, and the rules. The queue asks at 80%, 95% and 98% of the week, once each, and 2 days, 1 day and 12 hours before quota of another account expires unused. For an account that was just left, the points that have already passed do not come again. Say that it asks by default and that without an answer nothing is switched.
-6. After the user agreed, make the same call without `dryRun`. Set the limits that they agreed to before it, with `limit`, one call for each account. For a queue that goes on without an answer, set the limits first and `goOnWithoutAnswer` last: then there is one dialog, and it shows them all. When the queue goes on already, each limit has a dialog of its own: tell the user before how many will come, or offer to set it to wait first (`goOnWithoutAnswer: false`) and to go on again at the end, with one dialog.
+2. Leave accounts with a small plan (`Pro`, `Team` or `Free` in the accounts block) out of the queue that you suggest while there are larger ones, and say which ones you left out and why: they are soon used up, and every switch makes all open sessions send their whole conversation again. Put one in when the user names it.
+3. Suggest an order: the soonest weekly reset first. When two accounts reset at about the same time, ask which one is first. Keep an order that the user names.
+4. Ask how far each account may be used, unless the user has said it: some keep a rest for others, some may be used up, and some may be used further shortly before their weekly reset. An account without a limit of its own is left at `leaveAt`. Do not add a limit that the user did not name. When you suggest one, call it a suggestion.
+5. Call `cswap_queue_change` with `action: "set"`, the accounts and `dryRun: true`. The account in use must be one of them.
+6. Show the result: the drawing, which has the order, the resets and the limits, and the rules. The queue asks at 80%, 95% and 98% of the week, once each, and 2 days, 1 day and 12 hours before quota of another account expires unused. For an account that was just left, the points that have already passed do not come again. Say that it asks by default and that without an answer nothing is switched.
+7. After the user agreed, make the same call without `dryRun`. Set the limits that they agreed to before it, with `limit`, one call for each account. For a queue that goes on without an answer, set the limits first and `goOnWithoutAnswer` last: then there is one dialog, and it shows them all. When the queue goes on already, each limit has a dialog of its own: tell the user before how many will come, or offer to set it to wait first (`goOnWithoutAnswer: false`) and to go on again at the end, with one dialog.
 
 `once: true` makes a queue that goes round once: each account is dropped when it is left, and the queue ends at its last account. Use it when the user wants to use up several accounts one time.
 

@@ -20,6 +20,7 @@ struct Row {
     var sevenResets: String? = weeklyReset
     var plan: String?
     var alias: String?
+    var isDisabled = false
 
     var json: [String: Any] {
         var usage: [String: Any] = [:]
@@ -36,6 +37,7 @@ struct Row {
         if id.count > 1 { row["organizationUuid"] = id[1] }
         if let plan { row["plan"] = ["label": plan] }
         if let alias { row["alias"] = alias }
+        if isDisabled { row["disabled"] = true }
         return row
     }
 }

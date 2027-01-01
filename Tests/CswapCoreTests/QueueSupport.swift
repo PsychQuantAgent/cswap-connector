@@ -46,13 +46,13 @@ extension QueueSwitch {
 
 /// The account list of cswap. `used` are percentages of the 7-day windows: nil is unknown, missing is 5%.
 func queueList(active: String?, _ used: [String: Double?], resets: [String: Date?] = [:], five: [String: (used: Double, reset: Date)] = [:],
-               missing: Set<String> = [], keys: [String] = [a, b, c], plans: [String: String] = [:], aliases: [String: String] = [:]) -> String {
+               missing: Set<String> = [], keys: [String] = [a, b, c], plans: [String: String] = [:], aliases: [String: String] = [:], disabled: Set<String> = []) -> String {
     listJSON(active: active, keys.filter { !missing.contains($0) }.map { email in
         let percent = used[email] ?? 5
         let reset = resets[email] ?? resetOf[email] ?? resetOf[String(email.prefix { $0 != " " })]!
         return Row(email: email, five: five[email]?.used, seven: percent ?? 50, status: percent == nil ? "unavailable" : "ok",
                    fiveResets: five[email].map { SwitchAt.timestamp($0.reset) } ?? "", sevenResets: reset.map(SwitchAt.timestamp),
-                   plan: plans[email], alias: aliases[email])
+                   plan: plans[email], alias: aliases[email], isDisabled: disabled.contains(email))
     })
 }
 
@@ -74,7 +74,7 @@ final class QueueHarness: CommandRunner, @unchecked Sendable {
     var used: [String: Double?] = [a: 50, b: 40, c: 20]
     var resets: [String: Date?] = [:]
     var five: [String: (used: Double, reset: Date)] = [:]
-    var missing: Set<String> = []
+    var missing: Set<String> = [], disabled: Set<String> = []
     /// The accounts in the order of their numbers, from 1, as `AccountID` stores them.
     var keys = [a, b, c]
     var plans: [String: String] = [:], aliases: [String: String] = [:]
@@ -171,7 +171,7 @@ final class QueueHarness: CommandRunner, @unchecked Sendable {
         }
     }
 
-    private var json: String { queueList(active: active, used, resets: resets, five: five, missing: missing, keys: keys, plans: plans, aliases: aliases) }
+    private var json: String { queueList(active: active, used, resets: resets, five: five, missing: missing, keys: keys, plans: plans, aliases: aliases, disabled: disabled) }
     var list: [Account] { accounts(json) }
     var queue: Queue? { store.queue }
     func pass(minutes: Double) { clock += minutes * 60 }
