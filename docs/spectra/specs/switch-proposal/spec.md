@@ -143,7 +143,7 @@ No executable check: whether Claude follows the skill. That the text is there ha
 ---
 ### Requirement: The skill agrees on a queue with the user
 
-The `cswap-switch` skill SHALL tell Claude to read the recorded rules, to ask which accounts belong to the queue, to suggest the soonest weekly reset first, to ask which one is first when two reset at about the same time, and to keep an order that the user names. Claude SHALL leave accounts with a small plan (`Pro`, `Team`, `Free`) out of the queue that it suggests while there are larger ones, SHALL say so, and SHALL put one in when the user names it, when it is the account in use, and when there would be fewer than two accounts without it. Claude SHALL show the queue with its rules by `--dry-run` before it sets it. It SHALL say that the queue asks by default, and that going on without an answer means switches that nobody confirms.
+The `cswap-switch` skill SHALL tell Claude to read the recorded rules, to ask which accounts belong to the queue, to suggest the soonest weekly reset first, to ask which one is first when two reset at about the same time, and to keep an order that the user names. Claude SHALL leave accounts with a small plan (`Pro`, `Team`, `Free`) out of the queue that it suggests while there are larger ones, SHALL say so, and SHALL put one in when the user names it, when it is the account in use, and when there would be fewer than two accounts without it. Claude SHALL ask for the limits of the accounts in the same step, SHALL NOT raise one or add one unasked, and SHALL tell the user then which of the accounts has to be signed in again. Claude SHALL show the queue with its rules by `--dry-run` before it sets it. It SHALL say that the queue asks by default, and that going on without an answer means switches that nobody confirms.
 
 No executable check: whether Claude follows the skill. That the text is there has a test.
 
@@ -168,6 +168,12 @@ No executable check: whether Claude follows the skill. That the text is there ha
 - **GIVEN** the skill of the plugin
 - **WHEN** its section "Set it" is read
 - **THEN** it names the three small plans, and says to leave them out and to tell the user, and has the three exceptions
+
+##### Example: Limits and logins
+
+- **GIVEN** the skill of the plugin
+- **WHEN** its section "Set it" is read
+- **THEN** it asks for the limits together with the order, and names a login that is needed at once
 
 ---
 ### Requirement: Only the user's own agreement counts
@@ -304,3 +310,19 @@ An account that the user has put into a queue SHALL be treated as every other on
 - **GIVEN** a running queue of a, b with the plan Team, and c with the plan Ultra
 - **WHEN** a rate limit stops the session
 - **THEN** b is proposed with `queue switch`
+
+---
+### Requirement: The skill recommends an account with reasons
+
+When the user asks which account is best to use, or in which order, the `cswap-switch` skill SHALL have Claude leave out the accounts that cannot be used now, each with its reason; compare the time until the weekly reset of each other account with the time that its usable quota lasts; and recommend the one whose usable quota expires first. Claude SHALL say whether the switch can wait for a break, or the latest time for it, SHALL prefer few switches to an exact order, and SHALL call the pace an estimate. The answer SHALL be one sentence with the recommendation, the accounts drawn in their order, each once and not as a table, and what would change it. It SHALL name a time for the next switch only. Nothing SHALL be switched or stored before the user agrees, and an order that the user has agreed to SHALL NOT be planned again unasked.
+
+#### Scenario: The user asks which account is best
+
+- **WHEN** the user asks which account to use now
+- **THEN** Claude answers by the method of the skill
+
+##### Example: The method
+
+- **GIVEN** the skill of the plugin
+- **WHEN** its section "Which account is best now" is read
+- **THEN** it has what is left out, the two times, the recommendation, when to switch, the form of the answer, and the user's agreement
