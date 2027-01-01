@@ -579,7 +579,7 @@ The limits SHALL be stored in `limits.json` beside `queue.json`, readable only f
 ---
 ### Requirement: What is shown names the limit
 
-`queue show` and `cswap_queue` SHALL show for each account with a limit the step that holds now, when it rises and to what, and whether it is for this week only. The text of an account that rests SHALL have the limit that holds when it is back instead. A skipped account SHALL be shown with the end of the skip. Limits of accounts that have no line of their own SHALL be named below, also when there is no queue or it has ended. The lines of a queue that has ended SHALL name no limit, no skip and no next account.
+`queue show` and `cswap_queue` SHALL show for each account with a limit the step that holds now, when it rises and to what, and whether it is for this week only. The text of an account that rests SHALL have the limit that holds when it is back instead, or the one that holds now when that time is not known. A skipped account SHALL be shown with the end of the skip. Limits of accounts that have no line of their own SHALL be named below, also when there is no queue or it has ended. For the account that a `switch-at` leaves, it SHALL say that its limit does not count. The lines of a queue that has ended SHALL name no limit, no skip and no next account.
 
 #### Scenario: A queue with limits
 
@@ -597,6 +597,12 @@ The limits SHALL be stored in `limits.json` beside `queue.json`, readable only f
 - **GIVEN** b with a limit of 100% for this week and a lasting one of 85%
 - **WHEN** the queue is shown, and again after b was skipped
 - **THEN** the text below b says that the limit is only for this week and that 85% comes then, and while b rests its line has "until 85%"
+
+##### Example: Without a time
+
+- **GIVEN** b with a limit of 85%, which cswap does not list any more
+- **WHEN** the queue is shown
+- **THEN** the line of b has "not in cswap any more" and "until 85%"
 
 #### Scenario: An ended queue is shown
 
