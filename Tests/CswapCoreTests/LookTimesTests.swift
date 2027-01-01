@@ -10,7 +10,7 @@ struct LookTimesTests {
 
     private func wait(_ used: Double, _ change: (inout Queue) -> Void = { _ in }) -> TimeInterval {
         h.used[a] = used
-        var queue = Queue([a, b, c], inUse: a, now: start).noting(h.list, start, line: nil).queue
+        var queue = Queue([a, b, c], inUse: a, now: start).noting(h.list, start).queue
         change(&queue)
         return queue.lookWait(start)
     }

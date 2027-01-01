@@ -131,9 +131,18 @@ enum QueueText {
 
     static func byHand(_ left: String, _ active: String) -> String { "the account in use was changed by hand, from \(left) to \(active)" }
 
+    static func bySwitchAt(_ left: String, _ active: String) -> String { "`switch-at` changed the account in use, from \(left) to \(active)" }
+
+    static func unseen(_ active: String, _ to: String, by who: String = "") -> String { "\(active) is in use after a switch to \(to)\(who) of which nobody has seen the result" }
+
     /// cswap has reported the switch, and nobody could look after it.
     static func reported(_ name: String, _ at: Date) -> String {
         "switched: cswap reported the switch to \(name) at \(SwitchAt.timestamp(at)), but the accounts could not be read after it"
+    }
+
+    /// Why a `switch-at` ends before its end time.
+    static func triedEnough(_ name: String) -> String {
+        "switch failed: `cswap switch` for \(name) was started \(Queue.pauseAfter.switches) times within an hour, and it is not known whether it worked. It is not tried again, because frequent switching can get accounts flagged; look at `cswap list`"
     }
 
     static func tried(_ attempt: Queue.Attempt, _ name: String) -> String {

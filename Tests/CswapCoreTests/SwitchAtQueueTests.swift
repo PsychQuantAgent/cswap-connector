@@ -128,6 +128,35 @@ struct SwitchAtQueueTests {
         #expect(h.history.isEmpty)
     }
 
+    // spectra-scenario: switch-at / Nobody knows whether it worked, three times / In the background
+    @Test func `After three attempts with an unknown result it ends in the background too`() {
+        func run() -> [Double] {
+            let from = h.clock, before = h.switches.count
+            nonisolated(unsafe) var times: [Double] = []
+            h.onSwitch = { times.append(h.clock.timeIntervalSince(from)) }
+            h.behaviour = Array(repeating: .timesOut, count: 20)
+            #expect(register(until: from + 6 * 3600).line.hasPrefix("registered: "))
+            for _ in 0..<120 where h.queue?.state == .running { h.pass(minutes: 1); h.subject.runStep() }
+            #expect(h.switches.count == before + 3 && h.queue?.state == .ended && !h.agent.isRegistered)
+            return times
+        }
+        h.used[a] = 97
+        #expect(run().count == 3)
+        let report = h.reports.take().joined()
+        #expect(report.hasPrefix(EndReports.heading) && report.contains("`cswap switch` for \(b) was started 3 times within an hour") && report.contains("not known whether it worked"), "\(report)")
+        // The user has set up a new one, so that one has its own three.
+        h.pass(minutes: 5)
+        #expect(run().count == 3)
+    }
+
+    @Test func `Certain failures do not end it in the background`() {
+        h.used[a] = 97
+        h.behaviour = Array(repeating: .fails, count: 20)
+        _ = register()
+        for _ in 0..<60 { h.pass(minutes: 1); h.subject.runStep() }
+        #expect(h.switches.count > 5 && h.queue?.state == .running && h.agent.isRegistered)
+    }
+
     @Test func `It ends when it can no longer be made`() {
         func end(_ change: (QueueHarness) -> Void) -> String {
             let h = QueueHarness()

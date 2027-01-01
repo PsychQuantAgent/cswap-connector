@@ -230,7 +230,7 @@ extension QueueSwitch {
             }
         }
         var current = before
-        if let queue = before, !accounts.isEmpty { current = dryRun ? queue.noting(accounts, time, line: store.line(of: queue.attempt)).queue : look(queue, accounts, time).queue }
+        if let queue = before, !accounts.isEmpty { current = dryRun ? queue.noting(accounts, time, line: store.line(of: queue.attempt), last: store.lastSwitches(1).last).queue : look(queue, accounts, time).queue }
 
         switch Queue.changing(current, change, accounts, shown: before?.shown, recent: store.recentSwitches(time), limits: limits, time) {
         case .failure(let refusal):

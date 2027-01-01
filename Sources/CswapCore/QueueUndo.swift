@@ -54,7 +54,7 @@ extension Queue {
         back.attempt = nil
         back.question = nil
         back.switches = Set(back.switches + recent).sorted()
-        back = back.noting(accounts, now, line: nil).queue
+        back = back.noting(accounts, now, line: nil, last: nil).queue
         if back.current == nil { return .failure(QueueRefusal(text: notInQueue(back))) }
         if back.state == .ended { return .failure(QueueRefusal(text: "someone has switched to \(back.name(back.inUse)) since then, and a queue that goes round once ends with that; set a new one with `queue set`")) }
         return .success(back)

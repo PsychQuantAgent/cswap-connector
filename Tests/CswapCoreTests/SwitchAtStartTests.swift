@@ -142,6 +142,53 @@ struct SwitchAtStartTests {
         #expect(h.queue?.switches.count == 1)
     }
 
+    // MARK: - Attempts of which nobody knows the result
+
+    /// The seconds after the start at which `cswap switch` ran, and how `switch-at` ended.
+    func attempts(_ behaviour: [QueueHarness.Behaviour], onSwitch: @escaping (Int) -> Void = { _ in }) -> (times: [Double], outcome: SwitchAtOutcome) {
+        h.used[a] = 99
+        h.behaviour = behaviour
+        nonisolated(unsafe) var times: [Double] = []
+        h.onSwitch = { times.append(h.clock.timeIntervalSince(start)); onSwitch(times.count) }
+        let outcome = watch(until: start + 4 * 3600)
+        return (times, outcome)
+    }
+
+    // spectra-scenario: switch-at / Nobody knows whether it worked, three times / In a terminal
+    @Test func `After three attempts with an unknown result it ends`() {
+        let (times, outcome) = attempts(Array(repeating: .timesOut, count: 20))
+        #expect(times == [0, 180, 360])
+        // Only when the next one would be due, so that a late success is still seen.
+        #expect(h.clock == start + 660 && outcome.exit == .switchFailed)
+        #expect(outcome.line.contains("`cswap switch` for \(b) was started 3 times within an hour") && outcome.line.contains("not known whether it worked") && outcome.line.contains("can get accounts flagged"), "\(outcome.line)")
+        #expect(toB.count == 3 && toB.allSatisfy { $0.confirmed == nil })
+    }
+
+    // spectra-scenario: switch-at / Nobody knows whether it worked, three times / The third one worked after all
+    @Test func `A late success of the third attempt is still seen`() {
+        let h = h
+        h.onMoment = { if $0 == .listing, h.switches.count == 3, h.clock > start + 360 { h.active = b } }
+        let (times, outcome) = attempts(Array(repeating: .timesOut, count: 20))
+        #expect(times.count == 3 && outcome.exit == .switched && toB.last?.confirmed != nil)
+    }
+
+    // spectra-scenario: switch-at / Nobody knows whether it worked, three times / Certain failures do not count
+    @Test func `An attempt that has certainly failed does not count`() {
+        let (times, outcome) = attempts(Array(repeating: .fails, count: 40))
+        #expect(times.count > 20 && outcome.exit == .switchFailed && outcome.line.contains("tried \(times.count) times before"))
+
+        let mixed = SwitchAtStartTests()
+        let (all, end) = mixed.attempts([.timesOut, .fails, .timesOut, .fails, .timesOut, .timesOut, .timesOut])
+        #expect(all.count == 5 && end.exit == .switchFailed && end.line.contains("3 times within an hour"), "\(all) \(end.line)")
+    }
+
+    // spectra-scenario: switch-at / Nobody knows whether it worked, three times / An hour later
+    @Test func `An attempt from more than an hour ago does not count`() {
+        // The Mac sleeps after the second one.
+        let (times, outcome) = attempts([.timesOut, .timesOut, .timesOut, .works]) { if $0 == 2 { h.clock += 2 * 3600 } }
+        #expect(times.count == 4 && outcome.exit == .switched, "\(times) \(outcome.line)")
+    }
+
     // MARK: - At the end time
 
     static let reasons: [(String, @Sendable (QueueHarness) -> Void, String)] = [

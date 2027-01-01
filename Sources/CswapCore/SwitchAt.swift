@@ -209,6 +209,9 @@ public struct SwitchAt {
                     return stopped(reason, accounts, options, until)
                 case .switchNow where failed.retry.blocks(now()):
                     break
+                // Only now, when the next one would be due: until then a late success is still seen.
+                case .switchNow where store.unknownAttempts(from: options.fromID, to: options.toID, by: .switchAt, since: since, now()) >= Queue.pauseAfter.switches:
+                    return SwitchAtOutcome(exit: .switchFailed, line: QueueText.triedEnough(options.to))
                 case .switchNow:
                     switch attempt(options, until, errors, after: failed) {
                     case .worked(let start): return switched(options, start)

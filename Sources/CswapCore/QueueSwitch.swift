@@ -55,7 +55,7 @@ public struct QueueSwitch: Sendable {
         let started = last.filter { $0.confirmed != nil && $0.confirmed != $0.at }.map(\.at)
         queue.switches = Set(queue.switches).subtracting(started).union(store.recentSwitches(now)).sorted()
         let line = store.line(of: queue.attempt)
-        let (next, made) = queue.noting(accounts, now, line: line)
+        let (next, made) = queue.noting(accounts, now, line: line, last: last.last)
         guard let made else { return (next, nil) }
         if let line, line.confirmed == nil { store.put(line.worked(now), inPlaceOf: line) }
         return (next, tell(made, queue, next))
@@ -254,6 +254,8 @@ public struct QueueSwitch: Sendable {
             } else {
                 queue.stop(text, now())
             }
+        case .switchTo(let id, _) where queue.isSingleSwitch && store.unknownAttempts(from: queue.inUse, to: id, by: .queue, since: queue.inUseSince, now()) >= Queue.pauseAfter.switches:
+            queue.stop(QueueText.triedEnough(queue.name(id)), now())
         case .switchTo(let id, let why): return carryOut(queue, before: before, accounts, to: id, why: why, by: .queue, reader: reader).queue
         }
         record(queue, before: before)

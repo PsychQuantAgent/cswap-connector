@@ -51,7 +51,7 @@ struct LoginTests {
         #expect(refused.exit == .targetUnavailable && refused.line.contains("`cswap login 2` in a terminal of its own"), "\(refused)")
         #expect(h.switches.isEmpty)
         h.expired = []
-        #expect(h.subject.run(["show"]).line.contains("Next") && h.queue.map { $0.noting(h.list, h.clock, line: nil).queue.next(h.clock)?.id.email } == b)
+        #expect(h.subject.run(["show"]).line.contains("Next") && h.queue.map { $0.noting(h.list, h.clock).queue.next(h.clock)?.id.email } == b)
         #expect(h.subject.run(["switch", b]).exit == .switched)
     }
 

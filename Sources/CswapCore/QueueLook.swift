@@ -8,8 +8,8 @@ extension Queue {
     static let pauseAfter = (switches: 3, time: TimeInterval(3600))
 
     /// The queue after a successful read, and the attempt that turned out to have worked, if there was one.
-    /// `line`: what the history says about the attempt.
-    func noting(_ list: [Account], _ now: Date, line: SwitchRecord?) -> (queue: Queue, made: Attempt?) {
+    /// `line`: what the history says about the attempt. `last`: the last switch in the history, whoever made it.
+    func noting(_ list: [Account], _ now: Date, line: SwitchRecord?, last: SwitchRecord?) -> (queue: Queue, made: Attempt?) {
         guard state != .ended else { return (self, nil) }
         var next = self, made: Attempt?
         /// The account that a switch of the queue has left.
@@ -25,7 +25,7 @@ extension Queue {
                     (made, left) = (attempt, attempt.from)
                     next.confirm(attempt, line.confirmed ?? now)
                 } else {
-                    next.followHand(to: active, now, line)
+                    next.follow(active, now, line, last)
                 }
             } else if let attempt = next.attempt, attempt.failed == nil, now >= attempt.at + SwitchAt.switchTimeout {
                 next.fail(attempt, "it was interrupted", now)
@@ -93,15 +93,29 @@ extension Queue {
         if recent >= Self.pauseAfter.switches { stop("cswap was told to switch \(recent) times within an hour, and frequent switching can get accounts flagged", now) }
     }
 
-    /// Someone switched with cswap. The queue never switches back.
-    private mutating func followHand(to active: AccountID, _ now: Date, _ line: SwitchRecord?) {
+    /// Someone switched with cswap, or `switch-at` did. The queue never switches back.
+    private mutating func follow(_ active: AccountID, _ now: Date, _ line: SwitchRecord?, _ last: SwitchRecord?) {
         let left = name(inUse), new = name(active), hasWorked = line?.confirmed != nil
+        let bySwitchAt = last.flatMap { explanation(by: $0, of: active, now) }
         // A look that has seen the account from before makes it a change by hand.
-        let tried = !hasWorked && attempt?.failed == nil ? attempt.map { "\(new) is in use after a switch to \(name($0.to))" } : nil
+        let tried = !hasWorked && attempt?.failed == nil ? attempt.map { name($0.to) } : nil
         use(active, since: now)
         guard state == .running else { return }
-        if let tried, line != nil { return stop("\(tried) of which nobody has seen the result", now) }
-        stop(once && !hasWorked ? "not switched: the active account is \(new), not \(left)" : tried ?? QueueText.byHand(left, new), now)
+        if let bySwitchAt, !once { return stop(bySwitchAt, now) }
+        if let tried, line != nil { return stop(QueueText.unseen(new, tried), now) }
+        stop(once && !hasWorked ? "not switched: the active account is \(new), not \(left)" : tried.map { "\(new) is in use after a switch to \($0)" } ?? QueueText.byHand(left, new), now)
+    }
+
+    /// What to say when this switch of `switch-at` is the reason that `active` is in use, or nil.
+    /// With an unknown result it explains as much as one of the queue does.
+    private func explanation(by last: SwitchRecord, of active: AccountID, _ now: Date) -> String? {
+        // The file keeps whole seconds. One from before the account in use came is not the reason.
+        guard last.by == .switchAt, last.from.isSame(as: inUse), last.to.isSame(as: active), last.confirmed ?? last.at > inUseSince - 1 else { return nil }
+        let explains = last.explains(now)
+        // Someone has gone back when a look well after it still saw the account from before.
+        let isTakenBack = readAt.map { $0 > (last.confirmed ?? last.at) + SwitchAt.switchTimeout } ?? false
+        if isTakenBack, last.confirmed != nil || !explains { return nil }
+        return explains ? QueueText.bySwitchAt(name(inUse), name(active)) : QueueText.unseen(name(active), name(last.to), by: " by `switch-at`")
     }
 
     private mutating func use(_ id: AccountID, since: Date) {

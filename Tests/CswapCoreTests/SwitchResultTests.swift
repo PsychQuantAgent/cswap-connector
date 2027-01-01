@@ -125,6 +125,79 @@ struct SwitchResultTests {
         #expect(h.history.count == 1 && h.history[0].confirmed == start && !h.history[0].why.contains("not known"))
     }
 
+    // MARK: - A switch of `switch-at` while the queue runs
+
+    static let bySwitchAt = "`switch-at` changed the account in use, from "
+
+    /// What the history has of a switch of `switch-at`.
+    func put(_ from: String, _ to: String, at: Date, confirmed: Date?) {
+        _ = h.store.withLock(waiting: 1, creating: true) { h.store.put(SwitchRecord(at: at, from: AccountID(from), to: AccountID(to), why: "x", by: .switchAt, confirmed: confirmed)) }
+    }
+
+    // spectra-scenario: account-queue / `switch-at` in a terminal while the queue runs / It is named
+    @Test func `The pause names switch-at when that has switched`() {
+        h.set()
+        h.used[a] = 99
+        let outcome = SwitchAt(reader: h.reader, switcher: AccountSwitcher(runner: h), now: { h.clock }, sleep: { h.clock += $0 }, log: { _ in }, store: h.store)
+            .run(SwitchAtOptions(from: a, to: b, at: 99, until: start + 3600, interval: 60, dryRun: false), limits: LimitErrorSearch(folder: h.logs.folder))
+        #expect(outcome.exit == .switched)
+        #expect(h.breakLine()?.hasPrefix("cswap queue: the queue is paused: \(Self.bySwitchAt)\(a) to \(b). Say `resume`") == true)
+        #expect(h.queue?.state == .paused && h.queue?.inUse.stored == b)
+    }
+
+    // spectra-scenario: account-queue / `switch-at` in a terminal while the queue runs / A change by hand after it
+    @Test func `An older switch of switch-at does not explain a later change by hand`() {
+        h.set()
+        put(a, b, at: h.clock, confirmed: h.clock)
+        for (account, text) in [(b, "\(Self.bySwitchAt)\(a) to \(b)"), (a, "\(Self.byHand)\(b) to \(a)"), (b, "\(Self.byHand)\(a) to \(b)")] {
+            h.pass(minutes: 5)
+            h.active = account
+            h.subject.note(h.list)
+            #expect(h.queue?.state == .paused && h.queue?.stopped?.text == text, "\(h.queue?.stopped?.text ?? "")")
+            #expect(h.subject.change(.resume).exit == .switched)
+        }
+    }
+
+    // spectra-scenario: account-queue / `switch-at` in a terminal while the queue runs / Gone back before the queue looked
+    @Test func `A switch of switch-at that was taken back explains nothing any more`() {
+        h.set()
+        put(a, b, at: h.clock, confirmed: h.clock)
+        h.pass(minutes: 5)
+        h.subject.note(h.list)
+        #expect(h.queue?.state == .running)
+        h.pass(minutes: 5)
+        h.active = b
+        h.subject.note(h.list)
+        #expect(h.queue?.stopped?.text == "\(Self.byHand)\(a) to \(b)")
+    }
+
+    @Test func `A switch of switch-at to another account does not explain the change`() {
+        h.set()
+        put(a, c, at: h.clock, confirmed: h.clock)
+        h.pass(minutes: 1)
+        h.active = b
+        h.subject.note(h.list)
+        #expect(h.queue?.stopped?.text == "\(Self.byHand)\(a) to \(b)")
+    }
+
+    // spectra-scenario: account-queue / `switch-at` in a terminal while the queue runs / Nobody knows the result
+    @Test func `A switch of switch-at with an unknown result explains as one of the queue does`() {
+        func text(after minutes: Double, seenBefore: Double? = nil) -> String? {
+            let test = SwitchResultTests(), h = test.h
+            h.set()
+            test.put(a, b, at: h.clock, confirmed: nil)
+            if let seenBefore { h.pass(minutes: seenBefore); h.subject.note(h.list) }
+            h.pass(minutes: minutes - (seenBefore ?? 0))
+            h.active = b
+            h.subject.note(h.list)
+            return h.queue?.stopped?.text
+        }
+        #expect(text(after: 9) == "\(Self.bySwitchAt)\(a) to \(b)")
+        #expect(text(after: 11) == "\(b) is in use after a switch to \(b) by `switch-at` of which nobody has seen the result")
+        #expect(text(after: 11, seenBefore: 1) == "\(b) is in use after a switch to \(b) by `switch-at` of which nobody has seen the result")
+        #expect(text(after: 11, seenBefore: 3) == "\(Self.byHand)\(a) to \(b)")
+    }
+
     // MARK: - The target is listed without its organization
 
     /// b is in use, `cswap switch` to the first account works, and the list after it cannot be read.

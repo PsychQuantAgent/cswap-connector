@@ -48,7 +48,8 @@ extension SwitchAt {
       4  not switched: --from is no longer the active account; or switched, and
          then someone changed the account by hand
       5  not switched: --until passed
-      6  switch failed: every attempt failed until --until passed
+      6  switch failed: every attempt failed until --until passed, or nobody knows
+         the result of 3 attempts within an hour
       7  cswap could not be read at the start
       8  with --dry-run: it would keep waiting
       9  with --background or --cancel: it could not be registered, or its
