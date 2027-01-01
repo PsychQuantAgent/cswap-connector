@@ -19,7 +19,8 @@ public struct SwitchAtOptions: Equatable, Sendable {
     public let at: Double
     /// nil means the 7-day reset time of the `from` account.
     public let until: Date?
-    public let interval: TimeInterval
+    /// nil: by the distance to `at` (`LookTimes`).
+    public let interval: TimeInterval?
     public let dryRun: Bool
     /// Which accounts these are, once they were found in the list.
     var accounts: Accounts?
@@ -93,7 +94,8 @@ public enum SwitchAtCommand: Equatable, Sendable {
             let time = AccountsBlock.parseDate(atText) == nil ? "" : "; a time is no longer possible, so tell the user, or use `queue switch \(shellWord(to))` when the time has come"
             return fail("--at must be \(SwitchAtOptions.accepted)\(time)")
         }
-        guard let interval = Double(values["--interval"] ?? "60"), SwitchAtOptions.intervals.contains(interval) else {
+        let interval = values["--interval"].map { Double($0) ?? .nan }
+        guard interval.map(SwitchAtOptions.intervals.contains) ?? true else {
             return fail("--interval must be a number of seconds from 1 to 3600")
         }
         var until: Date?

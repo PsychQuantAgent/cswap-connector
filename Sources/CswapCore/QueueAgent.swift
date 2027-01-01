@@ -8,7 +8,8 @@ public struct QueueAgent: Sendable {
     public static let labelVariable = "CSWAP_CONNECTOR_AGENT_LABEL"
     /// The variables that decide which accounts cswap sees.
     static let passedVariables = ["CLAUDE_CONFIG_DIR", "CLAUDE_SECURESTORAGE_CONFIG_DIR", "XDG_DATA_HOME", labelVariable]
-    static let interval: TimeInterval = 120
+    /// A look that is not due yet ends at once (`LookTimes`).
+    static let interval: TimeInterval = 60
     /// launchd starts no program more often.
     static let shortest: TimeInterval = 10
 

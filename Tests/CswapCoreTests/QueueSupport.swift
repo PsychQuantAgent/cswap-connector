@@ -200,6 +200,15 @@ final class QueueHarness: CommandRunner, @unchecked Sendable {
         return object["systemMessage"] as? String
     }
 
+    /// One look of launchd, as if the last reading were old enough for the next one.
+    func stepNow() -> Bool {
+        if var queue = store.queue {
+            queue.readAt = min(queue.readAt ?? clock, clock - LookTimes.far)
+            store.withLock(waiting: 1) { _ = store.save(queue) }
+        }
+        return subject.step()
+    }
+
     /// Claude Code logs that the weekly limit of this account stopped a request.
     func stop(_ email: String) {
         logs.write([FakeLogs.limitError(FakeLogs.limitText(resets: (resets[email] ?? resetOf[email]!)!), at: clock)], at: clock)

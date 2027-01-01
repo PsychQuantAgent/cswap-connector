@@ -172,12 +172,12 @@ public struct SwitchAt {
             if ended, failed.count == 0 { return deadline() }
 
             // Each read creates Foundation process and pipe objects; free them now, since this can run for days.
-            let reading = pending ?? autoreleasepool { reader.accounts() }
+            let reading = pending ?? autoreleasepool { reader.inBackground.accounts() }
             pending = nil
             if case .success(let accounts) = reading, failed.count > 0, let outcome = outcome(of: failed.start, accounts, options) { return outcome }
             if ended { return deadline() }
 
-            var pause = options.interval
+            var pause = options.interval ?? LookTimes.near.every
             let decision = (try? reading.get()).map { decide($0, options, until, errors) }
             last = (try? reading.get()).map { decide($0, options, .distantFuture, errors) }
             if case .success(let accounts) = reading { needsLogin = self.needsLogin(accounts, options) }
@@ -219,7 +219,9 @@ public struct SwitchAt {
                         if error != failed.last { log("switch attempt failed: \(error); trying again") }
                         failed = FailedAttempts(count: failed.count + 1, last: error, retry: failed.retry.failing(at: now()), start: start)
                     }
-                case .wait, .waitForLimit, .waitForTarget:
+                case .wait:
+                    pause = options.interval ?? LookTimes.wait(distance(accounts.one(options.fromID), options))
+                case .waitForLimit, .waitForTarget:
                     break
                 }
             }
@@ -244,7 +246,7 @@ public struct SwitchAt {
         store.withLock(waiting: QueueSwitch.wait, creating: true) { () -> Attempted in
             if case .failure(let error) = store.readLimits() { return .notYet(error.why, until: nil) }
             if let earliest = store.earliestSwitch(now()) { return .notYet(QueueText.tooEarly(earliest), until: earliest) }
-            let reading = reader.accounts()
+            let reader = reader.inBackground, reading = reader.accounts()
             guard case .success(let accounts) = reading, decide(accounts, options, until, errors) == .switchNow else { return .changed(reading) }
             var start = start(options, accounts, errors)
             let line = SwitchRecord(at: start.notice.at, from: options.fromID, to: options.toID, why: (start.notice.why ?? "`switch-at`") + SwitchRecord.unknown, by: .switchAt)
@@ -338,7 +340,13 @@ public struct SwitchAt {
 
     static func announcement(_ options: SwitchAtOptions, _ until: Date) -> String {
         "will switch from \(options.from) to \(options.to) when \(options.from) reaches \(options.leave.text); "
-            + "checking every \(Int(options.interval)) s until \(timestamp(until))"
+            + "checking \(options.interval.map { "every \(Int($0)) s" } ?? "every 1 to 10 minutes, more often near that,") until \(timestamp(until))"
+    }
+
+    /// From the window that is used more to where the account is left, or 0 when that is not known.
+    private func distance(_ account: Account?, _ options: SwitchAtOptions) -> Double {
+        guard case .known(let used) = UsageReading(account, now: now()) else { return 0 }
+        return options.at - used
     }
 
     private func statusLine(_ reading: Result<[Account], ReaderFailure>, _ options: SwitchAtOptions) -> String {

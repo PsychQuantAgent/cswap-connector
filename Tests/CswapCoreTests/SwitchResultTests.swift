@@ -201,6 +201,7 @@ struct SwitchResultTests {
         #expect(register(until: start + 86400).line.hasPrefix("registered: "))
         h.used[a] = 96
         h.onSwitch = { h.clock += 1200 }
+        h.pass(minutes: 1)
         h.subject.runStep()
         let report = h.reports.take().joined()
         #expect(report.contains("switched: \(b) is now active") && !report.contains("not switched"), "\(report)")
@@ -211,11 +212,12 @@ struct SwitchResultTests {
         #expect(register(until: start + 600).line.hasPrefix("registered: "))
         h.used[a] = 96
         h.onMoment = { if $0 == .switched { h.readable = false } }
+        h.pass(minutes: 1)
         h.subject.runStep()
         h.clock = start + 600
         h.subject.runStep()
         let report = h.reports.take().joined()
-        #expect(report.contains("the switch to \(b) was tried at \(SwitchAt.timestamp(start))") && report.contains("not known whether it worked"), "\(report)")
+        #expect(report.contains("the switch to \(b) was tried at \(SwitchAt.timestamp(start + 60))") && report.contains("not known whether it worked"), "\(report)")
         #expect(!report.contains("not switched"))
     }
 

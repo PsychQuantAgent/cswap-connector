@@ -5,13 +5,15 @@ public enum ReaderFailure: Error, Equatable, Sendable {
     case cswapNotFound
     case cswapError(String)
     case timedOut
+    /// A read that no one waits for has more time.
+    case timedOutInBackground
     case unsupportedSchema(String)
     case unsupportedPlatform
 
     /// Another try can work.
     var mayPass: Bool {
         switch self {
-        case .timedOut, .cswapError: true
+        case .timedOut, .timedOutInBackground, .cswapError: true
         default: false
         }
     }
@@ -24,6 +26,8 @@ public enum ReaderFailure: Error, Equatable, Sendable {
             return "cswap error: \(CleanText.line(detail))"
         case .timedOut:
             return "cswap did not answer within 5 s"
+        case .timedOutInBackground:
+            return "cswap did not answer within 30 s"
         case .unsupportedSchema(let version):
             return "unsupported cswap JSON schemaVersion \(version); update cswap-connector"
         case .unsupportedPlatform:
@@ -54,12 +58,15 @@ public struct Reader: Sendable {
     public static let dryRunArguments = ["auto", "--once", "--dry-run", "--json"]
     public static let configArguments = ["config", "list", "--json"]
     public static let timeout: TimeInterval = 5
+    /// For looks in the background and for `switch-at` while it waits: on a busy Mac cswap can need longer.
+    static let backgroundTimeout: TimeInterval = 30
 
     let runner: CommandRunner
     let executable: String
     let platformSupported: Bool
     /// When all reads together must have ended. nil: each has its own `timeout`.
     private var deadline: Date?
+    private var timeout = Reader.timeout
     /// Gets every account list that was read, for the estimate. It has no way to change what the caller decides.
     let onRead: @Sendable ([Account]) -> Void
 
@@ -77,6 +84,13 @@ public struct Reader: Sendable {
         #else
         return false
         #endif
+    }
+
+    /// The same reader for reads that no session and no user waits for.
+    var inBackground: Reader {
+        var next = self
+        next.timeout = Self.backgroundTimeout
+        return next
     }
 
     /// The same reader, whose reads take no more than these seconds together.
@@ -163,14 +177,14 @@ public struct Reader: Sendable {
 
     private func invoke(_ invocation: Invocation) -> Result<CommandResult, ReaderFailure> {
         guard platformSupported else { return .failure(.unsupportedPlatform) }
-        let time = min(deadline?.timeIntervalSinceNow ?? Self.timeout, Self.timeout)
+        let time = min(deadline?.timeIntervalSinceNow ?? timeout, timeout)
         guard time > 0 else { return .failure(.timedOut) }
         do {
             return .success(try runner.run(executable, invocation.arguments, timeout: time))
         } catch CommandFailure.notFound {
             return .failure(.cswapNotFound)
         } catch CommandFailure.timedOut {
-            return .failure(.timedOut)
+            return .failure(timeout == Self.timeout ? .timedOut : .timedOutInBackground)
         } catch {
             return .failure(.cswapError(String(describing: error)))
         }

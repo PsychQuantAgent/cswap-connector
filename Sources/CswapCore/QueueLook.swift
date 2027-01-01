@@ -188,6 +188,7 @@ extension Queue {
 
     // MARK: - The next look
 
+    /// How long a stored usage counts for a question, and how long the hooks wait after a read that failed.
     static let lookEvery: TimeInterval = 600
 
     /// nil when there is nothing to look for: a session then does not even start the program.
@@ -197,7 +198,7 @@ extension Queue {
         // After a read that failed, the wait begins now, whatever the old usage would ask.
         guard isFresh(now), let readAt else { return now + Self.lookEvery }
         var copy = self
-        return copy.ask(now) != nil || copy.tellStuck(now) != nil || copy.remindOfLogins(now) != nil ? now : readAt + Self.lookEvery
+        return copy.ask(now) != nil || copy.tellStuck(now) != nil || copy.remindOfLogins(now) != nil ? now : readAt + lookWait(now)
     }
 
     /// Whether the stored usage still counts for a question.

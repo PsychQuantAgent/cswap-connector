@@ -200,17 +200,28 @@ public struct QueueSwitch: Sendable {
 
     /// One look that launchd starts. Returns whether the job has nothing to do any more.
     public func step() -> Bool {
-        store.withLock(waiting: Self.wait) { () -> Bool in
+        let seen = store.queue.flatMap { $0.needsAgent && $0.state == .running ? $0 : nil }
+        if let seen, !seen.isLookDue(now() + LookTimes.tolerance) { return false }
+        // It can take long, and a command of the user must not wait for it. So it is without the lock.
+        let accounts = seen.map { _ in (try? reader.inBackground.accounts().get()) ?? [] }
+        return store.withLock(waiting: Self.wait) { () -> Bool in
             guard let queue = store.queue, queue.needsAgent else { return true }
-            guard queue.state == .running else { return false }
-            return !advance(queue, before: queue).needsAgent
+            // What has changed meanwhile can be newer than the list. The next look comes in a minute.
+            guard queue.state == .running, let accounts, queue == seen else { return false }
+            return !advance(queue, before: queue, accounts, isFromBefore: true).needsAgent
         } ?? (store.queue?.needsAgent != true)
     }
 
-    /// Reads cswap, and switches when it is due.
-    func advance(_ stored: Queue, before: Queue?, _ first: [Account]? = nil) -> Queue {
-        var accounts = first ?? (try? reader.accounts().get()) ?? []
+    /// Brings the queue up to date with this list, and switches when it is due.
+    /// `isFromBefore`: it was read without the lock, so it is read again before a switch.
+    func advance(_ stored: Queue, before: Queue?, _ first: [Account], isFromBefore: Bool = false) -> Queue {
+        var accounts = first, isFromBefore = isFromBefore
         var queue = accounts.isEmpty ? stored : look(stored, accounts, now()).queue
+        func readAgain() {
+            isFromBefore = false
+            accounts = (try? reader.inBackground.accounts().get()) ?? []
+            if !accounts.isEmpty { queue = look(queue, accounts, now()).queue }
+        }
         if queue.due(accounts, now()) == .logs {
             let time = now()
             if let found = LimitErrorSearch(folder: logs).look(since: queue.countsErrorsFrom, now: time) {
@@ -218,11 +229,9 @@ public struct QueueSwitch: Sendable {
                 queue.logsReadAt = time
             }
             // That can take seconds, in which someone can switch by hand. Without a new list there is no switch in this look.
-            if !queue.limitErrors.isEmpty {
-                accounts = (try? reader.accounts().get()) ?? []
-                if !accounts.isEmpty { queue = look(queue, accounts, now()).queue }
-            }
+            if !queue.limitErrors.isEmpty { readAgain() }
         }
+        if isFromBefore, case .switchTo = queue.due(accounts, now()) { readAgain() }
         switch queue.due(accounts, now()) {
         case .nothing, .logs: break
         case .end(let text): queue.stop(text, now())

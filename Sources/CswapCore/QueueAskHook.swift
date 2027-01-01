@@ -61,12 +61,15 @@ public struct QueueAskHook: Sendable {
         var next = stored
         // What is waiting to be told needs no reading, and neither does a question right after someone else has read.
         // But after a switch with an open result it is not known which account is in use.
-        if next.untold == nil, !stored.isFresh(time) || store.isOpen(stored, time) {
-            guard case .success(let accounts) = queue.reader.accounts() else {
+        if next.untold == nil, !stored.isFresh(time) || stored.isLookDue(time) || store.isOpen(stored, time) {
+            if case .success(let accounts) = queue.reader.accounts() {
+                next = queue.look(stored, accounts, time).queue
+            } else {
                 store.setNextLook(time + Queue.lookEvery)
-                return nil
+                // What is stored can still be a reason to ask.
+                var copy = stored
+                guard stored.isFresh(time), !store.isOpen(stored, time), copy.ask(time) != nil else { return nil }
             }
-            next = queue.look(stored, accounts, time).queue
         }
         let line: Line?
         if let untold = next.untold {
