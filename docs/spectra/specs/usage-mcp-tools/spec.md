@@ -109,7 +109,7 @@ The accounts block of `cswap_usage` SHALL contain the same line as the block at 
 ---
 ### Requirement: cswap_settings reports the switch settings as cswap reports them
 
-`cswap_settings` SHALL return two text content items. The first SHALL start with the line `cswap switch settings`, followed by one line per `autoswitch.*` setting with its value (`none` for null) and `(set)` or `(default)`, then the line `accounts`, then one line per account that shows its own threshold and `disabled`, each only when it applies, or `no settings of its own` when neither does, and SHALL end with the line `cswap does not report whether auto-switch is running.` The second SHALL be a JSON object with `settings` (`key`, `value`, `isSet`) and `accounts` (`number`, `email`, `active`, `threshold`, `disabled`), with `threshold` null for an account without one. The tool MUST NOT state which switch line applies to an account, and a successful result MUST NOT hold the path of cswap's settings file. Every setting and every account SHALL take exactly one line of the first item: control characters and line separators in a setting SHALL be written there as `\uXXXX`, while the second item keeps the original value. The list of accounts has none any more ("Texts from cswap are one line" in `cswap-reader`).
+`cswap_settings` SHALL return two text content items. The first SHALL start with the line `cswap switch settings`, followed by one line per `autoswitch.*` setting with its value (`none` for null) and `(set)` or `(default)`, then the line `accounts`, then one line per account that shows its own threshold and `disabled`, each only when it applies, or `no settings of its own` when neither does, and SHALL end with the line `cswap does not report whether auto-switch is running.` The second SHALL be a JSON object with `settings` (`key`, `value`, `isSet`) and `accounts` (`number`, `email`, `active`, `threshold`, `disabled`), with `threshold` null for an account without one. The tool MUST NOT state which switch line applies to an account, and a successful result MUST NOT hold the `path` field of the settings. Every setting and every account SHALL take exactly one line of the first item: control characters and line separators in a setting SHALL be written there as `\uXXXX`, one above U+FFFF as two of these, and one inside of a list or an object as JSON writes it, for example `\n`, while the second item keeps the original value. The list of accounts has none any more ("Texts from cswap are one line" in `cswap-reader`).
 
 #### Scenario: Settings and account policies are listed
 
@@ -128,17 +128,11 @@ The accounts block of `cswap_usage` SHALL contain the same line as the block at 
 - **WHEN** the two items are rendered
 - **THEN** the first item has the single line `autoswitch.model: Fable\u000aSonnet (set)`, and the second item holds the original text
 
-<!-- @trace
-source: idd-3-fix1
-updated: 2026-12-21
-code:
-  - Sources/CswapCore/Models.swift
-  - Sources/CswapCore/Reader.swift
-  - Sources/CswapCore/Settings.swift
-  - Tests/CswapCoreTests/ReaderTests.swift
-  - Tests/CswapCoreTests/SettingsTests.swift
-  - Tests/CswapCoreTests/SkillTests.swift
--->
+##### Example: Values in a list and large values
+
+- **GIVEN** settings with a list that holds a line break, with a control character above U+FFFF, and with 18446744073709551615
+- **WHEN** the first item is rendered
+- **THEN** each has one line, the characters are visible as `\n` and `\udb40\udc01`, and the integer is exact
 
 ---
 ### Requirement: The MCP server exposes five tools

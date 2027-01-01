@@ -182,7 +182,7 @@ code:
 ---
 ### Requirement: Reader decodes the switch settings
 
-For `cswap config list --json`, the reader SHALL return the entries whose key starts with `autoswitch.`, in cswap's order, each with its key, its value unchanged, and whether it is set. The value SHALL be accepted as any JSON type, including null. An integer that fits in 64 bits SHALL be returned exactly, any other number as a double, and a number outside the range of a double as the text `(unreadable)`. An entry with another key SHALL be skipped before its value is read. The reader MUST NOT return the payload's `path`, its `unrecognized` list, or any other key. When the payload has no readable `settings` array, the reader SHALL return the failure `cswap error: output had no settings`. The schema, timeout and failure rules of the other invocations SHALL apply.
+For `cswap config list --json`, the reader SHALL return the entries whose key starts with `autoswitch.`, in cswap's order, each with its key, its value unchanged, and whether it is set. The value SHALL be accepted as any JSON type, including null. An integer that fits in 64 bits, with or without a sign, SHALL be returned exactly, any other number as a double, and a number outside the range of a double as the text `(unreadable)`; this also holds for the own threshold of an account. Of two keys of an object that are the same text in different Unicode forms, one MAY be lost: no setting of cswap has such keys. An entry with another key SHALL be skipped before its value is read. The reader MUST NOT return the payload's `path`, its `unrecognized` list, or any other key. When the payload has no readable `settings` array, the reader SHALL return the failure `cswap error: output had no settings`. The schema, timeout and failure rules of the other invocations SHALL apply.
 
 #### Scenario: Only the switch settings are returned
 
@@ -219,18 +219,11 @@ For `cswap config list --json`, the reader SHALL return the entries whose key st
 - **WHEN** the reader decodes the payload
 - **THEN** it returns only `autoswitch.threshold` with the value 80
 
+##### Example: Large integers
 
-<!-- @trace
-source: idd-3-fix1
-updated: 2026-12-21
-code:
-  - Sources/CswapCore/Models.swift
-  - Sources/CswapCore/Reader.swift
-  - Sources/CswapCore/Settings.swift
-  - Tests/CswapCoreTests/ReaderTests.swift
-  - Tests/CswapCoreTests/SettingsTests.swift
-  - Tests/CswapCoreTests/SkillTests.swift
--->
+- **GIVEN** a setting with the value 18446744073709551615
+- **WHEN** the settings are read
+- **THEN** the value is the same integer
 
 ---
 ### Requirement: Reader decodes each account's own switch settings
