@@ -94,7 +94,7 @@ struct SwitchResultTests {
         #expect(h.subject.answer(c).exit == .switched)
         h.pass(minutes: 4)
         #expect(h.subject.answer(a).exit == .switched)
-        #expect(h.queue?.state == .paused && h.queue?.stopped?.text.contains("switch 3 within an hour") == true)
+        #expect(h.queue?.state == .paused && h.queue?.stopped?.text.contains("switch 3 times within an hour") == true)
     }
 
     // spectra-scenario: account-queue / Someone goes back by hand after a switch / Stopped after the history
@@ -271,7 +271,7 @@ struct SwitchResultTests {
             h.pass(minutes: 11)
             h.subject.note(h.list)
         }
-        #expect(h.history.count == 3 && h.queue?.state == .paused && h.queue?.stopped?.text.contains("switch 3 within an hour") == true, "\(String(describing: h.queue?.stopped))")
+        #expect(h.history.count == 3 && h.queue?.state == .paused && h.queue?.stopped?.text.contains("switch 3 times within an hour") == true, "\(String(describing: h.queue?.stopped))")
     }
 
     // spectra-scenario: account-queue / An account that was just left / Switched on by hand

@@ -74,6 +74,17 @@ final class WakeUpTests {
         }
     }
 
+    @Test func `While a hook changes the file, no message is sent`() {
+        notices.write(notice(at: start))
+        stopped.save(StoppedSession(id: "w", at: start, limits: notice().limits))
+        let hook = stopped
+        hook.changing {
+            WakeUp(stopped: stopped, notices: notices, id: "w", delay: 0, isRunning: { self.sleeps.isEmpty }, now: { self.clock },
+                   sleep: { self.sleeps.append($0) }, send: { self.sent.append(($0, self.clock)) }).run()
+            #expect(sent.isEmpty && sleeps == [1])
+        }
+    }
+
     @Test func `A session stopped just after the switch, still on the old login, is woken too`() {
         notices.write(notice(at: start - 100))
         wait()

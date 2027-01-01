@@ -85,10 +85,13 @@ public struct SwitchNoticeHook: Sendable {
     public func stopped(_ input: HookInput, now: Date = Date(), start: (String) -> Void) {
         guard input.error == "rate_limit", input.agentID == nil, let stopped else { return }
         // Claude Code waits for another reset now, whichever limit it was.
-        stopped.changing { stopped.remove() }
-        guard let limits = [input.lastAssistantMessage, input.errorDetails].compactMap({ $0.flatMap { LimitErrors(text: $0, logged: now) } }).first else { return }
-        let session = StoppedSession(id: UUID().uuidString, at: now, limits: limits)
-        if stopped.changing({ stopped.save(session) }) { start(session.id) }
+        let limits = [input.lastAssistantMessage, input.errorDetails].compactMap { $0.flatMap { LimitErrors(text: $0, logged: now) } }.first
+        let session = limits.map { StoppedSession(id: UUID().uuidString, at: now, limits: $0) }
+        let isStored = stopped.changing {
+            stopped.remove()
+            return session.map { stopped.save($0) } ?? false
+        }
+        if isStored, let session { start(session.id) }
     }
 
     /// The secret of the session's inbox. The program removes it from its environment, so that nothing it starts gets it.

@@ -179,7 +179,7 @@ public struct QueueSwitch: Sendable {
         func lookAtOnce() { if !next.isSingleSwitch { store.setNextLook(now()) } }
         lookAtOnce()
 
-        let result = switcher.attempt(id, in: accounts, reader: reader, line: line, store: store, now: now)
+        let result = switcher.attempt(id, in: accounts, reader: by == .queue ? reader.inBackground : reader, line: line, store: store, now: now)
         let started = next
         var trouble: String?
         if let after = result.accounts { (next, trouble) = look(next, after, now()) }
@@ -204,7 +204,7 @@ public struct QueueSwitch: Sendable {
     /// One look that launchd starts. Returns whether the job has nothing to do any more.
     public func step() -> Bool {
         let seen = store.queue.flatMap { $0.needsAgent && $0.state == .running ? $0 : nil }
-        if let seen, !seen.isLookDue(now() + LookTimes.tolerance) { return false }
+        if let seen, !seen.isStepDue(now() + LookTimes.tolerance) { return false }
         // It can take long, and a command of the user must not wait for it. So it is without the lock.
         let accounts = seen.map { _ in (try? reader.inBackground.accounts().get()) ?? [] }
         return store.withLock(waiting: Self.wait) { () -> Bool in
@@ -220,6 +220,7 @@ public struct QueueSwitch: Sendable {
     func advance(_ stored: Queue, before: Queue?, _ first: [Account], isFromBefore: Bool = false) -> Queue {
         var accounts = first, isFromBefore = isFromBefore
         var queue = accounts.isEmpty ? stored : look(stored, accounts, now()).queue
+        if !accounts.isEmpty { queue.lookedAt = now() }
         func readAgain() {
             isFromBefore = false
             accounts = (try? reader.inBackground.accounts().get()) ?? []

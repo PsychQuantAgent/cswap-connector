@@ -58,13 +58,14 @@ public struct QueueAskHook: Sendable {
         case .unreadable(let why): return store.claimNextLook() ? .unreadable(why) : nil
         case .queue(let queue): stored = queue
         }
-        var next = stored
+        var next = stored, hasFailed = false
         // What is waiting to be told needs no reading, and neither does a question right after someone else has read.
         // But after a switch with an open result it is not known which account is in use.
         if next.untold == nil, !stored.isFresh(time) || stored.isLookDue(time) || store.isOpen(stored, time) {
             if case .success(let accounts) = queue.reader.accounts() {
                 next = queue.look(stored, accounts, time).queue
             } else {
+                hasFailed = true
                 store.setNextLook(time + Queue.lookEvery)
                 // What is stored can still be a reason to ask.
                 var copy = stored
@@ -79,7 +80,10 @@ public struct QueueAskHook: Sendable {
             let rule = next.rules.goOnWithoutAnswer ? next.leavesAt(time) : nil
             line = next.ask(time).map { .question($0, goesOnAt: rule) } ?? (next.tellStuck(time) ?? next.remindOfLogins(time)).map { .said($0) }
         }
-        return queue.commit(next, before: stored) == nil ? line : nil
+        let error = queue.commit(next, before: stored)
+        // The stored usage can ask for an earlier one.
+        if hasFailed { store.setNextLook(time + Queue.lookEvery) }
+        return error == nil ? line : nil
     }
 }
 

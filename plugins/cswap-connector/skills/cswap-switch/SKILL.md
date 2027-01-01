@@ -55,7 +55,7 @@ If the active account will not last, tell the user which window is the problem a
 
 cswap stores a login for each account, and it can expire. A switch to such an account stops every open session with "Login expired". So before you propose an account, set up a queue or run a switch, look at its line in the accounts block or in `cswap_usage`:
 
-- `sign in again`: the switch would fail. Say so first. Propose another account, or let the user sign in before the switch.
+- `sign in again`: after the switch, the sessions would stop. Say so first. Propose another account, or let the user sign in before the switch.
 - `login ends …`: it works until then. Mention it when the account is to be used near or after that time.
 - An old or missing reading: it is not certain that the login works. Say that before the switch, not after it.
 

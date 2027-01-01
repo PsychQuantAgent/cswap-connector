@@ -54,13 +54,13 @@ struct StoppedSession: Codable, Equatable {
         func remove() { try? FileManager.default.removeItem(at: url) }
 
         /// Reads and changes the file while no other process does: the waiting one must not bring back what a prompt has
-        /// removed. Without the lock after two seconds a hook goes on all the same. Not inside of another one.
+        /// removed. Without the lock after a second a hook goes on all the same, because its own time is short. Not inside of another one.
         func changing<T>(_ body: () -> T) -> T { whenFree(body) ?? body() }
 
         /// The same, or nil when another process does not let go.
         func whenFree<T>(_ body: () -> T) -> T? {
             try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            return withFileLock(url.deletingPathExtension().appendingPathExtension("lock"), waiting: 2, body)
+            return withFileLock(url.deletingPathExtension().appendingPathExtension("lock"), waiting: 1, body)
         }
     }
 }

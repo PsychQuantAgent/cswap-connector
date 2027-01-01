@@ -204,6 +204,7 @@ final class QueueHarness: CommandRunner, @unchecked Sendable {
     func stepNow() -> Bool {
         if var queue = store.queue {
             queue.readAt = min(queue.readAt ?? clock, clock - LookTimes.far)
+            queue.lookedAt = queue.readAt
             store.withLock(waiting: 1) { _ = store.save(queue) }
         }
         return subject.step()

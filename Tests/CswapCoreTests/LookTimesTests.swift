@@ -42,6 +42,10 @@ struct LookTimesTests {
         // In the last hour nothing is asked about the week.
         h.resets[a] = start + hour / 2
         #expect(wait(79) == 600 && wait(79) { $0.rules.goOnWithoutAnswer = true } == 600 && wait(96) { $0.rules.goOnWithoutAnswer = true } == 60)
+        // Unless the account has a limit for that hour.
+        let own = AccountLimit(80, lastHour: 95)
+        #expect(wait(94) { $0.limits = [AccountLimits.Entry(account: $0.inUse, always: own)] } == 60)
+        #expect(wait(94) { $0.limits = [AccountLimits.Entry(account: $0.inUse, always: AccountLimit(80))] } == 600)
         h.resets[a] = start + 6 * day
         #expect(wait(10) { $0.accounts[0].used7d = nil } == 120)
         #expect(wait(79) { $0.every = 300 } == 300)
@@ -94,7 +98,38 @@ struct LookTimesTests {
         #expect(h.breakLine()?.contains("has used 81%") == true)
         let reads = h.reads
         for _ in 1...9 { h.pass(minutes: 1); _ = h.breakLine() }
-        #expect(h.reads <= reads + 1)
+        #expect(h.reads == reads)
+    }
+
+    // spectra-scenario: account-queue / The distance to the next percentage / Others read all the time
+    @Test(arguments: [nil, 3600.0]) func `Readings of others do not keep a switch away`(interval: Double?) {
+        h.used[a] = 50
+        #expect(h.subject.register(SwitchAtOptions(from: a, to: b, at: 95, until: start + day, interval: interval, dryRun: false)).exit == .switched)
+        h.used[a] = 97
+        let every = interval ?? 60
+        for look in 1...2 {
+            h.clock = start + Double(look) * every - 30
+            h.subject.note(h.list)
+            h.clock = start + Double(look) * every
+            _ = h.subject.step()
+        }
+        #expect(h.switches == [b] && h.queue?.state == .ended)
+    }
+
+    // spectra-scenario: account-queue / The distance to the next percentage / After a failed switch
+    @Test func `After a failed switch that is not needed any more, the usual times hold`() {
+        h.five[a] = (98, start + 2 * hour)
+        h.used[a] = 30
+        h.behaviour = [.fails]
+        h.set { $0.rules.goOnWithoutAnswer = true }
+        _ = h.subject.step()
+        #expect(h.queue?.attempt?.failed != nil && h.switches == [b])
+        h.five[a] = (1, start + 7 * hour)
+        h.pass(minutes: 121)
+        _ = h.subject.step()
+        let before = h.reads
+        for _ in 1...30 { h.pass(minutes: 1); _ = h.subject.step() }
+        #expect(h.reads == before + 3)
     }
 
     // MARK: - Reads in the background
@@ -111,6 +146,24 @@ struct LookTimesTests {
         #expect(ReaderFailure.timedOutInBackground.message == "cswap did not answer within 30 s" && ReaderFailure.timedOutInBackground.mayPass)
     }
 
+    // spectra-scenario: cswap-reader / A busy Mac / The result of a switch
+    @Test func `A look has 30 seconds for each of its reads, also after a switch`() {
+        final class Spy: CommandRunner, @unchecked Sendable {
+            let h: QueueHarness
+            var lists: [TimeInterval] = []
+            init(_ h: QueueHarness) { self.h = h }
+            func run(_ executable: String, _ arguments: [String], timeout: TimeInterval) throws -> CommandResult {
+                if arguments.first == "list" { lists.append(timeout) }
+                return try h.run(executable, arguments, timeout: timeout)
+            }
+        }
+        h.used[a] = 98
+        h.set { $0.rules.goOnWithoutAnswer = true }
+        let spy = Spy(h), s = h.subject, h = h
+        _ = QueueSwitch(store: s.store, reader: Reader(runner: spy, platformSupported: true), switcher: s.switcher, agent: s.agent, old: s.old, reports: s.reports, logs: s.logs, announce: s.announce, now: { h.clock }).step()
+        #expect(spy.lists == [30, 30, 30] && h.switches == [b])
+    }
+
     // spectra-scenario: account-queue / A slow background look / A command of the user meanwhile
     @Test func `The user need not wait for a look, and it does not undo what they did`() {
         h.used[a] = 98
@@ -119,6 +172,30 @@ struct LookTimesTests {
         h.onRead = { h.onRead = nil; outcome = h.subject.run(["pause"]) }
         #expect(!h.subject.step())
         #expect(outcome?.exit == .switched && h.switches.isEmpty && h.queue?.state == .paused, "\(String(describing: outcome))")
+    }
+
+    // spectra-scenario: account-queue / A slow background look / A switch of the user meanwhile
+    @Test func `A switch that the user agreed to during the read is not taken for one by hand`() {
+        h.used[a] = 90
+        h.set { $0.rules.goOnWithoutAnswer = true }
+        h.onRead = { h.onRead = nil; #expect(h.subject.answer(c).exit == .switched) }
+        #expect(!h.subject.step())
+        #expect(h.queue?.state == .running && h.queue?.inUse.email == c && h.switches == [c], "\(String(describing: h.queue?.stopped))")
+    }
+
+    @Test func `The end and an open result do not wait for the next look`() {
+        h.used[a] = 50
+        h.set { $0.rules.goOnWithoutAnswer = true }
+        _ = h.subject.step()
+        var queue = h.queue!
+        #expect(!queue.isStepDue(h.clock + 60))
+        queue.until = h.clock + 30
+        #expect(queue.isStepDue(h.clock + 60) && !queue.isStepDue(h.clock + 20))
+        queue.until = nil
+        queue.attempt = Queue.Attempt(from: queue.inUse, to: queue.accounts[1].id, at: h.clock, why: "", by: .queue, toUsed: "", limits: LimitErrors())
+        #expect(queue.isStepDue(h.clock + 60))
+        queue.attempt?.failed = "no"
+        #expect(!queue.isStepDue(h.clock + 60))
     }
 
     // spectra-scenario: account-queue / A slow background look / A switch by hand meanwhile

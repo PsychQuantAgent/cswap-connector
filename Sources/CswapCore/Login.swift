@@ -41,11 +41,14 @@ extension Queue {
         accounts.first { !isInUse($0) && ($0.toRemind(now) == .expired && skippedUntil($0, now) == nil || obstacle(of: $0, now) == nil) }?.id == entry.id
     }
 
+    /// When no account needs a login any more, the next case is told at once.
+    mutating func forgetReminder(_ now: Date) { if loginsToRemind(now).isEmpty { loginToldAt = nil } }
+
     /// One line for all accounts that need a login, until the login is there. It switches nothing.
     mutating func remindOfLogins(_ now: Date) -> String? {
         guard state == .running, !isSingleSwitch else { return nil }
         let logins = loginsToRemind(now)
-        guard !logins.isEmpty else { loginToldAt = nil; return nil }
+        guard !logins.isEmpty else { return nil }
         let wait = logins.contains { wouldBeNext($0.entry, now) } ? Self.remindsEvery.next : Self.remindsEvery.later
         guard loginToldAt.map({ now >= $0 + wait }) ?? true else { return nil }
         loginToldAt = now

@@ -106,6 +106,8 @@ public struct Queue: Codable, Equatable, Sendable {
     var listed: [ListedAccount]?
     /// When cswap was read last with success.
     var readAt: Date?
+    /// When a look in the background read it last.
+    var lookedAt: Date?
     /// When the switches of the last hour were seen, and always the last one.
     var switches: [Date] = []
     var attempt: Attempt?
@@ -124,7 +126,7 @@ public struct Queue: Codable, Equatable, Sendable {
     var limits: [AccountLimits.Entry] = []
 
     private enum CodingKeys: String, CodingKey {
-        case format, revision, edition, state, once, isUnclear, until, every, rules, inUse, inUseSince, accounts, listed, readAt
+        case format, revision, edition, state, once, isUnclear, until, every, rules, inUse, inUseSince, accounts, listed, readAt, lookedAt
         case switches, attempt, retry, limitErrors, logsReadAt, stopped, newOrder, question, loginToldAt
     }
 

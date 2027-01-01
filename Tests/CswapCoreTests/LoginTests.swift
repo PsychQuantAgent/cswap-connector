@@ -114,6 +114,30 @@ struct LoginTests {
         #expect(lineAfter(hours: 0) == nil && lineAfter(hours: 25) == nil)
     }
 
+    // spectra-scenario: account-login / A login is needed / cswap could not ask for a while
+    @Test func `A reading that failed is no sign of a new login`() {
+        h.expired = [b]
+        h.set()
+        #expect(lineAfter(hours: 0) != nil)
+        h.expired = []
+        h.used[b] = .some(nil)
+        #expect(lineAfter(hours: 1) == nil && h.queue?.accounts[1].needsLogin == true)
+        h.expired = [b]
+        #expect(lineAfter(hours: 2) == nil && lineAfter(hours: 12) != nil)
+    }
+
+    // spectra-scenario: account-login / A login is needed / Signed in meanwhile, while a question was asked
+    @Test func `A login is seen also when something else is asked at that break`() {
+        h.expired = [b]
+        h.set()
+        #expect(lineAfter(hours: 0) != nil)
+        h.expired = []
+        h.used[a] = 81
+        #expect(lineAfter(hours: 0.5)?.contains("has used 81%") == true)
+        h.expired = [b]
+        #expect(lineAfter(hours: 1.5)?.contains("signed in again") == true)
+    }
+
     // spectra-scenario: account-login / A login is needed / Signed in, and expired again
     @Test func `It stops with the login and comes at once the next time`() {
         h.expired = [b]

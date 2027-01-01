@@ -35,6 +35,7 @@ extension Queue {
         }
         next.readAt = now
         next.update(with: list, now)
+        next.forgetReminder(now)
         // The user or the queue has just left it, so there is no question to go back for what has passed.
         if let left, let index = next.index(of: left) { next.accounts[index].asked.formUnion(next.accounts[index].passedPoints(now)) }
         return (next, made)
@@ -89,7 +90,7 @@ extension Queue {
 
     private mutating func pauseAfterMany(_ now: Date) {
         let recent = switches.filter { $0 > now - Self.pauseAfter.time }.count
-        if recent >= Self.pauseAfter.switches { stop("this was switch \(recent) within an hour, and frequent switching can get accounts flagged", now) }
+        if recent >= Self.pauseAfter.switches { stop("cswap was told to switch \(recent) times within an hour, and frequent switching can get accounts flagged", now) }
     }
 
     /// Someone switched with cswap. The queue never switches back.
@@ -224,7 +225,8 @@ extension Queue.Entry {
         }
         known = account != nil
         let login = Login(account, now)
-        needsLogin = login == .expired ? true : nil
+        // A list that could not be read says nothing about the login.
+        needsLogin = login == .expired || needsLogin == true && account?.usageStatus == "unavailable" ? true : nil
         loginEndsAt = if case .ends(let end)? = login { end } else { nil }
         isDisabled = account?.isDisabled == true ? true : nil
         used7d = used(\.sevenDay)
