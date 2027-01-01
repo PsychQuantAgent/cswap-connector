@@ -106,7 +106,7 @@ The reader SHALL map each failure to exactly one message and SHALL NOT raise or 
 ---
 ### Requirement: Reader bounds every cswap call by a timeout
 
-The reader SHALL terminate a cswap process that has not exited within 5 seconds, or within 30 seconds for a read that neither a session nor a user waits for, and SHALL report the timeout failure. Such reads are the looks of the queue in the background and those of `switch-at` while it waits. It MUST NOT leave the child process running after it returns.
+The reader SHALL terminate a cswap process that has not exited within 5 seconds, or within 30 seconds for a read that neither a session nor a user waits for, and SHALL report the timeout failure. Such reads are the looks of the queue in the background and those of `switch-at` in a terminal after its first one. The look with which `switch-at --background` registers a switch is not one of them, also when it switches at once, because the user waits for it. It MUST NOT leave the child process running after it returns.
 
 #### Scenario: Slow cswap is terminated
 
@@ -135,6 +135,12 @@ The reader SHALL terminate a cswap process that has not exited within 5 seconds,
 - **GIVEN** a queue that goes on with the account in use at 98%
 - **WHEN** a look in the background switches
 - **THEN** each of its three reads has 30 seconds
+
+##### Example: Due when it is registered
+
+- **GIVEN** a at 99%
+- **WHEN** the user registers a switch from a at 95%, and it is made at once
+- **THEN** each read has 5 seconds
 
 ---
 ### Requirement: Reader decodes the dry-run outcome
