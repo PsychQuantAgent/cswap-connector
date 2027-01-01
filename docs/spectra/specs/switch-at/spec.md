@@ -8,7 +8,7 @@
 
 ### Requirement: Arguments are checked before watching starts
 
-`switch-at` SHALL require `--from`, `--to` and `--at`, and SHALL accept `--until`, `--interval`, and one of `--dry-run` and `--background`. It SHALL print one line to stderr and exit 2, without switching, when an argument is missing, unknown, repeated or invalid. `--at` SHALL be from 40 to 99.9, or 100 for the limit itself. `--interval` SHALL be from 1 to 3600 seconds and defaults to 60. `--until` SHALL be an ISO 8601 time with an offset, in the future; it defaults to the 7-day reset time of the `--from` account read at the start.
+`switch-at` SHALL require `--from`, `--to` and `--at`, and SHALL accept `--until`, `--interval`, and one of `--dry-run` and `--background`. It SHALL print one line to stderr and exit 2, without switching, when an argument is missing, unknown, repeated or invalid. `--at` SHALL be from 40 to 99.9, or 100 for the limit itself. `--interval` SHALL be from 1 to 3600 seconds; without it, "The time between two reads" holds. `--until` SHALL be an ISO 8601 time with an offset, in the future; it defaults to the 7-day reset time of the `--from` account read at the start.
 
 #### Scenario: Invalid arguments
 
@@ -190,7 +190,7 @@ With `--dry-run`, `switch-at` SHALL read the list once, print what it would do n
 ---
 ### Requirement: It can outlive the terminal and the session
 
-With `--background`, `switch-at` SHALL check the arguments against the account list, read the list again with the lock, and store the switch as a queue of these two accounts that goes round once, goes on without an answer and asks nothing. It SHALL exit 0 with a line that starts with `registered:`, or with `ended at once:` when the switch was due already. launchd SHALL start one look every `--interval` seconds, 10 seconds at least. When the switch was made, or can no longer be made, nothing SHALL be left with launchd, also when one of the accounts has a limit of its own. The line SHALL start with `registered:` only when this switch is stored. When it cannot be stored, or launchd refuses it, `switch-at` SHALL exit 9 and nothing SHALL be registered. A `cswap switch` that was tried before that SHALL be named in the output, and SHALL stay in the history and count for 3 minutes when it is not known whether it worked.
+With `--background`, `switch-at` SHALL check the arguments against the account list, read the list again with the lock, and store the switch as a queue of these two accounts that goes round once, goes on without an answer and asks nothing. It SHALL exit 0 with a line that starts with `registered:`, or with `ended at once:` when the switch was due already. launchd SHALL start one look every `--interval` seconds, 10 seconds at least, or every minute without it. When the switch was made, or can no longer be made, nothing SHALL be left with launchd, also when one of the accounts has a limit of its own. The line SHALL start with `registered:` only when this switch is stored. When it cannot be stored, or launchd refuses it, `switch-at` SHALL exit 9 and nothing SHALL be registered. A `cswap switch` that was tried before that SHALL be named in the output, and SHALL stay in the history and count for 3 minutes when it is not known whether it worked.
 
 #### Scenario: Registered in the background
 
@@ -656,3 +656,23 @@ A switch of `switch-at` SHALL come 3 minutes or more after the last switch in th
 - **THEN** it exits 0, says that the history keeps the switch as one of unknown result, and the line stays
 
 ---
+### Requirement: The time between two reads
+
+Without `--interval`, `switch-at` SHALL wait 10 minutes between two reads while `--from` is more than 15 points below `--at`, 2 minutes from 15 points on, and 1 minute from 5 points on. From `--at` on, while it waits for the limit itself, for the target or for the next attempt, and when the usage of `--from` is not known, it SHALL be 1 minute. With `--background` a look that is not due SHALL end without a read, as for a queue (capability `account-queue`). With `--interval` the named time SHALL hold throughout.
+
+#### Scenario: The time between two reads
+
+- **WHEN** `switch-at` waits
+- **THEN** it reads more often the nearer `--from` is to `--at`
+
+##### Example: Without an interval
+
+- **GIVEN** `--at 99`, and a at 50%, 79%, 84%, 93%, 94% and 99% in six reads
+- **WHEN** `switch-at` runs in a terminal
+- **THEN** the waits are 10, 10, 2, 2 and 1 minutes, and then it switches
+
+##### Example: A registered one in the background
+
+- **GIVEN** `--at 95 --background`, and a at 50%
+- **WHEN** launchd starts looks 5 and 10 minutes later, and one at the end time
+- **THEN** only the one after 10 minutes reads cswap before the end, and the last one ends the switch

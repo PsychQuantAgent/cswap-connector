@@ -94,6 +94,7 @@ The reader SHALL map each failure to exactly one message and SHALL NOT raise or 
 | cswap prints `{"schemaVersion":1,"error":{"message":"lock busy"}}` and exits 1 | `cswap error: lock busy` |
 | cswap exits 1 with no parsable JSON | `cswap error: exit code 1` |
 | cswap does not finish within 5 seconds | `cswap did not answer within 5 s` |
+| the same for a read in the background within 30 seconds | `cswap did not answer within 30 s` |
 | platform is not macOS | `unsupported platform` |
 
 ##### Example: a line break in cswap's message
@@ -102,23 +103,10 @@ The reader SHALL map each failure to exactly one message and SHALL NOT raise or 
 - **WHEN** the reader maps the failure
 - **THEN** the message is `cswap error: first second`
 
-
-<!-- @trace
-source: idd-3-fix1
-updated: 2026-12-21
-code:
-  - Sources/CswapCore/Models.swift
-  - Sources/CswapCore/Reader.swift
-  - Sources/CswapCore/Settings.swift
-  - Tests/CswapCoreTests/ReaderTests.swift
-  - Tests/CswapCoreTests/SettingsTests.swift
-  - Tests/CswapCoreTests/SkillTests.swift
--->
-
 ---
 ### Requirement: Reader bounds every cswap call by a timeout
 
-The reader SHALL terminate a cswap process that has not exited within 5 seconds and SHALL report the timeout failure. It MUST NOT leave the child process running after it returns.
+The reader SHALL terminate a cswap process that has not exited within 5 seconds, or within 30 seconds for a read that neither a session nor a user waits for, and SHALL report the timeout failure. Such reads are the looks of the queue in the background and those of `switch-at` while it waits. It MUST NOT leave the child process running after it returns.
 
 #### Scenario: Slow cswap is terminated
 
@@ -131,17 +119,16 @@ The reader SHALL terminate a cswap process that has not exited within 5 seconds 
 - **WHEN** it is run
 - **THEN** the call ends with a timeout in under 4 seconds and the child process no longer exists
 
+#### Scenario: A busy Mac
 
-<!-- @trace
-source: idd-3-examples-for-existing-tests
-updated: 2026-12-21
-code:
-  - Tests/CswapCoreTests/MCPTests.swift
-  - Tests/CswapCoreTests/RateLimitTests.swift
-  - Tests/CswapCoreTests/ReaderTests.swift
-  - Tests/CswapCoreTests/SessionContextTests.swift
-  - plugins/cswap-connector/skills/cswap-switch/SKILL.md
--->
+- **WHEN** a look in the background reads cswap
+- **THEN** cswap has 30 seconds
+
+##### Example: 30 seconds for a look
+
+- **GIVEN** a cswap that does not answer
+- **WHEN** it is read for a hook, and then in the background
+- **THEN** the limits are 5 and 30 seconds, and each message names its own
 
 ---
 ### Requirement: Reader decodes the dry-run outcome
