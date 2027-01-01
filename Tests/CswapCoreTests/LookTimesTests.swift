@@ -116,6 +116,32 @@ struct LookTimesTests {
         #expect(h.switches == [b] && h.queue?.state == .ended)
     }
 
+    /// The same where the 5 hours, the limit itself or a clock that went back decides.
+    @Test(arguments: ["5 hours", "limit", "clock"]) func `Readings of others do not keep a switch away in the other cases either`(reason: String) {
+        h.used[a] = 30
+        h.set { $0.rules.goOnWithoutAnswer = true; if reason == "limit" { $0.rules.leaveAt = 100 } }
+        _ = h.subject.step()
+        switch reason {
+        case "5 hours": h.five[a] = (98.5, start + 4 * hour)
+        case "limit":
+            h.used[a] = 99
+            h.stop(a)
+        default:
+            h.used = [a: 98.5, b: 100, c: 100]
+            h.clock = start + day
+            _ = h.subject.step()
+            h.clock = start
+            h.used[b] = 10
+        }
+        for _ in 1...2 {
+            h.pass(minutes: 0.5)
+            h.subject.note(h.list)
+            h.pass(minutes: 0.5)
+            _ = h.subject.step()
+        }
+        #expect(h.switches == [b])
+    }
+
     // spectra-scenario: account-queue / The distance to the next percentage / After a failed switch
     @Test func `After a failed switch that is not needed any more, the usual times hold`() {
         h.five[a] = (98, start + 2 * hour)
@@ -147,6 +173,7 @@ struct LookTimesTests {
     }
 
     // spectra-scenario: cswap-reader / A busy Mac / The result of a switch
+    // spectra-scenario: cswap-reader / A busy Mac / Due when it is registered
     @Test func `A look has 30 seconds for each of its reads, also after a switch`() {
         final class Spy: CommandRunner, @unchecked Sendable {
             let h: QueueHarness
@@ -159,9 +186,25 @@ struct LookTimesTests {
         }
         h.used[a] = 98
         h.set { $0.rules.goOnWithoutAnswer = true }
-        let spy = Spy(h), s = h.subject, h = h
-        _ = QueueSwitch(store: s.store, reader: Reader(runner: spy, platformSupported: true), switcher: s.switcher, agent: s.agent, old: s.old, reports: s.reports, logs: s.logs, announce: s.announce, now: { h.clock }).step()
+        func subject(_ h: QueueHarness, _ spy: Spy) -> QueueSwitch {
+            let s = h.subject
+            return QueueSwitch(store: s.store, reader: Reader(runner: spy, platformSupported: true), switcher: s.switcher, agent: s.agent, old: s.old, reports: s.reports, logs: s.logs, announce: s.announce, now: { h.clock })
+        }
+        let spy = Spy(h)
+        _ = subject(h, spy).step()
         #expect(spy.lists == [30, 30, 30] && h.switches == [b])
+
+        // For the switch that is made while the user registers it, they wait.
+        let other = QueueHarness(), waiting = Spy(other)
+        other.used[a] = 99
+        #expect(subject(other, waiting).register(SwitchAtOptions(from: a, to: b, at: 95, until: start + day, interval: nil, dryRun: false)).line.hasPrefix("ended at once: "))
+        #expect(!waiting.lists.isEmpty && waiting.lists.allSatisfy { $0 == 5 }, "\(waiting.lists)")
+
+        // The same for a switch that the user agrees to.
+        let third = QueueHarness(), answered = Spy(third)
+        third.set()
+        #expect(subject(third, answered).answer(b).exit == .switched)
+        #expect(answered.lists.count > 1 && answered.lists.allSatisfy { $0 == 5 }, "\(answered.lists)")
     }
 
     // spectra-scenario: account-queue / A slow background look / A command of the user meanwhile
@@ -172,6 +215,124 @@ struct LookTimesTests {
         h.onRead = { h.onRead = nil; outcome = h.subject.run(["pause"]) }
         #expect(!h.subject.step())
         #expect(outcome?.exit == .switched && h.switches.isEmpty && h.queue?.state == .paused, "\(String(describing: outcome))")
+    }
+
+    // spectra-scenario: account-queue / A slow background look / Another reading meanwhile
+    @Test func `A reading of someone else during the read does not stop the look`() {
+        h.used[a] = 98
+        h.set { $0.rules.goOnWithoutAnswer = true }
+        h.onRead = { [h] in
+            h.onRead = nil
+            h.clock += 5
+            h.subject.note(h.list)
+        }
+        #expect(!h.subject.step())
+        #expect(h.switches == [b])
+
+        // When the look is not due any more, it does not read again: the lock would keep the user waiting.
+        let early = QueueHarness()
+        early.used[a] = 50
+        early.set { $0.rules.goOnWithoutAnswer = true }
+        early.onRead = { [early] in
+            early.onRead = nil
+            early.subject.note(early.list)
+        }
+        let before = early.reads
+        #expect(!early.subject.step())
+        #expect(early.reads == before + 1)
+
+        // When the week has ended meanwhile, the list is from before that.
+        let other = QueueHarness()
+        other.resets = [a: start + 60, b: start + 2 * day, c: start + 3 * day]
+        other.used[a] = 98
+        other.set { $0.rules.goOnWithoutAnswer = true }
+        other.onRead = { [other] in
+            other.onRead = nil
+            other.clock = start + 120
+            other.resets[a] = start + 60 + 7 * day
+            other.used[a] = 0
+            other.subject.note(other.list)
+        }
+        #expect(!other.subject.step())
+        #expect(other.switches.isEmpty && other.queue?.current?.used7d == 0)
+    }
+
+    // spectra-scenario: account-queue / A slow background look / A login meanwhile
+    @Test func `An older list does not bring back a login that is in order, nor its reminder`() {
+        h.used[a] = 50
+        h.set { $0.rules.goOnWithoutAnswer = true }
+        h.expired = [b]
+        #expect(h.breakLine() != nil)
+        _ = h.subject.step()
+        h.pass(minutes: 11)
+        h.onRead = { [h] in
+            h.onRead = nil
+            h.expired = []
+            #expect(h.breakLine("s2") == nil)
+        }
+        _ = h.subject.step()
+        #expect(h.queue?.accounts[1].needsLogin != true)
+        for _ in 1...12 { h.pass(minutes: 1); #expect(h.breakLine("s3") == nil) }
+
+        // The other way round: what was told is not told again.
+        h.onRead = { [h] in
+            h.onRead = nil
+            h.expired = [b]
+            #expect(h.breakLine("s2") != nil)
+        }
+        h.pass(minutes: 11)
+        _ = h.subject.step()
+        for _ in 1...30 { h.pass(minutes: 1); _ = h.subject.step(); #expect(h.breakLine("s3") == nil) }
+    }
+
+    @Test func `An older list is not used either when the look is still due`() {
+        h.used = [a: 98.5, b: 50, c: 100]
+        h.set { $0.rules.goOnWithoutAnswer = true }
+        h.expired = [b]
+        #expect(h.breakLine() != nil)
+        _ = h.subject.step()
+        h.pass(minutes: 11)
+        h.onRead = { [h] in
+            h.onRead = nil
+            h.used[b] = 100
+            h.expired = []
+            h.subject.note(h.list)
+        }
+        _ = h.subject.step()
+        #expect(h.queue?.accounts[1].needsLogin != true && h.switches.isEmpty)
+
+        // A new switch from another account, set during the read.
+        let other = QueueHarness()
+        func register(from: String) -> SwitchAtExit {
+            other.subject.register(SwitchAtOptions(from: from, to: b, at: 95, until: start + day, interval: 60, dryRun: false)).exit
+        }
+        other.used[a] = 50
+        #expect(register(from: a) == .switched)
+        other.pass(minutes: 2)
+        other.onRead = { [other] in
+            other.onRead = nil
+            other.active = c
+            _ = other.subject.cancel()
+            #expect(register(from: c) == .switched)
+        }
+        _ = other.subject.step()
+        #expect(other.queue?.state == .running && other.queue?.inUse.email == c, "\(String(describing: other.queue?.stopped))")
+    }
+
+    // spectra-scenario: account-queue / A slow background look / The target is back
+    @Test(arguments: [false, true]) func `A switch does not end because of an older list`(isReadByOthers: Bool) {
+        h.used[a] = 50
+        #expect(h.subject.register(SwitchAtOptions(from: a, to: b, at: 95, until: start + day, interval: nil, dryRun: false)).exit == .switched)
+        h.used[a] = 96
+        h.missing = [b]
+        h.pass(minutes: 11)
+        h.onRead = { [h] in
+            h.onRead = nil
+            h.missing = []
+            if isReadByOthers { h.subject.note(h.list) }
+        }
+        _ = h.subject.step()
+        #expect(h.switches == [b], "\(String(describing: h.queue?.stopped))")
     }
 
     // spectra-scenario: account-queue / A slow background look / A switch of the user meanwhile

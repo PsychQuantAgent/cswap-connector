@@ -40,7 +40,7 @@ extension QueueSwitch {
             queue.limits = (try? store.readLimits().get().accounts) ?? []
 
             // The first look here, so that it is known at once whether the switch was due already.
-            queue = advance(queue, before: nil, accounts)
+            queue = advance(queue, before: nil, accounts, reader: reader)
             // Only a switch that was made leaves one account. Otherwise nothing has changed, and `undo` is for the change before.
             if queue.state == .ended { return SwitchAtOutcome(exit: .switched, line: "ended at once: \(queue.stopped?.text ?? "")" + (queue.accounts.count == 1 ? forgetLastChange() : "")) }
             // The file of an ended queue can still be there.

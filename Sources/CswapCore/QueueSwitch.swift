@@ -149,7 +149,7 @@ public struct QueueSwitch: Sendable {
                 commit(queue, before: stored)
                 return refusal
             case .success(let id):
-                let (next, outcome) = carryOut(queue, before: stored, accounts, to: id, why: "the user agreed to it", by: .answer)
+                let (next, outcome) = carryOut(queue, before: stored, accounts, to: id, why: "the user agreed to it", by: .answer, reader: reader)
                 refresh(next)
                 return outcome
             }
@@ -160,7 +160,7 @@ public struct QueueSwitch: Sendable {
         SwitchAtOutcome(exit: .cannotRead, line: "the queue is paused, because \(why). Nothing is switched. `queue stop` sets that file aside, and then a new queue can be set")
     }
 
-    private func carryOut(_ queue: Queue, before: Queue?, _ accounts: [Account], to id: AccountID, why: String, by: SwitchRecord.Origin) -> (queue: Queue, outcome: SwitchAtOutcome) {
+    private func carryOut(_ queue: Queue, before: Queue?, _ accounts: [Account], to id: AccountID, why: String, by: SwitchRecord.Origin, reader: Reader) -> (queue: Queue, outcome: SwitchAtOutcome) {
         var next = queue
         let time = now(), name = queue.name(id)
         let attempt = Queue.Attempt(
@@ -179,7 +179,7 @@ public struct QueueSwitch: Sendable {
         func lookAtOnce() { if !next.isSingleSwitch { store.setNextLook(now()) } }
         lookAtOnce()
 
-        let result = switcher.attempt(id, in: accounts, reader: by == .queue ? reader.inBackground : reader, line: line, store: store, now: now)
+        let result = switcher.attempt(id, in: accounts, reader: reader, line: line, store: store, now: now)
         let started = next
         var trouble: String?
         if let after = result.accounts { (next, trouble) = look(next, after, now()) }
@@ -209,21 +209,24 @@ public struct QueueSwitch: Sendable {
         let accounts = seen.map { _ in (try? reader.inBackground.accounts().get()) ?? [] }
         return store.withLock(waiting: Self.wait) { () -> Bool in
             guard let queue = store.queue, queue.needsAgent else { return true }
-            // What has changed meanwhile can be newer than the list. The next look comes in a minute.
-            guard queue.state == .running, let accounts, queue == seen else { return false }
-            return !advance(queue, before: queue, accounts, isFromBefore: true).needsAgent
+            guard queue.state == .running, let accounts else { return false }
+            let reader = reader.inBackground
+            if queue == seen { return !advance(queue, before: queue, accounts, isFromBefore: true, reader: reader).needsAgent }
+            // What someone has stored meanwhile can be newer than the list, so that is not used.
+            guard queue.isStepDue(now() + LookTimes.tolerance) else { return false }
+            return !advance(queue, before: queue, (try? reader.accounts().get()) ?? [], reader: reader).needsAgent
         } ?? (store.queue?.needsAgent != true)
     }
 
     /// Brings the queue up to date with this list, and switches when it is due.
-    /// `isFromBefore`: it was read without the lock, so it is read again before a switch.
-    func advance(_ stored: Queue, before: Queue?, _ first: [Account], isFromBefore: Bool = false) -> Queue {
+    /// `isFromBefore`: it was read without the lock, so it is read again before a switch or an end.
+    func advance(_ stored: Queue, before: Queue?, _ first: [Account], isFromBefore: Bool = false, reader: Reader) -> Queue {
         var accounts = first, isFromBefore = isFromBefore
         var queue = accounts.isEmpty ? stored : look(stored, accounts, now()).queue
         if !accounts.isEmpty { queue.lookedAt = now() }
         func readAgain() {
             isFromBefore = false
-            accounts = (try? reader.inBackground.accounts().get()) ?? []
+            accounts = (try? reader.accounts().get()) ?? []
             if !accounts.isEmpty { queue = look(queue, accounts, now()).queue }
         }
         if queue.due(accounts, now()) == .logs {
@@ -235,7 +238,13 @@ public struct QueueSwitch: Sendable {
             // That can take seconds, in which someone can switch by hand. Without a new list there is no switch in this look.
             if !queue.limitErrors.isEmpty { readAgain() }
         }
-        if isFromBefore, case .switchTo = queue.due(accounts, now()) { readAgain() }
+        // The end time of a `switch-at` does not depend on the list.
+        if isFromBefore, queue.until.map({ now() < $0 }) ?? true {
+            switch queue.due(accounts, now()) {
+            case .switchTo, .end: readAgain()
+            case .nothing, .logs: break
+            }
+        }
         switch queue.due(accounts, now()) {
         case .nothing, .logs: break
         case .end(let text):
@@ -245,7 +254,7 @@ public struct QueueSwitch: Sendable {
             } else {
                 queue.stop(text, now())
             }
-        case .switchTo(let id, let why): return carryOut(queue, before: before, accounts, to: id, why: why, by: .queue).queue
+        case .switchTo(let id, let why): return carryOut(queue, before: before, accounts, to: id, why: why, by: .queue, reader: reader).queue
         }
         record(queue, before: before)
         return queue
