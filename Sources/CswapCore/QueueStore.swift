@@ -82,6 +82,13 @@ public struct QueueStore: Sendable {
         recentSwitches(now).max().map { $0 + Queue.betweenSwitches }.flatMap { $0 > now ? $0 : nil }
     }
 
+    /// How often `cswap switch` was run between these accounts since `start`, within the last hour, without anybody knowing the result.
+    /// Each of these can have worked, so they count as switches do. One that has certainly failed has no line.
+    func unknownAttempts(from: AccountID, to: AccountID, since start: Date, _ now: Date) -> Int {
+        // The file keeps whole seconds.
+        lastSwitches(.max).filter { $0.confirmed == nil && $0.from.isSame(as: from) && $0.to.isSame(as: to) && $0.at > start - 1 && $0.at > now - Queue.pauseAfter.time }.count
+    }
+
     /// The line of this switch in the history, or nil when it has certainly failed.
     func line(of attempt: Queue.Attempt?) -> SwitchRecord? {
         attempt.flatMap { attempt in lastSwitches(.max).last(where: SwitchRecord(attempt).isSame) }

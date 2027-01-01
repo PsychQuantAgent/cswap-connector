@@ -27,7 +27,7 @@ extension Queue {
     /// The identities, as they are stored.
     var emails: [String] { accounts.map(\.id.stored) }
     /// Without an attempt.
-    func noting(_ list: [Account], _ now: Date) -> (queue: Queue, made: Attempt?) { noting(list, now, line: nil) }
+    func noting(_ list: [Account], _ now: Date) -> (queue: Queue, made: Attempt?) { noting(list, now, line: nil, last: nil) }
 }
 
 extension AccountSwitcher {

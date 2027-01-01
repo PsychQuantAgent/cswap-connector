@@ -17,8 +17,11 @@ struct AccountChoice: Equatable {
     /// What the user has set: for single accounts, and for the queue that is there.
     struct Settings { let limits: [AccountLimits.Entry], rules: Queue.Rules }
 
-    /// `settings` are nil when they cannot be read: then nothing is chosen in place of cswap.
+    private static let unread = "The plans of the accounts were not compared, because the accounts could not be read, so this can be an account with a small plan."
+
+    /// `accounts` is empty and `settings` are nil when they cannot be read: then nothing is chosen in place of cswap.
     static func between(_ cswaps: AccountRef, and accounts: [Account], _ settings: Settings?, _ now: Date) -> AccountChoice {
+        guard !accounts.isEmpty else { return AccountChoice(cswaps, note: unread) }
         guard let settings, let active = accounts.active, let account = accounts.first(where: { $0.number == cswaps.number && $0.email == cswaps.email }),
               let plan = account.plan?.label, small.contains(plan) else { return AccountChoice(cswaps) }
         let alreadyFull = Set(account.fullModels(now).map(\.name))

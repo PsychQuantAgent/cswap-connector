@@ -131,9 +131,20 @@ enum QueueText {
 
     static func byHand(_ left: String, _ active: String) -> String { "the account in use was changed by hand, from \(left) to \(active)" }
 
+    static func bySwitchAt(_ left: String, _ active: String) -> String { "`switch-at` changed the account in use, from \(left) to \(active)" }
+
+    static func unseen(_ active: String, _ to: String) -> String { "\(active) is in use after a switch to \(to) of which nobody has seen the result" }
+
+    static func unseenSwitchAt(_ active: String) -> String { "\(active) is in use after a switch to it by `switch-at`, and nobody has seen the result of that" }
+
     /// cswap has reported the switch, and nobody could look after it.
     static func reported(_ name: String, _ at: Date) -> String {
         "switched: cswap reported the switch to \(name) at \(SwitchAt.timestamp(at)), but the accounts could not be read after it"
+    }
+
+    /// Why a `switch-at` ends before its end time.
+    static func triedEnough(_ name: String) -> String {
+        "switch failed: `cswap switch` for \(name) was started \(Queue.pauseAfter.switches) times within an hour without a known result. Each of these can have worked. It is not tried again, because frequent switching can get accounts flagged; look at `cswap list`"
     }
 
     static func tried(_ attempt: Queue.Attempt, _ name: String) -> String {
@@ -165,8 +176,15 @@ enum QueueText {
         if let question = queue.question { lines.append("Open question since \(time(question.at, now: now)): \(question.text)") }
         if queue.state == .running, let points = nextQuestion(queue, now) { lines.append("Next question: \(points)") }
         lines.append("Rules: \(rules(queue))")
-        if let attempt = queue.attempt?.failed { lines.append("The last switch failed and is tried again: \(attempt)") }
+        if let attempt = queue.attempt?.failed { lines.append(failed(attempt, queue)) }
         return lines.joined(separator: "\n")
+    }
+
+    private static func failed(_ error: String, _ queue: Queue) -> String {
+        let goesOn = queue.rules.goOnWithoutAnswer && queue.state == .running
+        guard error == Queue.interrupted else { return "The last switch failed\(goesOn ? " and is tried again" : ""): \(error)" }
+        let again = queue.isSingleSwitch ? " It is tried again, until there are \(Queue.pauseAfter.switches) of these within an hour." : " It is tried again."
+        return "The result of the last switch is not known.\(goesOn ? again : "")"
     }
 
     static func heading(_ queue: Queue, _ now: Date, _ trouble: String?) -> String {

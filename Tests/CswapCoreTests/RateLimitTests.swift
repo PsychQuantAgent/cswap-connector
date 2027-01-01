@@ -60,7 +60,7 @@ struct StopFailureTests {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         let pending = try decoder.decode(PendingProposal.self, from: Data(contentsOf: store.pendingURL("s1")))
-        #expect(pending == PendingProposal(proposed: AccountRef(number: 2, email: "b@example.com"), trigger: "at-limit", createdAt: later))
+        #expect(pending.proposed == AccountRef(number: 2, email: "b@example.com") && pending.trigger == "at-limit" && pending.createdAt == later)
 
         // Another session still gets its own first notification.
         let other = StopFailureHook.handle(error: "rate_limit", sessionID: "s2", reader: switchReader(), store: store, now: now)

@@ -184,7 +184,7 @@ CLAUDE_PLUGIN_DATA="${CLAUDE_PLUGIN_DATA}" "${CLAUDE_PLUGIN_ROOT}/bin/cswap-conn
 
 Claude Code fills in the two paths when it loads this skill; they are not set in the Bash tool's environment. No MCP tool switches. While there is a queue, use this command and not `cswap switch`: the queue takes a `cswap switch` for a change by hand and pauses. The command refuses an account that is full, and a switch within 3 minutes of the last one. Tell the user why, and do not try again in a loop. When it says that cswap could not be read, nothing was switched and the user's yes still stands: run it once more a little later.
 
-The queue pauses and tells the user when the account in use was changed by hand, and after 3 switches within an hour. When it is resumed within that hour, it pauses again after the next switch. It never switches back. Resume it only when the user says so. A queue that goes on without an answer then switches by itself again: resume it with `cswap_queue_change`, which asks the user in the dialog. A new order for a paused queue leaves it paused. If the weekly resets change, it asks for the new order and keeps the old one until the user has chosen.
+The queue pauses and tells the user when the account in use was changed by hand or by a `switch-at` in a terminal, and after 3 switches within an hour. When it is resumed within that hour, it pauses again after the next switch. It never switches back. Resume it only when the user says so. A queue that goes on without an answer then switches by itself again: resume it with `cswap_queue_change`, which asks the user in the dialog. A new order for a paused queue leaves it paused. If the weekly resets change, it asks for the new order and keeps the old one until the user has chosen.
 
 `queue --help`, run the same way, shows every command for the case that the MCP tools are not there. The commands show no dialog. So before one that lets the queue switch without asking, resumes such a queue, gives it another account, order or limit, ends a skip, or takes one of these back with `undo`, show the user the order, the limits and the percentage and get their yes in the conversation.
 
@@ -202,7 +202,7 @@ A recorded rule never sets or changes a queue. It goes into the next proposal, m
 
 ## Switch later, at a usage the user names
 
-`switch-at` waits until the active account reaches a given usage, runs `cswap switch`, and ends once the switch has succeeded. When the target's usage cannot be read, it waits until it can. When the switch fails, it tries again after 1, 2, 5 and then every 10 minutes. It also waits until 3 minutes after the last switch that the plugin made, also when it is not known whether that one worked.
+`switch-at` waits until the active account reaches a given usage, runs `cswap switch`, and ends once the switch has succeeded. When the target's usage cannot be read, it waits until it can. When the switch fails, it tries again after 1, 2, 5 and then every 10 minutes. It ends when it is not known whether any of 3 attempts within an hour worked: then have the user look at `cswap list`, and set up a new one only when they ask. It also waits until 3 minutes after the last switch that the plugin made, also when it is not known whether that one worked.
 
 **Run it only when the user, in this conversation, names both the target account and the threshold.** If one is missing, ask for it. A preview, a `cswap proposes switching` note or a high percentage is never a reason to run it, and neither is an agreement from another session.
 
@@ -238,7 +238,7 @@ It is set up only if the command exits 0 and prints a line starting with `regist
 
 Only one can be registered, and none while there is a queue. If the command says that there is one already, show it to the user and ask before you end it. An older version of the plugin may still run a switch or a plan; `--status` and `--cancel` reach that too.
 
-When it has ended, the next session start shows a report once. When the user asks earlier, run `--status` and report its last line. The account was switched only if that line contains `switched:` without `not` before it.
+When it has ended, the next session start shows a report once. When the user asks earlier, run `--status` and report its last line. The account was switched only if that line contains `switched:` without `not` before it. When it says that the result is not known, say that, and have the user look at `cswap list`.
 
 | Exit code | Meaning |
 |---|---|

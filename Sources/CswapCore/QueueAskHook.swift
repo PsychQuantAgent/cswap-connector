@@ -182,7 +182,7 @@ public struct QueueHints: Sendable {
         guard let stored = store.queue, stored.state == .running else { return nil }
         let accounts = (try? reader.accounts().get()) ?? []
         listed(accounts)
-        let queue = accounts.isEmpty ? stored : stored.noting(accounts, now, line: store.line(of: stored.attempt)).queue
+        let queue = accounts.isEmpty ? stored : stored.noting(accounts, now, line: store.line(of: stored.attempt), last: store.lastSwitches(1).last).queue
         guard queue.state == .running else { return nil }
         guard let id = queue.next(now)?.id else {
             // cswap does not know what the user has set for single accounts, so its own choice could be one that they keep back.
@@ -232,7 +232,7 @@ public struct QueueHints: Sendable {
 
     /// The queue as of now. It can know a reset that cswap does not report at this moment.
     private func queue(_ accounts: [Account], _ now: Date) -> Queue? {
-        store.queue.map { accounts.isEmpty ? $0 : $0.noting(accounts, now, line: store.line(of: $0.attempt)).queue }
+        store.queue.map { accounts.isEmpty ? $0 : $0.noting(accounts, now, line: store.line(of: $0.attempt), last: store.lastSwitches(1).last).queue }
     }
 
     private func instead(of name: String, _ why: String, _ paused: Queue?) -> String {

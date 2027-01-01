@@ -125,6 +125,149 @@ struct SwitchResultTests {
         #expect(h.history.count == 1 && h.history[0].confirmed == start && !h.history[0].why.contains("not known"))
     }
 
+    // MARK: - A switch of `switch-at` while the queue runs
+
+    static let bySwitchAt = "`switch-at` changed the account in use, from "
+
+    /// What the history has of a switch of `switch-at`.
+    func put(_ from: String, _ to: String, at: Date, confirmed: Date?) {
+        _ = h.store.withLock(waiting: 1, creating: true) { h.store.put(SwitchRecord(at: at, from: AccountID(from), to: AccountID(to), why: "x", by: .switchAt, confirmed: confirmed)) }
+    }
+
+    // spectra-scenario: account-queue / `switch-at` in a terminal while the queue runs / It is named
+    @Test func `The pause names switch-at when that has switched`() {
+        h.set()
+        h.used[a] = 99
+        let outcome = SwitchAt(reader: h.reader, switcher: AccountSwitcher(runner: h), now: { h.clock }, sleep: { h.clock += $0 }, log: { _ in }, store: h.store)
+            .run(SwitchAtOptions(from: a, to: b, at: 99, until: start + 3600, interval: 60, dryRun: false), limits: LimitErrorSearch(folder: h.logs.folder))
+        #expect(outcome.exit == .switched)
+        #expect(h.breakLine()?.hasPrefix("cswap queue: the queue is paused: \(Self.bySwitchAt)\(a) to \(b). Say `resume`") == true)
+        #expect(h.queue?.state == .paused && h.queue?.inUse.stored == b)
+    }
+
+    // spectra-scenario: account-queue / `switch-at` in a terminal while the queue runs / A change by hand after it
+    @Test func `An older switch of switch-at does not explain a later change by hand`() {
+        h.set()
+        put(a, b, at: h.clock, confirmed: h.clock)
+        for (account, text) in [(b, "\(Self.bySwitchAt)\(a) to \(b)"), (a, "\(Self.byHand)\(b) to \(a)"), (b, "\(Self.byHand)\(a) to \(b)")] {
+            h.pass(minutes: 5)
+            h.active = account
+            h.subject.note(h.list)
+            #expect(h.queue?.state == .paused && h.queue?.stopped?.text == text, "\(h.queue?.stopped?.text ?? "")")
+            #expect(h.subject.change(.resume).exit == .switched)
+        }
+    }
+
+    // spectra-scenario: account-queue / `switch-at` in a terminal while the queue runs / Gone back before the queue looked
+    @Test func `A switch of switch-at that was taken back explains nothing any more`() {
+        h.set()
+        put(a, b, at: h.clock, confirmed: h.clock)
+        h.pass(minutes: 5)
+        h.subject.note(h.list)
+        #expect(h.queue?.state == .running)
+        h.pass(minutes: 5)
+        h.active = b
+        h.subject.note(h.list)
+        #expect(h.queue?.stopped?.text == "\(Self.byHand)\(a) to \(b)")
+    }
+
+    // spectra-scenario: account-queue / `switch-at` in a terminal while the queue runs / After an attempt of the queue
+    @Test func `A switch of switch-at that worked is not taken for an earlier attempt of the queue`() {
+        h.set()
+        h.behaviour = [.timesOut]
+        _ = h.subject.answer(b)
+        h.pass(minutes: 4)
+        put(a, b, at: h.clock, confirmed: h.clock)
+        h.active = b
+        h.pass(minutes: 1)
+        h.subject.note(h.list)
+        #expect(h.queue?.state == .paused && h.queue?.stopped?.text == "\(Self.bySwitchAt)\(a) to \(b)")
+        #expect(h.history.map { $0.confirmed != nil } == [false, true] && h.notices.isEmpty)
+    }
+
+    @Test func `A queue that waits for answers does not say that it tries again`() {
+        h.set()
+        h.behaviour = [.timesOut, .fails]
+        _ = h.subject.answer(b)
+        h.pass(minutes: 4)
+        #expect(h.subject.show().text.contains("The result of the last switch is not known.") && !h.subject.show().text.contains("tried again"))
+        _ = h.subject.answer(b)
+        #expect(h.switches.count == 2 && h.subject.show().text.contains("The last switch failed: ") && !h.subject.show().text.contains("tried again"), "\(h.subject.show().text)")
+    }
+
+    @Test func `A queue that comes back after a stop names switch-at`() {
+        #expect(h.subject.change(.set([a, b, c], once: false)).exit == .switched)
+        h.pass(minutes: 1)
+        #expect(h.subject.change(.stop).exit == .switched)
+        put(a, b, at: h.clock, confirmed: h.clock)
+        h.active = b
+        h.pass(minutes: 1)
+        #expect(h.subject.change(.undo).exit == .switched)
+        #expect(h.queue?.stopped?.text == "\(Self.bySwitchAt)\(a) to \(b)")
+    }
+
+    @Test(arguments: [(a, c), (c, b)])
+    func `A switch of switch-at between other accounts does not explain the change`(from: String, to: String) {
+        h.set()
+        put(from, to, at: h.clock, confirmed: h.clock)
+        h.pass(minutes: 1)
+        h.active = b
+        h.subject.note(h.list)
+        #expect(h.queue?.stopped?.text == "\(Self.byHand)\(a) to \(b)")
+    }
+
+    // spectra-scenario: account-queue / `switch-at` in a terminal while the queue runs / A queue that goes round once
+    @Test func `A queue that goes round once names switch-at, and a registered switch names the account`() {
+        h.set { $0.once = true }
+        put(a, b, at: h.clock, confirmed: h.clock)
+        h.pass(minutes: 1)
+        h.active = b
+        h.subject.note(h.list)
+        #expect(h.queue?.state == .ended && h.queue?.stopped?.text == "\(Self.bySwitchAt)\(a) to \(b)")
+
+        let other = SwitchResultTests()
+        other.h.set([a, b]) { $0.once = true; $0.rules.exact = true }
+        other.put(a, b, at: other.h.clock, confirmed: other.h.clock)
+        other.h.pass(minutes: 1)
+        other.h.active = b
+        other.h.subject.note(other.h.list)
+        #expect(other.h.queue?.stopped?.text == "not switched: the active account is \(b), not \(a)")
+
+        // Its own switch had worked, and only then `switch-at` has switched.
+        let third = SwitchResultTests(), g = third.h
+        g.set([a, b]) { $0.once = true; $0.rules.exact = true; $0.rules.goOnWithoutAnswer = true }
+        g.used[a] = 99.5
+        g.onMoment = { if $0 == .switched { g.readable = false } }
+        g.subject.runStep()
+        g.onMoment = { _ in }
+        g.readable = true
+        #expect(g.switches == [b] && g.queue?.state == .running)
+        g.pass(minutes: 4)
+        third.put(b, c, at: g.clock, confirmed: g.clock)
+        g.active = c
+        g.pass(minutes: 1)
+        g.subject.note(g.list)
+        #expect(g.queue?.stopped?.text == "\(Self.bySwitchAt)\(b) to \(c)")
+    }
+
+    // spectra-scenario: account-queue / `switch-at` in a terminal while the queue runs / Nobody knows the result
+    @Test func `A switch of switch-at with an unknown result explains as one of the queue does`() {
+        func text(after minutes: Double, seenBefore: Double? = nil) -> String? {
+            let test = SwitchResultTests(), h = test.h
+            h.set()
+            test.put(a, b, at: h.clock, confirmed: nil)
+            if let seenBefore { h.pass(minutes: seenBefore); h.subject.note(h.list) }
+            h.pass(minutes: minutes - (seenBefore ?? 0))
+            h.active = b
+            h.subject.note(h.list)
+            return h.queue?.stopped?.text
+        }
+        #expect(text(after: 9) == "\(Self.bySwitchAt)\(a) to \(b)")
+        #expect(text(after: 11) == "\(b) is in use after a switch to it by `switch-at`, and nobody has seen the result of that")
+        #expect(text(after: 11, seenBefore: 1) == "\(b) is in use after a switch to it by `switch-at`, and nobody has seen the result of that")
+        #expect(text(after: 11, seenBefore: 3) == "\(Self.byHand)\(a) to \(b)")
+    }
+
     // MARK: - The target is listed without its organization
 
     /// b is in use, `cswap switch` to the first account works, and the list after it cannot be read.

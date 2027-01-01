@@ -91,8 +91,12 @@ struct SmallPlanTests {
     // spectra-scenario: usage-mcp-tools / Preview proposes without switching / The accounts cannot be read
     @Test func `cswap's choice stays when something cannot be read`() throws {
         h.readable = false
-        #expect(preview().contains("cswap switch 2") && !preview().contains("small"))
+        let unread = "The plans of the accounts were not compared, because the accounts could not be read, so this can be an account with a small plan."
+        let (text, notice) = afterLimit()
+        for text in [text, preview()] { #expect(text.contains("cswap proposes switching to account 2 (\(b))") && text.contains(unread) && text.contains("cswap switch 2"), "\(text)") }
+        #expect(text.contains(ProposalText.ownWords) && notice.contains("cswap would switch to account 2"))
         h.readable = true
+        #expect(!preview().contains(unread) && !afterLimit().text.contains(unread))
         #expect(preview().contains("cswap switch 3"))
         try FileManager.default.createDirectory(at: h.store.folder, withIntermediateDirectories: true)
         try Data("{".utf8).write(to: h.store.limitsFile)

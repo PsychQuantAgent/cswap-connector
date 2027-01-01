@@ -55,7 +55,7 @@ public struct QueueSwitch: Sendable {
         let started = last.filter { $0.confirmed != nil && $0.confirmed != $0.at }.map(\.at)
         queue.switches = Set(queue.switches).subtracting(started).union(store.recentSwitches(now)).sorted()
         let line = store.line(of: queue.attempt)
-        let (next, made) = queue.noting(accounts, now, line: line)
+        let (next, made) = queue.noting(accounts, now, line: line, last: last.last)
         guard let made else { return (next, nil) }
         if let line, line.confirmed == nil { store.put(line.worked(now), inPlaceOf: line) }
         return (next, tell(made, queue, next))
@@ -224,6 +224,8 @@ public struct QueueSwitch: Sendable {
         var accounts = first, isFromBefore = isFromBefore
         var queue = accounts.isEmpty ? stored : look(stored, accounts, now()).queue
         if !accounts.isEmpty { queue.lookedAt = now() }
+        // The clock can be set back, and its attempts count from here.
+        if queue.isSingleSwitch, let attempt = queue.attempt { queue.inUseSince = min(queue.inUseSince, attempt.at) }
         func readAgain() {
             isFromBefore = false
             accounts = (try? reader.accounts().get()) ?? []
@@ -254,6 +256,8 @@ public struct QueueSwitch: Sendable {
             } else {
                 queue.stop(text, now())
             }
+        case .switchTo(let id, _) where queue.isSingleSwitch && store.unknownAttempts(from: queue.inUse, to: id, since: queue.inUseSince, now()) >= Queue.pauseAfter.switches:
+            queue.stop(QueueText.triedEnough(queue.name(id)), now())
         case .switchTo(let id, let why): return carryOut(queue, before: before, accounts, to: id, why: why, by: .queue, reader: reader).queue
         }
         record(queue, before: before)

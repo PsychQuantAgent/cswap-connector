@@ -706,6 +706,8 @@ When cswap reports another account in use than the queue holds, the queue SHALL 
 
 When it is known that a switch worked, and cswap then has another account in use, the user has switched by hand after it. The queue SHALL pause and SHALL name the target of the switch as the account that was left, and the switch SHALL explain nothing any more. The registered switch of `switch-at`, and `switch-at` in a terminal, SHALL use the same rule. When the list right after `cswap switch` has another account than the target in use, the switch has failed, whatever cswap reported. When the account in use is not in the queue, the queue SHALL pause, and nothing SHALL be switched without an answer.
 
+A `switch-at` in a terminal can switch while the queue runs. The queue SHALL pause then too, but the text SHALL name `switch-at` and SHALL NOT say that someone switched by hand. It is the reason only when the last switch in the history is one of `switch-at` from the account that the queue holds to the one in use now, and is not older than the time since which the queue has held that account. A registered switch of `switch-at` is not such a queue: it ends and says which account is active, or names `switch-at` when its own switch had worked before. When nobody knows the result of that switch, the 10 minutes and the 2 minutes above SHALL count for it in the same way. `switch-at` reads the accounts right before its switch, so when that has worked, it is the reason also when the queue has an earlier attempt to the same account with an unknown result. When it has worked, and the queue still held the account from before at a look more than 2 minutes after that, someone has gone back, and a change after that is one by hand.
+
 #### Scenario: Switched by hand
 
 - **WHEN** the user switches with cswap
@@ -800,6 +802,63 @@ When it is known that a switch worked, and cswap then has another account in use
 - **GIVEN** `queue switch b` that worked, and a list that could not be read after it
 - **WHEN** the user switches to c before the next look
 - **THEN** the queue is paused because the account was changed by hand, from b to c, and the history says that the switch to b worked
+
+#### Scenario: `switch-at` in a terminal while the queue runs
+
+- **WHEN** `switch-at` has switched the account that the queue holds
+- **THEN** the queue pauses and says what has switched
+
+##### Example: It is named
+
+- **GIVEN** a queue with a in use, and `switch-at --at 99` from a to b in a terminal
+- **WHEN** it has switched at 99%, and the queue looks at the next break
+- **THEN** the queue is paused because `switch-at` changed the account in use, from a to b
+
+##### Example: A queue that goes round once
+
+- **GIVEN** the same with a queue that goes round once
+- **WHEN** it looks after the switch
+- **THEN** it has ended for the same reason
+
+##### Example: A change by hand after it
+
+- **GIVEN** the same, and a queue that the user resumes after each pause
+- **WHEN** the user goes back to a, and later to b again
+- **THEN** both pauses say that the account was changed by hand
+
+##### Example: After an attempt of the queue
+
+- **GIVEN** a switch of the queue from a to b of which nobody knows the result, and one of `switch-at` from a to b 4 minutes later that worked
+- **WHEN** the queue looks 1 minute after that
+- **THEN** it pauses and names `switch-at`, and the history keeps its own switch as one of unknown result
+
+##### Example: Gone back before the queue looked
+
+- **GIVEN** a switch of `switch-at` from a to b that worked, and a user who goes back to a before the queue looks
+- **WHEN** the queue sees a 5 minutes after the switch, and b in use 5 minutes later
+- **THEN** the pause says that the account was changed by hand
+
+##### Example: Nobody knows the result
+
+- **GIVEN** a switch of `switch-at` from a to b of which nobody knows the result
+- **WHEN** the queue sees b in use 9 minutes after its start, 11 minutes after it, and 11 minutes after it when it has seen a after 3 minutes
+- **THEN** the first text names `switch-at`, the second says that nobody has seen the result, and the third says that the account was changed by hand
+
+
+<!-- @trace
+source: idd-43-unknown-attempts
+updated: 2027-01-01
+code:
+  - Sources/CswapCore/SwitchAtUsage.swift
+  - Sources/CswapCore/QueueStore.swift
+  - Tests/CswapCoreTests/SwitchResultTests.swift
+  - Sources/CswapCore/QueueLook.swift
+  - Sources/CswapCore/QueueText.swift
+  - Sources/CswapCore/QueueSwitch.swift
+  - Tests/CswapCoreTests/SwitchAtStartTests.swift
+  - Sources/CswapCore/SwitchAt.swift
+  - Tests/CswapCoreTests/SwitchAtQueueTests.swift
+-->
 
 ---
 ### Requirement: The user changes the queue at any time

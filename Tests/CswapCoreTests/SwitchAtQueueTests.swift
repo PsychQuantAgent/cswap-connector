@@ -128,6 +128,72 @@ struct SwitchAtQueueTests {
         #expect(h.history.isEmpty)
     }
 
+    // spectra-scenario: switch-at / Nobody knows whether it worked, three times / In the background
+    @Test func `After three attempts with an unknown result it ends in the background too`() {
+        func run() -> [Double] {
+            let from = h.clock, before = h.switches.count
+            nonisolated(unsafe) var times: [Double] = []
+            h.onSwitch = { times.append(h.clock.timeIntervalSince(from)) }
+            h.behaviour = Array(repeating: .timesOut, count: 20)
+            #expect(register(until: from + 6 * 3600).line.hasPrefix("registered: "))
+            for _ in 0..<120 where h.queue?.state == .running { h.pass(minutes: 1); h.subject.runStep() }
+            #expect(h.switches.count == before + 3 && h.queue?.state == .ended && !h.agent.isRegistered)
+            return times
+        }
+        func hasReport() -> Bool {
+            let report = h.reports.take().joined()
+            return report.hasPrefix(EndReports.heading) && report.contains("`cswap switch` for \(b) was started 3 times within an hour without a known result")
+        }
+        h.used[a] = 97
+        let times = run()
+        #expect(times.count == 3 && hasReport())
+        // Only when the next one would be due.
+        #expect(h.clock.timeIntervalSince(start) >= (times.last ?? 0) + 300, "\(times) \(h.clock)")
+        // The user has set up a new one, so that one has its own three.
+        h.pass(minutes: 5)
+        #expect(run().count == 3 && hasReport())
+    }
+
+    @Test(arguments: [300.0, 1800])
+    func `A clock that goes back does not take the limit away`(seconds: Double) {
+        _ = register()
+        h.clock -= seconds
+        h.used[a] = 97
+        h.behaviour = Array(repeating: .timesOut, count: 20)
+        for _ in 0..<120 where h.queue?.state == .running { h.pass(minutes: 1); h.subject.runStep() }
+        #expect(h.switches.count == 3 && h.queue?.state == .ended)
+    }
+
+    // spectra-scenario: switch-at / Nobody knows whether it worked, three times / Two at the same time
+    @Test func `One in the background and one in a terminal have three attempts together`() {
+        h.used[a] = 50
+        #expect(register().line.hasPrefix("registered: "))
+        h.used[a] = 97
+        h.behaviour = Array(repeating: .timesOut, count: 20)
+        let outcome = SwitchAt(reader: h.reader, switcher: AccountSwitcher(runner: h), now: { h.clock }, sleep: { h.clock += $0; h.subject.runStep() }, log: { _ in }, store: h.store)
+            .run(SwitchAtOptions(from: a, to: b, at: 95, until: start + 3 * 3600, interval: 60, dryRun: false), limits: LimitErrorSearch(folder: h.logs.folder))
+        for _ in 0..<30 where h.queue?.state == .running { h.pass(minutes: 1); h.subject.runStep() }
+        #expect(outcome.exit == .switchFailed && outcome.line.contains("3 times within an hour"), "\(outcome.line)")
+        #expect(h.switches.count == 3 && h.queue?.state == .ended && !h.agent.isRegistered)
+    }
+
+    @Test func `The status says that the result is not known`() {
+        h.used[a] = 97
+        h.behaviour = Array(repeating: .timesOut, count: 20)
+        _ = register()
+        for _ in 0..<10 { h.pass(minutes: 1); h.subject.runStep() }
+        #expect(h.switches.count == 3 && h.queue?.state == .running)
+        #expect(h.subject.show().text.contains("The result of the last switch is not known. It is tried again, until there are 3 of these within an hour."), "\(h.subject.show().text)")
+    }
+
+    @Test func `Certain failures do not end it in the background`() {
+        h.used[a] = 97
+        h.behaviour = Array(repeating: .fails, count: 20)
+        _ = register()
+        for _ in 0..<60 { h.pass(minutes: 1); h.subject.runStep() }
+        #expect(h.switches.count > 5 && h.queue?.state == .running && h.agent.isRegistered)
+    }
+
     @Test func `It ends when it can no longer be made`() {
         func end(_ change: (QueueHarness) -> Void) -> String {
             let h = QueueHarness()
