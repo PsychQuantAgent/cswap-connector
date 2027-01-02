@@ -276,7 +276,9 @@ extension QueueSwitch {
         case .limit(let account, .some, week: true): end = changed.limits.of(AccountID(stored: account))?.until
         default: break
         }
-        if let queue { change += ", \(queue.edition?.uuidString ?? "-"), \(queue.state), \(queue.once), \(queue.rules), \(queue.inUse.stored), \(queue.accounts.map(\.id.stored).sorted())" } else if let new = changed.queue { change += ", \(new.inUse.stored)" }
+        if let queue { change += ", \(queue.edition?.uuidString ?? "-"), \(queue.state), \(queue.once), \(queue.rules), \(queue.inUse.stored), \(queue.accounts.map(\.id.stored).sorted())" }
+        // A new queue begins with the account in use, and one that has ended does not say which one that is now.
+        if let new = changed.queue { change += ", begins with \(new.inUse.stored)" }
         return Agreement.subject(change, end: end)
     }
 
