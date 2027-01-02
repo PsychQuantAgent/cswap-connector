@@ -279,12 +279,15 @@ struct SameEmailTests {
         h.keys = [aHome, "\(b) org-b"]
         var queue = Queue([a, b], inUse: a, now: start)
         queue.accounts[0].askedAt = 85
+        h.used[aHome] = 86
+        h.remind(a, [80])
         _ = h.store.withLock(waiting: 1, creating: true) { h.store.save(queue) }
         #expect(h.queue?.emails == [a, b])
         h.active = aHome
         h.subject.note(h.list)
         #expect(h.queue?.emails == [aHome, "\(b) org-b"] && h.queue?.inUse.stored == aHome)
         #expect(h.queue?.state == .running && h.queue?.accounts[0].askedAt == 85)
+        #expect(h.breakLine() == nil)
     }
 
     // spectra-scenario: account-identity / Two accounts have it / Which one is not known

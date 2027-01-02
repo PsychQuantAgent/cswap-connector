@@ -125,10 +125,13 @@ struct AccountLimits: Codable, Equatable, Sendable {
     var accounts: [Entry] = []
     var last: Last?
 
-    /// Also the queue from before the last change can be one that waited for answers.
+    /// Also the queue from before the last change can be one that waited for answers. To go back to it is to pause.
     var switchingByItself: AccountLimits {
         var new = self
-        new.last = last.map { Last(id: $0.id, at: $0.at, command: $0.command, queue: $0.queue?.switchingByItself, accounts: $0.accounts, edition: $0.edition, after: $0.after, isState: $0.isState) }
+        new.last = last.map { last in
+            let queue = last.queue?.switchingByItself
+            return Last(id: last.id, at: last.at, command: last.command, queue: queue, accounts: last.accounts, edition: last.edition, after: last.after, isState: last.isState || queue?.state != last.queue?.state)
+        }
         return new
     }
 

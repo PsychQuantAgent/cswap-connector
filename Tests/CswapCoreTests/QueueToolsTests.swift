@@ -55,6 +55,7 @@ struct QueueToolsTests {
         #expect(h.queue?.emails == [a, b])
     }
 
+    // spectra-scenario: usage-mcp-tools / A reminder / A reminder without a time
     @Test func `Input that does not fit is refused`() {
         h.set([a, b])
         let before = h.queue
@@ -79,7 +80,6 @@ struct QueueToolsTests {
     }
 
     // spectra-scenario: usage-mcp-tools / The queue switches by itself / What is gone
-    // spectra-scenario: usage-mcp-tools / A reminder / A reminder without a time
     @Test func `The old rules name what takes their place`() {
         h.set([a, b])
         let before = h.queue

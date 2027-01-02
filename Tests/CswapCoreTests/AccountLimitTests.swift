@@ -142,7 +142,7 @@ struct AccountLimitTests {
         let options = SwitchAtOptions(from: a, to: b, at: 95, until: start + hour, interval: 60, dryRun: false)
         let outcome = inBackground ? h.subject.register(options) : SwitchAt(reader: h.reader, switcher: AccountSwitcher(runner: h), now: { h.clock }, sleep: { h.clock += $0 }, log: { _ in }, store: h.store)
             .run(options, limits: LimitErrorSearch(folder: h.logs.folder))
-        #expect(outcome.line.contains("its own limit is 60%"), "\(outcome.line)")
+        #expect(outcome.line.contains("its limit is 60%"), "\(outcome.line)")
         #expect(h.switches.isEmpty)
     }
 
@@ -371,7 +371,7 @@ struct AccountLimitTests {
         for line in ["limit a 60", "limit b 40", "skip c"] { run(line) }
         h.used[a] = 61
         let line = looked()
-        #expect(line?.contains("\(a) has used 61% of its week, and its own limit is 60%. No other account of the queue is offered now: \(b) (at its limit of 40%), \(c) (skipped until") == true)
+        #expect(line?.contains("\(a) has used 61% of its week, and its limit is 60%. No other account of the queue is offered now: \(b) (at its limit of 40%), \(c) (skipped until") == true)
         h.used[a] = 70
         #expect(looked() == nil && look(at: 70) == a)
         run("limit b --none")
@@ -385,7 +385,8 @@ struct AccountLimitTests {
         h.used[a] = 97
         #expect(looked() == nil)
         h.used[a] = 98.5
-        #expect(looked()?.contains("No other account of the queue is offered now: \(b) (skipped until") == true && looked() == nil)
+        let line = looked()
+        #expect(line?.contains("\(a) has used 98.5% of its week, and its limit is 98%. No other account of the queue is offered now: \(b) (skipped until") == true && looked() == nil, "\(line ?? "")")
     }
 
     // spectra-scenario: account-reminders / A percentage is reached / Above the limit
@@ -396,20 +397,32 @@ struct AccountLimitTests {
         h.used[a] = 84
         #expect(looked()?.contains("has used 84%") == true)
         h.used[a] = 91
-        #expect(looked()?.contains("its own limit is 85%") == true && looked() == nil)
+        #expect(looked()?.contains("its limit is 85%") == true && looked() == nil)
+    }
+
+    @Test(arguments: [false, true])
+    func `A reminder that is reached together with the limit is not told`(isAlone: Bool) {
+        h.set()
+        h.remind(a, [80])
+        if isAlone { run("skip b"); run("skip c") }
+        h.used[a] = 98.5
+        #expect((looked()?.contains("No other account") == true) == isAlone && looked() == nil)
     }
 
     // spectra-scenario: account-reminders / Up to the limit in silence / Told all the same
     @Test(arguments: ["login", "by hand", "no account", "reset"])
     func `What needs the user is told without a reminder`(why: String) {
         h.set()
+        let text: String
         switch why {
-        case "login": h.expired = [b]
-        case "by hand": h.active = c
-        case "no account": h.used = [a: 98, b: 100, c: 100]
-        default: h.resets[b] = resetOf[b]! - 3 * day
+        case "login": (h.expired, text) = ([b], "\(b) has to be signed in again")
+        case "by hand": (h.active, text) = (c, "paused")
+        case "no account": (h.used, text) = ([a: 98, b: 100, c: 100], "its limit is 98%. No other account")
+        default: (h.resets[b], text) = (resetOf[b]! - 3 * day, "the weekly resets have changed")
         }
-        #expect(looked() != nil && looked() == nil)
+        let line = looked()
+        #expect(line?.contains(text) == true, "\(line ?? "")")
+        #expect(looked() == nil)
     }
 
     // spectra-scenario: account-limits / No other account is offered / A rate limit

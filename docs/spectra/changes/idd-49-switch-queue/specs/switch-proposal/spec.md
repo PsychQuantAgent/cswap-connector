@@ -9,7 +9,7 @@ No executable check: whether Claude follows the skill. That the text is there ha
 #### Scenario: Skill content states the rule
 
 - **WHEN** the installed `skills/cswap-switch/SKILL.md` is read
-- **THEN** it contains both commands, the requirement to wait for the user's agreement, the same requirement for commands that change a setting, the two read-only commands, the Keychain-cache note, and the conditions for `switch-at` and for a queue that goes on
+- **THEN** it contains both commands, the requirement to wait for the user's agreement, the same requirement for commands that change a setting, the two read-only commands, the Keychain-cache note, and the conditions for `switch-at` and for the switch queue
 
 ##### Example: Both commands and the consent
 
@@ -31,7 +31,7 @@ No executable check: whether Claude follows the skill. That the text is there ha
 
 ### Requirement: The next prompt delivers the proposal once
 
-The plugin SHALL register a UserPromptSubmit command hook that reads `pending/<session_id>.json` for the current session. A prompt that is recognised as one of someone else SHALL leave the file where it is; which ones are recognised is in "Claude learns with the next prompt what waits for the user" of `account-queue`. The prompt with which Claude Code goes on after a reset SHALL delete the file without output, because the limit is over then. With any other prompt, when the file exists and is at most 30 minutes old, the hook SHALL print the proposal, with both commands, the sentence `Switching happens only after the user agrees.`, and that only the user's own words count, as context, and SHALL delete the file. A file older than 30 minutes SHALL be deleted without output. The hook SHALL NOT invoke cswap.
+The plugin SHALL register a UserPromptSubmit command hook that reads `pending/<session_id>.json` for the current session. A prompt that is recognised as one of someone else SHALL leave the file where it is; which ones are recognised is in "Claude learns with the next prompt what waits for the user" of `account-queue`. The prompt with which Claude Code goes on after a reset SHALL delete the file without output, because the limit is over then. With any other prompt, when the file exists and is at most 30 minutes old, the hook SHALL print it as context and SHALL delete the file. A proposal of cswap SHALL have both commands, the sentence `Switching happens only after the user agrees.`, and that only the user's own words count. While a switch queue runs, the text SHALL say instead that the queue may switch by itself, to which account and at which limit, and that Claude does not switch now. A file older than 30 minutes SHALL be deleted without output. The hook SHALL NOT invoke cswap.
 
 #### Scenario: Proposal delivered and consumed
 
@@ -68,9 +68,9 @@ code:
 
 ##### Example: Left for the user
 
-- **GIVEN** a proposal of the queue, and one of cswap
+- **GIVEN** what the queue says after a limit, and a proposal of cswap
 - **WHEN** a message of an agent comes, and then the user writes
-- **THEN** only the user's prompt gets the proposal, which says whose words count
+- **THEN** only the user's prompt gets it: the one of cswap says whose words count, and the one of the queue that it may switch by itself
 
 ##### Example: The limit is over
 

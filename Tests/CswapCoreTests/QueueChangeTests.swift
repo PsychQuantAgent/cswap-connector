@@ -135,6 +135,36 @@ struct QueueChangeTests {
         #expect(h.queue?.emails == [a, c])
     }
 
+    // spectra-scenario: account-reminders / A percentage is reached / Once a week, whatever happens to the queue
+    @Test(arguments: ["stop", "remove", "undo", "before the queue"])
+    func `A reminder does not come twice because the queue or the account was away`(case: String) {
+        h.used[a] = 85
+        h.resets[b] = start + 20 * 3600
+        func change(_ change: QueueChange) { #expect(h.subject.change(change).exit == .switched, "\(change)") }
+        h.remind(a, [80])
+        if `case` != "before the queue" {
+            h.set()
+            h.remind(b, [], beforeReset: true)
+            #expect(h.breakLine()?.contains("\(b) has ") == true)
+            h.pass(minutes: 11)
+        }
+        switch `case` {
+        case "stop": change(.stop); change(.set([a, b, c], once: false))
+        case "remove": change(.remove(b)); change(.add(b, place: nil))
+        case "undo": change(.remind(b, nil)); change(.undo)
+        default: change(.set([a, b, c], once: false))
+        }
+        #expect(h.breakLine() == nil)
+        h.pass(minutes: 11)
+        #expect(h.breakLine() == nil)
+    }
+
+    @Test func `A reminder that cannot come says so`() {
+        h.set()
+        #expect(run("remind a 80 99").line.contains("A reminder at 98% or more does not come, because the queue leaves \(a) at 98%."))
+        #expect(!run("remind a 80").line.contains("does not come"))
+    }
+
     // spectra-scenario: account-reminders / A reminder that is not possible / Refused reminders
     @Test(arguments: [
         ("set a", "two or more"), ("set a a", "named twice"), ("set b c", "\(a) is in use and must be in the queue"), ("set a nobody@example.com", "is not in `cswap list`"),

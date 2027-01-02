@@ -340,7 +340,7 @@ struct QueueDrawingTests {
         (h.keys, h.active) = (names, names[0])
         for (index, name) in names.enumerated() { (h.used[name], h.resets[name]) = (100 - Double(index) * 40, start + Double(index + 4) * day) }
         h.set()
-        h.subject.run(["limit", names[2], "85", "--last-day", "95", "--this-week"])
+        _ = h.subject.run(["limit", names[2], "85", "--last-day", "95", "--this-week"])
         let lines = drawing()
         #expect(lines.allSatisfy { $0.count <= 80 } && lines.contains { $0.contains("3 statistics.learning   ") }, "\(lines.joined(separator: "\n"))")
     }

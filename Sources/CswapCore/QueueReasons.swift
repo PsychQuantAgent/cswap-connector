@@ -17,7 +17,8 @@ extension Queue {
         let current = accounts[index]
         if let used = current.used7d, remindsAt(current, now).contains(where: { $0 > current.askedAt ?? 0 && $0 <= used }) {
             accounts[index].askedAt = used
-            texts.append(QueueText.used(self, current, now))
+            // At its limit it is left now, or no other account is offered, and that is told anyway.
+            if used < leave(current, now).percent { texts.append(QueueText.used(self, current, now)) }
         }
         for place in accounts.indices where obstacle(of: accounts[place], now) == nil {
             guard let points = dueExpiry(of: accounts[place], before: current, now) else { continue }
@@ -27,7 +28,7 @@ extension Queue {
         return texts.isEmpty ? nil : texts.joined(separator: " ")
     }
 
-    /// The account in use is at its own limit, and no other one can be taken. Without this line it would go on beyond the
+    /// The account in use is at the limit for its week, and no other one can be taken. Without this line it would go on beyond the
     /// limit without a word. It comes once for each limit.
     mutating func tellStuck(_ now: Date) -> String? {
         guard state == .running, !isSingleSwitch, let index = index(of: inUse), next(now) == nil, let used = accounts[index].used7d else { return nil }

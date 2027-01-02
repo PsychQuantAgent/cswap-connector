@@ -7,9 +7,9 @@ A queue did not switch by default. It asked at 80%, 95% and 98%, and without an 
 - **BREAKING**: a queue is a switch queue. At the limit of the account in use it switches to the next one without a question. The mode that waits for an answer is gone, with `--go-on`, `--wait` and `goOnWithoutAnswer`
 - **BREAKING**: `--ask-at` and `askAt` are gone, and so are the questions at 80%, 95% and 98%, and those before other quota expires
 - A reminder is a tag on an account: at percentages of its week, and before its quota expires unused. It only tells, and changes nothing about the switch. Without a tag nothing is said
-- What goes wrong is still told without a tag: a login that is needed, a pause, no account that can be used next, a failed switch. So is a switch that was made
+- What needs the user is still told without a tag: a login, a pause, the weekly limit without another account, and a new order after an early reset
 - A stored queue that waited for answers is paused after the update, and goes on only after the user has agreed in the dialog
-- The dialog says in the first 40 characters of its lines what the user agrees to
+- The dialog says what the user agrees to in the first 45 characters of its first line
 
 ## Capabilities
 
@@ -21,9 +21,11 @@ A queue did not switch by default. It asked at 80%, 95% and 98%, and without an 
 
 - `account-queue`: the queue switches by itself; no questions
 - `account-limits`: a limit is where the queue switches, and not where it asks for the last time
-- `usage-mcp-tools`: the action `remind`, and the rules without `askAt` and `goOnWithoutAnswer`
+- `usage-mcp-tools`: the action `remind`, and `defaultLimit` in place of `rules`
+- `switch-proposal`: what is said after a limit while a queue runs, and what the skill says
+- `account-identity`, `account-login`, `session-usage-context`, `switch-at`, `usage-estimate`: the same rules in the new words
 
 ## Impact
 
-- Affected specs: account-reminders, account-queue, account-limits, usage-mcp-tools
+- Affected specs: account-reminders, account-queue, account-limits, usage-mcp-tools, switch-proposal, and the words in account-identity, account-login, session-usage-context, switch-at and usage-estimate
 - Affected code: Sources/CswapCore/Queue*.swift, AccountLimits.swift, LookTimes.swift, plugins/cswap-connector/skills/cswap-switch/SKILL.md, README.md

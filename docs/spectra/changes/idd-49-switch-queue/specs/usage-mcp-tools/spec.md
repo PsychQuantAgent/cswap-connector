@@ -32,9 +32,9 @@ All this SHALL work with a client of protocol revision 2026-07-28, which repeats
 
 ##### Example: Declined and closed
 
-- **GIVEN** a paused queue of a and b, and `resume`
+- **GIVEN** no queue, and `set` with a and b
 - **WHEN** the dialog is declined once and closed once
-- **THEN** both answers say that nothing was changed, and the queue is still paused
+- **THEN** both answers say that nothing was changed, and there is still no queue
 
 #### Scenario: The client has no dialog
 
@@ -60,8 +60,8 @@ All this SHALL work with a client of protocol revision 2026-07-28, which repeats
 
 ##### Example: The same text, but another percentage
 
-- **GIVEN** a dialog for a default limit of 98.94, which shows 98.9%
-- **WHEN** the yes comes with a call for 98.86, which has the same text
+- **GIVEN** a dialog for a default limit of 97.94, which shows 97.9%
+- **WHEN** the yes comes with a call for 97.86, which has the same text
 - **THEN** nothing is changed
 
 ##### Example: Changed by hand meanwhile

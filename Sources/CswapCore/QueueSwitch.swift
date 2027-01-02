@@ -77,7 +77,7 @@ public struct QueueSwitch: Sendable {
 
     /// A program that knows no limits would switch without them, or take the job away because it cannot read the queue.
     private func refresh(_ queue: Queue) {
-        if queue.needsAgent, queue.usesLimits { agent.refresh(every: queue.every) }
+        if usesJob(queue), queue.usesLimits { agent.refresh(every: queue.every) }
     }
 
     /// Stores the queue, and a report if it has just ended. Returns nil, or why nothing is stored.

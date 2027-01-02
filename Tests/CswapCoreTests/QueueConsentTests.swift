@@ -24,6 +24,13 @@ struct QueueConsentTests {
         h.set { $0.stop("x", start); $0.stopped?.told = true; $0.rules.leaveAt = leaveAt }
     }
 
+    @Test func `A paused queue that comes back after a stop needs no dialog, because it stays paused`() {
+        h.set()
+        #expect(h.subject.change(.pause).exit == .switched && h.subject.change(.stop).exit == .switched)
+        #expect(question(["action": "undo"]) == nil)
+        #expect(h.queue?.state == .paused && question(resume) != nil)
+    }
+
     @Test func `The dialog has the order, the account in use and the percentage, and nothing is stored yet`() throws {
         paused()
         let before = h.queue

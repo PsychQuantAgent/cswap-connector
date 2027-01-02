@@ -111,13 +111,15 @@ extension Queue {
         }
     }
 
-    /// What was told about the percentage from before says nothing about another one.
+    /// What was told about the percentage from before says nothing about another one. And what has passed already is no news
+    /// for the user who changes a reminder now, or takes such a change back.
     private mutating func tellAgain(after before: Queue?, _ now: Date) {
         guard let before else { return }
         for index in accounts.indices {
             guard let old = before.index(of: accounts[index].id).map({ before.accounts[$0] }) else { continue }
             let percent = leave(accounts[index], now).percent, earlier = before.leave(old, now).percent
             if percent != earlier { accounts[index].toldAt = nil }
+            if limits.of(old.id)?.reminder != before.limits.of(old.id)?.reminder { accounts[index].passOver(now) }
         }
     }
 
@@ -186,13 +188,12 @@ extension Queue {
         var entry = limits.of(id)?.current(reset, now) ?? AccountLimits.Entry(account: id)
         guard reminder != nil || entry.reminder != nil else { return no("\(name) has no reminder") }
         (entry.name, entry.reminder) = (name, reminder)
-        var next = queue
-        // What has passed already is no news for the user who sets this now.
-        if let index = next?.index(of: id), let old = next?.accounts[index] {
-            next?.accounts[index].askedAt = old.used7d
-            next?.accounts[index].asked = Set(old.passedPoints(now))
+        var notes: [String] = []
+        if let queue, let index = queue.index(of: id), let highest = reminder?.at.max() {
+            let limit = queue.leave(queue.accounts[index], now).percent
+            if highest >= limit { notes.append("A reminder at \(QueueText.percent(limit)) or more does not come, because the queue leaves \(name) at \(QueueText.percent(limit)).") }
         }
-        return .success(ChangedQueue(queue: next, limits: limits.replacing(id, with: entry.current(reset, now)), change: .remind(id.stored, reminder)))
+        return .success(ChangedQueue(queue: queue, limits: limits.replacing(id, with: entry.current(reset, now)), notes: notes, change: .remind(id.stored, reminder)))
     }
 
     private static func changed(_ queue: Queue?, _ change: QueueChange, _ accounts: [Account], _ shown: AccountNames?, _ recent: [Date], _ now: Date) -> Result<ChangedQueue, QueueRefusal> {
@@ -314,5 +315,10 @@ extension Queue.Entry {
         let account = accounts.one(id)
         read(account, now)
         resetsAt = account?.weeklyReset(now)
+        // The user sees its use when it comes into the queue. So stopping and setting a queue tells nothing twice.
+        passOver(now)
     }
+
+    /// Only what it reaches from now on is told.
+    mutating func passOver(_ now: Date) { (askedAt, asked) = (used7d, Set(passedPoints(now))) }
 }

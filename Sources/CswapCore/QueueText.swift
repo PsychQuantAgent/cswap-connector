@@ -53,7 +53,7 @@ enum QueueText {
     }
 
     /// After a sentence that says how much was used. `limit` is nil when it was not reached.
-    static func ownLimit(_ limit: Double?) -> String { limit.map { ", and its own limit is \(percent($0))" } ?? "" }
+    static func ownLimit(_ limit: Double?) -> String { limit.map { ", and its limit is \(percent($0))" } ?? "" }
 
     /// The limits of accounts that no line of the queue shows.
     static func outside(_ queue: Queue?, _ limits: [AccountLimits.Entry]) -> [AccountLimits.Entry] {
@@ -75,7 +75,7 @@ enum QueueText {
         return each.isEmpty ? nil : "\(what): \(each.joined(separator: "; "))."
     }
 
-    /// The account in use has reached its own limit, and there is nothing to ask.
+    /// The account in use has reached the limit for its week, and no other one is offered.
     static func stuck(_ queue: Queue, _ entry: Queue.Entry, _ limit: Double, _ now: Date) -> String {
         "\(queue.name(entry.id)) has used \(percent(entry.used7d ?? 0)) of its week\(ownLimit(limit)). \(noOther(queue, now)) It stays in use. You can \(byName(queue, now).map { "name \($0) all the same, or " } ?? "")change a limit."
     }
@@ -267,9 +267,9 @@ enum QueueText {
     /// Both come from the same look, so what the queue itself has moved
     /// after a reset is the same in both, and is no new order.
     private static func allowsMore(_ after: Queue, than before: Queue?, _ now: Date) -> Bool {
-        guard let before, before.needsAgent else { return true }
         // A paused queue switches nothing. `resume` asks.
         guard after.state == .running else { return false }
+        guard let before, before.needsAgent else { return true }
         var left = before.accounts.map(\.id)[...]
         let isPart = after.accounts.allSatisfy { entry in
             guard let index = left.firstIndex(of: entry.id) else { return false }

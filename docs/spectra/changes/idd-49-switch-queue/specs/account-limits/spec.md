@@ -11,7 +11,7 @@ The user SHALL be able to give an account a limit from 10% to 99.9%, or 100%. Wi
 
 ##### Example: Left at 85 percent
 
-- **GIVEN** a queue that goes on, and a with a limit of 85%
+- **GIVEN** a running queue, and a with a limit of 85%
 - **WHEN** a is at 84% and then at 85%
 - **THEN** nothing is switched at first, and then b is in use
 
@@ -23,7 +23,7 @@ The user SHALL be able to give an account a limit from 10% to 99.9%, or 100%. Wi
 
 ##### Example: Used up although the default limit is 98
 
-- **GIVEN** a queue that goes on, and a with a limit of 100%
+- **GIVEN** a running queue, and a with a limit of 100%
 - **WHEN** a is at 98.5%, and later its limit stops a request
 - **THEN** nothing is switched at first, and then b is in use
 
@@ -34,13 +34,13 @@ The user SHALL be able to give an account a limit from 10% to 99.9%, or 100%. Wi
 
 ##### Example: Until 95 percent on the last day
 
-- **GIVEN** a queue that goes on, and a with a limit of 85% and 95% on the last day, which resets in 23 hours
+- **GIVEN** a running queue, and a with a limit of 85% and 95% on the last day, which resets in 23 hours
 - **WHEN** a is at 90% and then at 95%
 - **THEN** nothing is switched at first, and then b is in use
 
 ##### Example: The last hour
 
-- **GIVEN** a queue that goes on, and a at 97%, which resets in 40 minutes
+- **GIVEN** a running queue, and a at 97%, which resets in 40 minutes
 - **WHEN** a has a limit of 85%, and then one of 85% and 96% in the last hour
 - **THEN** nothing is switched with the first one, and with the second one b is in use
 
@@ -51,13 +51,13 @@ The user SHALL be able to give an account a limit from 10% to 99.9%, or 100%. Wi
 
 ##### Example: 90 percent of 5 hours
 
-- **GIVEN** a queue that goes on, and a with a limit of 60%, at 20% of its week and 90% of its 5 hours, which reset in 3 hours
+- **GIVEN** a running queue, and a with a limit of 60%, at 20% of its week and 90% of its 5 hours, which reset in 3 hours
 - **WHEN** the queue looks, and again with 98% of the 5 hours
 - **THEN** nothing is switched at first, and then b is in use
 
 ##### Example: The text says which window
 
-- **GIVEN** a queue that goes on, and a with a limit of 60%, at 20% of its week and 95% of its 5 hours
+- **GIVEN** a running queue, and a with a limit of 60%, at 20% of its week and 95% of its 5 hours
 - **WHEN** the queue is shown, and later a is at 61% of its week and 90% of its 5 hours
 - **THEN** it is shown until 60%, and the reason for the switch is "61%"
 
@@ -137,7 +137,7 @@ The user SHALL be able to skip an account of the queue. Until its weekly reset i
 
 ##### Example: A wrong reset for a moment
 
-- **GIVEN** a queue that goes on, b skipped, and a cswap that reports the reset of b 2 hours later for one read
+- **GIVEN** a running queue, b skipped, and a cswap that reports the reset of b 2 hours later for one read
 - **WHEN** the user changes a percentage of the queue in that moment, the right reset is there again, and a reaches 99%
 - **THEN** c is in use, and not b
 
@@ -296,7 +296,7 @@ The user SHALL be able to skip an account of the queue. Until its weekly reset i
 
 ##### Example: Stop and pause all the same
 
-- **GIVEN** a queue that goes on, and a `limits.json` that cannot be replaced
+- **GIVEN** a running queue, and a `limits.json` that cannot be replaced
 - **WHEN** `stop` or `pause` runs, and a reaches 99%
 - **THEN** nothing is switched, and the answer says that this change cannot be taken back
 
@@ -323,19 +323,19 @@ While a queue runs, a new, changed or removed limit of one of its accounts, an e
 
 ##### Example: Asked for a limit, not for a skip
 
-- **GIVEN** a queue that goes on
+- **GIVEN** a running queue
 - **WHEN** Claude sets a limit of 85% for b, and skips c
 - **THEN** the dialog comes for the first with "b" and "85%", and the second is done without it
 
 ##### Example: This week and after it
 
-- **GIVEN** a queue that goes on, and b with 100% for this week
+- **GIVEN** a running queue, and b with 100% for this week
 - **WHEN** Claude sets a lasting limit of 10% for b
 - **THEN** the dialog shows "100% this week, then 10%"
 
 ##### Example: A yes for another change
 
-- **GIVEN** a queue that goes on and was stopped, and a dialog for `undo`
+- **GIVEN** a running queue and was stopped, and a dialog for `undo`
 - **WHEN** the user takes the stop back, sets the default limit to 60% and stops the queue again before the yes
 - **THEN** the yes changes nothing
 
@@ -352,7 +352,7 @@ While a queue runs, a new, changed or removed limit of one of its accounts, an e
 
 ##### Example: Which account and which limit
 
-- **GIVEN** a queue that goes on with a at 85% and b, and another account of cswap with the same name at another domain
+- **GIVEN** a running queue with a at 85% and b, and another account of cswap with the same name at another domain
 - **WHEN** Claude adds a limit of 85% for the last hour of a, or sets the other account in place of b
 - **THEN** the first dialog shows 85/85/85% and before that 85%, and the second one the whole address
 
@@ -370,7 +370,7 @@ While a queue runs, a new, changed or removed limit of one of its accounts, an e
 
 ##### Example: Many limits that stay
 
-- **GIVEN** a queue that goes on with 8 accounts, and 7 of them with a limit
+- **GIVEN** a running queue with 8 accounts, and 7 of them with a limit
 - **WHEN** the eighth gets one
 - **THEN** the dialog has three lines of at most 110 characters, and the last one says that the limits of 7 other accounts stay
 
@@ -396,7 +396,7 @@ The limits SHALL be stored in `limits.json` beside `queue.json`, readable only f
 
 ##### Example: Set aside
 
-- **GIVEN** a queue that goes on, a at 99%, and a `limits.json` with half a text
+- **GIVEN** a running queue, a at 99%, and a `limits.json` with half a text
 - **WHEN** a background look runs, and then `queue stop`
 - **THEN** nothing is switched, both files are changed only by `stop`, and the broken one has a new name
 
@@ -408,7 +408,7 @@ The limits SHALL be stored in `limits.json` beside `queue.json`, readable only f
 
 ##### Example: launchd does not answer
 
-- **GIVEN** a queue that goes on with a limit, a broken `limits.json`, and a launchd that does not end the job
+- **GIVEN** a running queue with a limit, a broken `limits.json`, and a launchd that does not end the job
 - **WHEN** `queue stop` runs
 - **THEN** there is no queue, and nothing is switched
 
@@ -466,7 +466,7 @@ The limits SHALL be stored in `limits.json` beside `queue.json`, readable only f
 
 ##### Example: The job leaves itself alone
 
-- **GIVEN** a queue that goes on with a limit for b, whose job runs an older version
+- **GIVEN** a running queue with a limit for b, whose job runs an older version
 - **WHEN** a look of that job switches from a to b
 - **THEN** launchd gets no command, and the next session start brings the newer version
 

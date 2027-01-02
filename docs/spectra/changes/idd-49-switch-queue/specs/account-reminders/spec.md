@@ -44,7 +44,7 @@ The user SHALL be able to give an account a reminder: at one or more percentages
 
 ### Requirement: A reminder tells once and changes nothing
 
-While the account is in use, a reminder SHALL come at a break when its week has reached one of the percentages. With a reminder before its quota expires, it SHALL come while another account is in use that resets later, this one can be offered, and 2 days, 1 day or 12 hours are left until its weekly reset. Each of these points SHALL be told once on the whole Mac for each week. Points that have passed between two breaks SHALL be told in one line. What has passed already when the reminder is set SHALL NOT be told. A percentage at or above the limit that holds now SHALL NOT be told, because the account has been left by then. The line SHALL name the account, what was used, its reset, and at which limit the queue switches to which account, or why no other one is offered. It SHALL NOT ask anything. The switch SHALL come at the limit, with a reminder and without one. When the queue has switched away from an account, the points before its reset that have passed SHALL count as told.
+While the account is in use, a reminder SHALL come at a break when its week has reached one of the percentages. With a reminder before its quota expires, it SHALL come while another account is in use that resets later, this one can be offered, and 2 days, 1 day or 12 hours are left until its weekly reset. It SHALL come only while a queue runs that has this account. Each of these points SHALL be told once on the whole Mac for each week. Points that have passed between two breaks SHALL be told in one line. What has passed already when the reminder is set or brought back, or when the account comes into the queue, SHALL NOT be told. A percentage that is reached together with the limit SHALL NOT be told either. Usage that is not known SHALL NOT be a reason for a line. A percentage at or above the limit that holds now SHALL NOT be told, because the account has been left by then. The line SHALL name the account, what was used, its reset, and at which limit the queue switches to which account, or why no other one is offered. It SHALL NOT ask anything. The switch SHALL come at the limit, with a reminder and without one. When the queue has switched away from an account, the points before its reset that have passed SHALL count as told.
 
 #### Scenario: A percentage is reached
 
@@ -56,6 +56,12 @@ While the account is in use, a reminder SHALL come at a break when its week has 
 - **GIVEN** a in use with a reminder at 80% and 90%, and b
 - **WHEN** a is at 79%, 81%, 85%, 91% and 97% in five breaks
 - **THEN** lines come at 81% and at 91%, both say that the queue switches to b at 98%, and nothing is switched
+
+##### Example: Once a week, whatever happens to the queue
+
+- **GIVEN** a at 85% with a reminder at 80%, b with one before its reset in 20 hours, and both told
+- **WHEN** the queue is stopped and set again, in another case b is removed and added, in another one the reminder of b is removed and `undo` runs, and in another one the reminder was there before the queue
+- **THEN** nothing is told again
 
 ##### Example: Two points between two breaks
 
@@ -100,7 +106,7 @@ While the account is in use, a reminder SHALL come at a break when its week has 
 
 ### Requirement: Without a reminder nothing is said about the use
 
-For an account without a reminder, the user SHALL NOT be told how much of it was used or that its quota expires. What needs the user SHALL be told all the same, and there are only these four cases: an account has to be signed in again or its login ends soon (capability `account-login`), the queue has paused, the account in use is at its limit and no other one is offered (capability `account-limits`), and the resets have changed so that the queue proposes a new order.
+For an account without a reminder, the user SHALL NOT be told how much of it was used or that its quota expires. What needs the user SHALL be told all the same, and there are only these four cases: an account has to be signed in again or its login ends soon (capability `account-login`), the queue has paused, the account in use has reached its weekly limit, one below 100%, and no other one is offered (capability `account-limits`), and the resets have changed so that the queue proposes a new order.
 
 #### Scenario: Up to the limit in silence
 

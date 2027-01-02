@@ -132,7 +132,7 @@ public enum StopFailureHook {
         let announced: String
         if let next = own {
             proposal = PendingProposal(proposed: AccountRef(number: next.number, email: next.name), trigger: "queue", createdAt: now, text: next.text)
-            announced = "Next in the queue is \(next.name)"
+            announced = "Next in the queue is \(next.name); the queue switches by itself at its limit"
         } else {
             guard case .success(.switchTo(let target, let trigger)) = reader.switchPreview() else { return "" }
             // A list from a moment ago is as good, and leaves the time to others.
@@ -142,7 +142,7 @@ public enum StopFailureHook {
             isProposal = instead == nil
             let text = instead ?? choice.note.map { _ in "\(choice.text(trigger: trigger)) \(ProposalText.ownWords)" }
             proposal = PendingProposal(proposed: choice.target, trigger: trigger, createdAt: now, text: text)
-            announced = "\(choice.isOther ? "The next one could be" : "cswap would switch to") account \(choice.target.number) (\(choice.target.email))"
+            announced = "\(choice.isOther ? "The next one could be" : "cswap would switch to") account \(choice.target.number) (\(choice.target.email)); Claude will propose it on your next message"
         }
         let fm = FileManager.default
         do {
@@ -163,7 +163,7 @@ public enum StopFailureHook {
         let mark = open(marker.path, O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC, 0o600)
         guard mark >= 0 else { return "" }
         close(mark)
-        let text = "cswap-connector: rate limited. \(announced); Claude will propose it on your next message."
+        let text = "cswap-connector: rate limited. \(announced)."
         return jsonString(["terminalSequence": "\u{1B}]9;\(text)\u{07}"])
     }
 }

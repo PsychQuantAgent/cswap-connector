@@ -23,11 +23,13 @@ struct QueueStepTests {
     // spectra-scenario: account-queue / Limit at night / Below 98 percent nothing is switched
     @Test func `Quota that expires is never a reason to switch`() {
         h.used[a] = 97
-        h.resets[b] = start + 20 * 3600
+        h.resets[b] = start + 60 * 3600
         goingOn()
+        h.remind(b, [], beforeReset: true)
+        h.pass(minutes: 40 * 60)
         #expect(!h.subject.step())
         #expect(h.switches.isEmpty)
-        #expect(h.breakLine() == nil)
+        #expect(h.breakLine()?.contains("\(b) has ") == true && h.switches.isEmpty, "it only tells")
     }
 
     /// As version 0.10 and older have stored it.
@@ -152,6 +154,23 @@ struct QueueStepTests {
         goingOn { $0.stop("x", start) }
         #expect(!h.subject.step())
         #expect(h.switches.isEmpty)
+    }
+
+    @Test func `A session start brings no job for a queue that is paused`() {
+        h.set { $0.stop("x", start) }
+        h.subject.refreshAgent()
+        #expect(!h.agent.isRegistered)
+        #expect(h.subject.change(.resume).exit == .switched && h.agent.isRegistered)
+    }
+
+    @Test func `Undo of the change that let an old queue switch by itself pauses it`() throws {
+        h.set()
+        #expect(h.subject.change(.defaultLimit(98.5)).exit == .switched)
+        let file = h.store.limitsFile, text = try String(contentsOf: file, encoding: .utf8)
+        #expect(text.contains("\"goOnWithoutAnswer\" : true"))
+        try text.replacingOccurrences(of: "\"goOnWithoutAnswer\" : true", with: "\"goOnWithoutAnswer\" : false").write(to: file, atomically: true, encoding: .utf8)
+        #expect(h.queue?.state == .running)
+        #expect(h.subject.change(.undo).exit == .switched && h.queue?.state == .paused)
     }
 
     @Test func `Three switches within an hour stop it`() {

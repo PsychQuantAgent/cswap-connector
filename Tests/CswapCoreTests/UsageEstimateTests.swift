@@ -237,7 +237,7 @@ struct UsageEstimateTests {
     }
 
     /// The estimate must never reach what decides or carries out a switch.
-    // spectra-scenario: usage-estimate / A queue goes on without an answer / What decides does not know the estimate
+    // spectra-scenario: usage-estimate / A queue switches by itself / What decides does not know the estimate
     @Test func `Nothing that decides a switch knows the estimate`() throws {
         let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Sources/CswapCore")

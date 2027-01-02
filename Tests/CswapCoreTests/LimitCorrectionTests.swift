@@ -334,19 +334,19 @@ struct LimitCorrectionTests {
         h.set()
         for line in ["limit a 60", "limit b 40", "skip c"] { run(line) }
         h.used[a] = 61
-        #expect(looked()?.contains("its own limit is 60%") == true && looked() == nil)
+        #expect(looked()?.contains("its limit is 60%") == true && looked() == nil)
         run("limit c 70")
         #expect(looked() == nil)
         run("limit a 85")
         run("limit a 60")
-        #expect(looked()?.contains("its own limit is 60%") == true && looked() == nil)
+        #expect(looked()?.contains("its limit is 60%") == true && looked() == nil)
     }
 
     @Test func `The user is told again although another account was in use when the limit changed`() {
         h.set()
         for line in ["limit a 60", "limit b 40", "skip c"] { run(line) }
         h.used[a] = 61
-        #expect(looked()?.contains("its own limit is 60%") == true)
+        #expect(looked()?.contains("its limit is 60%") == true)
         #expect(h.subject.answer(c).exit == .switched)
         run("limit a 85")
         run("limit a 60")
@@ -355,7 +355,7 @@ struct LimitCorrectionTests {
         #expect(h.subject.answer(a).exit == .targetUnavailable)
         h.active = a
         #expect(run("resume").exit == .switched)
-        #expect(looked()?.contains("its own limit is 60%") == true && looked() == nil)
+        #expect(looked()?.contains("its limit is 60%") == true && looked() == nil)
     }
 
     // MARK: - What is shown

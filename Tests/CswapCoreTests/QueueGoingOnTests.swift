@@ -110,7 +110,7 @@ struct QueueGoingOnTests {
     // spectra-scenario: usage-mcp-tools / The queue switches by itself / The percentage is named
     @Test func `The answer names the percentage`() {
         h.set()
-        h.subject.run(["pause"])
+        _ = h.subject.run(["pause"])
         #expect(h.subject.run(["resume"]).line.contains("by itself, at 98%"))
         for line in [["pause"], ["limit", "--default", "100"]] { #expect(h.subject.run(line).exit == .switched) }
         #expect(h.subject.run(["resume"]).line.contains("by itself, at 100% (limit really reached)"))
