@@ -118,6 +118,8 @@ enum QueueText {
 
     static func bySwitchAt(_ left: String, _ active: String) -> String { "`switch-at` changed the account in use, from \(left) to \(active)" }
 
+    static func byEarlierQueue(_ active: String) -> String { "\(active) is in use after a switch to it that the queue made" }
+
     static func unseen(_ active: String, _ to: String) -> String { "\(active) is in use after a switch to \(to) of which nobody has seen the result" }
 
     static func unseenSwitchAt(_ active: String) -> String { "\(active) is in use after a switch to it by `switch-at`, and nobody has seen the result of that" }

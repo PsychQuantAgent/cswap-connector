@@ -8,6 +8,8 @@ public struct LimitErrors: Codable, Equatable, Sendable {
 
     /// The text names a reset to the minute; cswap reports it with seconds, on either side of that minute.
     static let tolerance: TimeInterval = 60
+    /// How long ago the clock can have gone back when a look notices it: the longest time between two looks, unless the user has named another one.
+    static let unseenClock = LookTimes.far
 
     /// The resets that errors of this account would name now.
     static func resets(of account: Account?, now: Date) -> LimitErrors {
@@ -83,7 +85,9 @@ public final class LimitErrorSearch {
     /// The errors logged from `since` on in what was added since the last look. nil when the logs cannot be read.
     func look(since: Date, now: Date) -> LimitErrors? {
         looks += 1
-        guard let paths = folder.files(changedAfter: max(since, lastLook ?? since) - Self.overlap) else { return nil }
+        // The clock can have been set back since. A file that is listed again is read only from where it was read up to.
+        if let last = lastLook, last > now { lastLook = nil }
+        guard let paths = folder.files(changedAfter: max(since, lastLook.map { $0 - LimitErrors.unseenClock } ?? since) - Self.overlap) else { return nil }
         lastLook = now
         var found = LimitErrors()
         for path in paths {

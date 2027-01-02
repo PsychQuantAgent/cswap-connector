@@ -264,7 +264,8 @@ struct SwitchResultTests {
         #expect(text(after: 9) == "\(Self.bySwitchAt)\(a) to \(b)")
         #expect(text(after: 11) == "\(b) is in use after a switch to it by `switch-at`, and nobody has seen the result of that")
         #expect(text(after: 11, seenBefore: 1) == "\(b) is in use after a switch to it by `switch-at`, and nobody has seen the result of that")
-        #expect(text(after: 11, seenBefore: 3) == "\(Self.byHand)\(a) to \(b)")
+        #expect(text(after: 11, seenBefore: 3) == "\(b) is in use after a switch to it by `switch-at`, and nobody has seen the result of that")
+        #expect(text(after: 14, seenBefore: 12) == "\(Self.byHand)\(a) to \(b)")
     }
 
     // MARK: - The target is listed without its organization
@@ -431,6 +432,119 @@ struct SwitchResultTests {
         #expect(h.subject.change(.resume).exit == .switched)
         h.pass(minutes: 11)
         #expect(h.breakLine() == nil)
+    }
+
+    // MARK: - What the queue learns from the history
+
+    /// `switch-at` has switched between these accounts, and the user went back before anyone looked.
+    func takenBack(from: String, to: String) {
+        let attempt = Queue.Attempt(from: AccountID(from), to: AccountID(to), at: h.clock, why: "x", by: .switchAt, toUsed: "5%", limits: LimitErrors())
+        h.store.withLock(waiting: 1) { _ = h.store.put(SwitchRecord(attempt).worked(h.clock)) }
+    }
+
+    // spectra-scenario: account-queue / Many switches / One of `switch-at` that was taken back
+    @Test func `A switch of switch-at that was taken back pauses the queue when it is the third`() {
+        h.set()
+        #expect(h.subject.answer(b).exit == .switched)
+        h.pass(minutes: 10)
+        #expect(h.subject.answer(c).exit == .switched)
+        h.pass(minutes: 10)
+        takenBack(from: c, to: a)
+        h.pass(minutes: 10)
+        #expect(h.subject.answer(a).exit == .activeChanged && h.switches == [b, c])
+        #expect(h.queue?.stopped?.text.contains("switch 3 times within an hour") == true)
+        // The same three do not pause it again.
+        #expect(h.subject.change(.resume).exit == .switched)
+        h.pass(minutes: 5)
+        h.subject.note(h.list)
+        #expect(h.queue?.state == .running)
+        #expect(h.subject.answer(a).line.contains("The queue is paused now"))
+    }
+
+    // spectra-scenario: account-queue / A started switch without a result / A new queue after it
+    @Test(arguments: [3.0, 60, 1440], [QueueChange.set([a, b, c], once: false), .undo])
+    func `A new queue knows a switch without a known result from the history`(minutes: Double, change: QueueChange) {
+        h.set([b, a, c])
+        h.behaviour = [.timesOut]
+        #expect(h.subject.answer(b).exit == .switchFailed)
+        #expect(h.subject.change(.stop).exit == .switched)
+        #expect(h.subject.change(change).exit == .switched)
+        h.active = b
+        h.pass(minutes: minutes)
+        h.subject.note(h.list)
+        #expect(h.queue?.stopped?.text == "\(b) is in use after a switch to \(b) of which nobody has seen the result")
+        #expect(h.history.map(\.confirmed) == [nil] && h.notices.isEmpty)
+    }
+
+    // spectra-scenario: account-queue / A started switch without a result / Reported, and then the queue was stopped
+    @Test func `A queue that is brought back knows a switch that cswap reported`() {
+        switchUnread()
+        #expect(h.subject.change(.stop).exit == .switched)
+        h.readable = true
+        h.pass(minutes: 1)
+        #expect(h.subject.change(.undo).exit == .switched)
+        #expect(h.queue?.stopped?.text == "\(b) is in use after a switch to it that the queue made")
+    }
+
+    // spectra-scenario: account-queue / A started switch without a result / Seen once
+    @Test(arguments: [false, true])
+    func `A switch that was seen explains no later change`(isOfQueue: Bool) {
+        h.set()
+        if isOfQueue {
+            h.behaviour = [.timesOut]
+            #expect(h.subject.answer(b).exit == .switchFailed)
+            #expect(h.subject.change(.stop).exit == .switched)
+            #expect(h.subject.change(.set([a, b, c], once: false)).exit == .switched)
+        } else {
+            put(a, b, at: h.clock, confirmed: nil)
+        }
+        for (active, text) in [(b, isOfQueue ? "nobody has seen the result" : "`switch-at`"), (a, "by hand"), (b, "by hand")] {
+            h.active = active
+            h.pass(minutes: 1)
+            h.subject.note(h.list)
+            #expect(h.queue?.stopped?.text.contains(text) == true, "\(h.queue?.stopped?.text ?? "")")
+            #expect(h.subject.change(.resume).exit == .switched)
+        }
+    }
+
+    // spectra-scenario: account-queue / A started switch without a result / No active account in between
+    @Test func `A look without an active account does not show the account from before`() {
+        h.set()
+        h.behaviour = [.timesOut]
+        #expect(h.subject.answer(b).exit == .switchFailed)
+        for (minute, active) in [(5.0, a), (12, nil), (14, b)] {
+            h.active = active
+            h.clock = start + minute * 60
+            h.subject.note(h.list)
+        }
+        #expect(h.queue?.stopped?.text.contains("nobody has seen") == true, "\(h.queue?.stopped?.text ?? "")")
+    }
+
+    @Test func `A switch without a known result does not explain a third account`() {
+        h.set()
+        h.behaviour = [.timesOut]
+        #expect(h.subject.answer(b).exit == .switchFailed)
+        h.clock = start + 5 * 60
+        h.subject.note(h.list)
+        h.active = c
+        h.pass(minutes: 1)
+        h.subject.note(h.list)
+        #expect(h.queue?.stopped?.text == "\(Self.byHand)\(a) to \(c)")
+    }
+
+    // spectra-scenario: account-queue / A started switch without a result / A look in between
+    @Test(arguments: [(5.0, false), (11, true)])
+    func `A change after a look is one by hand only when that look came after ten minutes`(looked: Double, isByHand: Bool) {
+        h.set()
+        h.behaviour = [.timesOut]
+        #expect(h.subject.answer(b).exit == .switchFailed)
+        h.clock = start + looked * 60
+        h.subject.note(h.list)
+        h.active = b
+        h.clock = start + 20 * 60
+        h.subject.note(h.list)
+        let text = h.queue?.stopped?.text ?? ""
+        #expect(text.contains("by hand") == isByHand && text.contains("nobody has seen") == !isByHand, "\(text)")
     }
 
     // MARK: - switch-at in a terminal

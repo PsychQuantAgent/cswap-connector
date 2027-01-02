@@ -153,6 +153,15 @@ struct LimitErrorTests {
         #expect(search.look(since: start + 0.5, now: now) == LimitErrors(weekly: [now + 7200]))
     }
 
+    /// The clock went back by less than the time between two looks, so the second look cannot see that.
+    @Test(arguments: [30.0, 300])
+    func `An error is found when the clock was set back between two looks`(seconds: Double) {
+        #expect(search.look(since: start, now: now) == LimitErrors())
+        let error = FakeLogs.limitError(FakeLogs.limitText(resets: now + 7200), at: now - seconds + 5)
+        logs.write([error], at: now - seconds + 5)
+        #expect(search.look(since: start, now: now + 1) == LimitErrors(weekly: [now + 7200]))
+    }
+
     @Test func `Logs that cannot be read are not the same as logs without an error`() {
         #expect(LimitErrorSearch(folder: SessionLogFolder(root: "/nonexistent")).look(since: start, now: now) == nil)
     }

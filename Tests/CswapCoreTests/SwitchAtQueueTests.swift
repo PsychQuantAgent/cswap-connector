@@ -164,6 +164,35 @@ struct SwitchAtQueueTests {
         #expect(h.switches.count == 3 && h.queue?.state == .ended)
     }
 
+    // spectra-scenario: switch-at / The clock goes back while the limit is waited for / A registered switch after the clock went back
+    @Test(arguments: [20.0, 1800], [false, true])
+    func `A limit error after the clock was set back counts`(seconds: Double, isSeenFirst: Bool) {
+        h.used[a] = 100
+        #expect(register(at: 100).line.hasPrefix("registered: "))
+        h.pass(minutes: 5)
+        h.subject.runStep()
+        h.clock -= 300 + seconds
+        if isSeenFirst { h.subject.runStep() }
+        h.clock += 10
+        h.stop(a)
+        h.pass(minutes: 1)
+        h.subject.runStep()
+        #expect(h.switches == [b])
+    }
+
+    // spectra-scenario: account-queue / Limit at night / The clock goes back
+    @Test func `A queue counts a limit error after the clock was set back`() {
+        h.set { $0.rules.leaveAt = 100 }
+        h.used[a] = 100
+        _ = h.subject.step()
+        h.clock -= 1800
+        _ = h.subject.step()
+        h.pass(minutes: 2)
+        h.stop(a)
+        _ = h.subject.step()
+        #expect(h.switches == [b])
+    }
+
     // spectra-scenario: switch-at / Nobody knows whether it worked, three times / Two at the same time
     @Test func `One in the background and one in a terminal have three attempts together`() {
         h.used[a] = 50

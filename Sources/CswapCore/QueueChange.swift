@@ -292,6 +292,7 @@ extension Queue {
         next.isUnclear = nil
         next.listed = names.all
         next.readAt = now
+        next.seenAt = now
         next.newOrder = nil
         if running == nil {
             next.once = once

@@ -124,9 +124,16 @@ extension Queue {
     /// Limit errors logged from here on can belong to the account in use. For about 30 seconds after a switch,
     /// sessions go on with the login of the account before.
     var countsErrorsFrom: Date {
-        let start = switches.last == inUseSince ? inUseSince + SwitchNotice.oldLogin : inUseSince
+        let since = errorsSince ?? inUseSince, start = switches.last == inUseSince ? since + SwitchNotice.oldLogin : since
         // A line can be written a little after the time it bears.
         return max(start, (logsReadAt ?? .distantPast) - LimitErrors.tolerance)
+    }
+
+    /// A clock that was set back would keep away the errors that come now, until it has passed the times from before.
+    mutating func followClock(_ now: Date) {
+        guard max(inUseSince, readAt ?? .distantPast, logsReadAt ?? .distantPast) > now else { return }
+        errorsSince = min(errorsSince ?? inUseSince, now - LimitErrors.unseenClock)
+        if let logsReadAt, logsReadAt > now { self.logsReadAt = nil }
     }
 }
 

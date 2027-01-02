@@ -95,6 +95,10 @@ public struct Queue: Codable, Equatable, Sendable {
     var listed: [ListedAccount]?
     /// When cswap was read last with success.
     var readAt: Date?
+    /// When the account in use was last seen in use. cswap can also report no active account.
+    var seenAt: Date?
+    /// When another account was seen in use than before. A switch from before that explains nothing any more.
+    var changedAt: Date?
     /// When a look in the background read it last.
     var lookedAt: Date?
     /// When the switches of the last hour were seen, and always the last one.
@@ -104,6 +108,8 @@ public struct Queue: Codable, Equatable, Sendable {
     /// Limit errors of the account in use, and up to where the logs were read for them.
     var limitErrors = LimitErrors()
     var logsReadAt: Date?
+    /// Errors count from here, and not from `inUseSince`, because the clock went back to before that.
+    var errorsSince: Date?
     /// Why it is paused or ended.
     var stopped: Notice?
     /// The reset times changed, and another order would follow them.
@@ -114,8 +120,8 @@ public struct Queue: Codable, Equatable, Sendable {
     var limits: [AccountLimits.Entry] = []
 
     private enum CodingKeys: String, CodingKey {
-        case format, revision, edition, state, once, isUnclear, until, every, rules, inUse, inUseSince, accounts, listed, readAt, lookedAt
-        case switches, attempt, retry, limitErrors, logsReadAt, stopped, newOrder, loginToldAt
+        case format, revision, edition, state, once, isUnclear, until, every, rules, inUse, inUseSince, accounts, listed, readAt, seenAt, changedAt, lookedAt
+        case switches, attempt, retry, limitErrors, logsReadAt, errorsSince, stopped, newOrder, loginToldAt
     }
 
     init(_ ids: [AccountID], inUse: AccountID, now: Date) {
@@ -292,6 +298,10 @@ struct SwitchRecord: Codable, Equatable, Sendable {
 
     /// Whether this switch is the reason when its target is in use now. Every other change is one by hand.
     func explains(_ now: Date) -> Bool { confirmed != nil || now < at + Self.mayWork }
+
+    /// Whether a switch without a known result can still be the reason when its target is in use, after the account from
+    /// before was last seen at `seen`. Nobody can say more than that.
+    func canBeReason(seen: Date?) -> Bool { seen.map { $0 < at + Self.mayWork } ?? true }
 
     /// The same switch, which has worked.
     func worked(_ now: Date) -> SwitchRecord {

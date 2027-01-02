@@ -153,6 +153,8 @@ public struct SwitchAt {
         var failed = FailedAttempts()
         /// The start of this run by a clock that can be set back.
         var began = since
+        /// The same for the limit errors that count.
+        var errorsFrom = since, lastTurn = since
         func isTriedEnough() -> Bool {
             store.unknownAttempts(from: options.fromID, to: options.toID, since: began, now()) >= Queue.pauseAfter.switches
         }
@@ -177,6 +179,9 @@ public struct SwitchAt {
         var lastStatus = ""
         var pending: Result<[Account], ReaderFailure>? = .success(firstReading)
         while true {
+            let turn = now()
+            if lastTurn > turn { errorsFrom = min(errorsFrom, turn - LimitErrors.unseenClock) }
+            lastTurn = turn
             let ended = now() >= until
             if ended, failed.count == 0 { return deadline() }
 
@@ -193,7 +198,7 @@ public struct SwitchAt {
             var status = statusLine(reading, options)
             // The logs can be large, so they are read only when a limit error would decide.
             if decision == .waitForLimit, let accounts = try? reading.get() {
-                let found = limits.look(since: since, now: now())
+                let found = limits.look(since: errorsFrom, now: now())
                 errors = errors.merging(found ?? LimitErrors(), now: now())
                 // The look can take seconds, in which someone can switch by hand. So the accounts are read again before a switch.
                 if decide(accounts, options, until, errors) != decision { continue }

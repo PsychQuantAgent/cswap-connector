@@ -16,6 +16,7 @@ extension Queue {
         var next = self, made: Attempt?
         /// The account that a switch of the queue has left.
         var left: AccountID?
+        next.followClock(now)
         next.nameAccounts(from: list)
         next.takeOverIdentities(from: list, now)
         // No active account means that cswap could not tell, not that someone switched.
@@ -34,6 +35,8 @@ extension Queue {
                 // Nobody knows whether it worked, so it counts: the user can have switched back since.
                 if line != nil, next.state == .running, !next.isSingleSwitch { next.pauseAfterMany(now) }
             }
+            next.seenAt = now
+            if !next.inUse.isSame(as: inUse) { next.changedAt = now }
         }
         next.readAt = now
         next.update(with: list, now)
@@ -89,6 +92,14 @@ extension Queue {
         }
     }
 
+    /// Pauses also for a switch of `switch-at` that the user has taken back: nothing else would show that it was the third.
+    /// `counted`: the switches that the queue knew before, which do not pause it again after the user has resumed it.
+    mutating func pauseAfterMany(_ last: [SwitchRecord], counted: [Date], _ now: Date) {
+        guard state == .running, !isSingleSwitch else { return }
+        let isNew = last.contains { $0.by == .switchAt && !counted.contains($0.at) && !counted.contains($0.confirmed ?? $0.at) }
+        if isNew { pauseAfterMany(now) }
+    }
+
     private mutating func pauseAfterMany(_ now: Date) {
         let recent = switches.filter { $0 > now - Self.pauseAfter.time }.count
         if recent >= Self.pauseAfter.switches { stop("cswap was told to switch \(recent) times within an hour, and frequent switching can get accounts flagged", now) }
@@ -97,12 +108,13 @@ extension Queue {
     /// Someone switched with cswap, or `switch-at` did. The queue never switches back.
     private mutating func follow(_ active: AccountID, _ now: Date, _ line: SwitchRecord?, _ last: SwitchRecord?) {
         let left = name(inUse), new = name(active), hasWorked = line?.confirmed != nil
-        let bySwitchAt = last.flatMap { explanation(by: $0, of: active, now) }
-        // A look that has seen the account from before makes it a change by hand.
-        let tried = !hasWorked && attempt?.failed == nil ? attempt.map { name($0.to) } : nil
+        let byHistory = last.flatMap { explanation(by: $0, of: active, now) }
+        // Once it has certainly failed it has no line. Otherwise it may be the reason.
+        let mayHaveWorked = attempt?.failed == nil || line.map { $0.to.isSame(as: active) && $0.canBeReason(seen: lastSeen) } == true
+        let tried = !hasWorked && mayHaveWorked ? attempt.map { name($0.to) } : nil
         use(active, since: now)
         guard state == .running else { return }
-        if let bySwitchAt, !isSingleSwitch || hasWorked { return stop(bySwitchAt, now) }
+        if let byHistory, !isSingleSwitch || hasWorked { return stop(byHistory, now) }
         if let tried, line != nil { return stop(QueueText.unseen(new, tried), now) }
         stop(once && !hasWorked ? "not switched: the active account is \(new), not \(left)" : tried.map { "\(new) is in use after a switch to \($0)" } ?? QueueText.byHand(left, new), now)
     }
@@ -113,16 +125,24 @@ extension Queue {
         return last.at > line.at && last.from.isSame(as: line.from) && last.to.isSame(as: line.to)
     }
 
-    /// What to say when this switch of `switch-at` is the reason that `active` is in use, or nil.
-    /// With an unknown result it explains as much as one of the queue does.
+    /// A file of an older version has only `readAt`.
+    private var lastSeen: Date? { seenAt ?? readAt }
+
+    /// What to say when the last switch of the history is the reason that `active` is in use, or nil: one of `switch-at`, or
+    /// one that an earlier queue has made.
     private func explanation(by last: SwitchRecord, of active: AccountID, _ now: Date) -> String? {
+        guard last.from.isSame(as: inUse), last.to.isSame(as: active) else { return nil }
         // The file keeps whole seconds. One from before the account in use came is not the reason.
-        guard last.by == .switchAt, last.from.isSame(as: inUse), last.to.isSame(as: active), last.confirmed ?? last.at > inUseSince - 1 else { return nil }
-        let explains = last.explains(now)
-        // Someone has gone back when a look well after it still saw the account from before.
-        let isTakenBack = readAt.map { $0 > (last.confirmed ?? last.at) + SwitchAt.switchTimeout } ?? false
-        if isTakenBack, last.confirmed != nil || !explains { return nil }
-        return explains ? QueueText.bySwitchAt(name(inUse), name(active)) : QueueText.unseenSwitchAt(name(active))
+        let isSince = last.confirmed ?? last.at > inUseSince - 1, bySwitchAt = QueueText.bySwitchAt(name(inUse), name(active))
+        if let confirmed = last.confirmed {
+            // Someone has gone back when a look well after it still saw the account from before.
+            let isTakenBack = lastSeen.map { $0 > confirmed + SwitchAt.switchTimeout } ?? false
+            guard isSince, !isTakenBack else { return nil }
+            return last.by == .switchAt ? bySwitchAt : QueueText.byEarlierQueue(name(active))
+        }
+        guard last.canBeReason(seen: lastSeen), changedAt.map({ last.at >= $0 }) ?? true else { return nil }
+        guard last.by == .switchAt else { return QueueText.unseen(name(active), name(active)) }
+        return isSince && last.explains(now) ? bySwitchAt : QueueText.unseenSwitchAt(name(active))
     }
 
     private mutating func use(_ id: AccountID, since: Date) {
@@ -132,6 +152,7 @@ extension Queue {
         retry.told = nil
         limitErrors = LimitErrors()
         logsReadAt = nil
+        errorsSince = nil
     }
 
     /// Where another queue pauses, one that goes round once ends.

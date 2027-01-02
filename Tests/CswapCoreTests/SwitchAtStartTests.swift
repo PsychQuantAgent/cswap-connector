@@ -173,6 +173,18 @@ struct SwitchAtStartTests {
         #expect(h.switches.count == 3)
     }
 
+    // spectra-scenario: switch-at / The clock goes back while the limit is waited for / In a terminal after the clock went back
+    @Test(arguments: [(30.0, 3), (90, 3), (1800, 3), (1800, 6)])
+    func `A limit error after the clock was set back counts in a terminal`(seconds: Double, stopAt: Int) {
+        h.used[a] = 100
+        h.onMoment = { [h] in
+            guard $0 == .listing else { return }
+            if h.reads == 3 { h.clock -= seconds }
+            if h.reads == stopAt { h.stop(a) }
+        }
+        #expect(watch(at: 100, until: start + 1200).exit == .switched && h.switches == [b], "\(lines.all)")
+    }
+
     @Test func `After the third attempt it does not say that it tries again`() {
         // The list right after the third one cannot be read, so its message is another one.
         nonisolated(unsafe) var unread = 0
