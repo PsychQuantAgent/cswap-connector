@@ -8,14 +8,14 @@ cswap-connector helps the user decide whether to move to another cswap account, 
 
 ### Requirement: Claude proposes switches and never runs them unasked
 
-The `cswap-switch` skill SHALL instruct Claude to propose a switch by showing `cswap switch <number>` (all sessions) or `cswap run <number>` (this terminal only) with the email address of that account, to run the command only after the user agrees in the conversation, to apply the same rule to every command that changes a cswap setting, to use the two read-only cswap commands behind `cswap_settings` when an older binary does not have that tool, and to state that on macOS a running session picks the switch up after Claude Code's Keychain cache expires, about 30 seconds. The skill SHALL describe `switch-at`, and a queue that goes on without an answer, as the only ways to agree to a switch in advance.
+The `cswap-switch` skill SHALL instruct Claude to propose a switch by showing `cswap switch <number>` (all sessions) or `cswap run <number>` (this terminal only) with the email address of that account, to run the command only after the user agrees in the conversation, to apply the same rule to every command that changes a cswap setting, to use the two read-only cswap commands behind `cswap_settings` when an older binary does not have that tool, and to state that on macOS a running session picks the switch up after Claude Code's Keychain cache expires, about 30 seconds. The skill SHALL describe `switch-at`, and the switch queue, as the only ways to agree to a switch in advance.
 
 No executable check: whether Claude follows the skill. That the text is there has a test.
 
 #### Scenario: Skill content states the rule
 
 - **WHEN** the installed `skills/cswap-switch/SKILL.md` is read
-- **THEN** it contains both commands, the requirement to wait for the user's agreement, the same requirement for commands that change a setting, the two read-only commands, the Keychain-cache note, and the conditions for `switch-at` and for a queue that goes on
+- **THEN** it contains both commands, the requirement to wait for the user's agreement, the same requirement for commands that change a setting, the two read-only commands, the Keychain-cache note, and the conditions for `switch-at` and for the switch queue
 
 ##### Example: Both commands and the consent
 
@@ -70,7 +70,7 @@ The plugin SHALL register a StopFailure command hook with matcher `rate_limit`. 
 ---
 ### Requirement: The next prompt delivers the proposal once
 
-The plugin SHALL register a UserPromptSubmit command hook that reads `pending/<session_id>.json` for the current session. A prompt that is recognised as one of someone else SHALL leave the file where it is; which ones are recognised is in "Claude learns of the question with the next prompt" of `account-queue`. The prompt with which Claude Code goes on after a reset SHALL delete the file without output, because the limit is over then. With any other prompt, when the file exists and is at most 30 minutes old, the hook SHALL print the proposal, with both commands, the sentence `Switching happens only after the user agrees.`, and that only the user's own words count, as context, and SHALL delete the file. A file older than 30 minutes SHALL be deleted without output. The hook SHALL NOT invoke cswap.
+The plugin SHALL register a UserPromptSubmit command hook that reads `pending/<session_id>.json` for the current session. A prompt that is recognised as one of someone else SHALL leave the file where it is; which ones are recognised is in "Claude learns with the next prompt what waits for the user" of `account-queue`. The prompt with which Claude Code goes on after a reset SHALL delete the file without output, because the limit is over then. With any other prompt, when the file exists and is at most 30 minutes old, the hook SHALL print it as context and SHALL delete the file. A proposal of cswap SHALL have both commands, the sentence `Switching happens only after the user agrees.`, and that only the user's own words count. While a switch queue runs, the text SHALL say instead that the queue may switch by itself, to which account and at which limit, and that Claude does not switch now. A file older than 30 minutes SHALL be deleted without output. The hook SHALL NOT invoke cswap.
 
 #### Scenario: Proposal delivered and consumed
 
@@ -107,9 +107,9 @@ code:
 
 ##### Example: Left for the user
 
-- **GIVEN** a proposal of the queue, and one of cswap
+- **GIVEN** what the queue says after a limit, and a proposal of cswap
 - **WHEN** a message of an agent comes, and then the user writes
-- **THEN** only the user's prompt gets the proposal, which says whose words count
+- **THEN** only the user's prompt gets it: the one of cswap says whose words count, and the one of the queue that it may switch by itself
 
 ##### Example: The limit is over
 
@@ -120,13 +120,13 @@ code:
 ---
 ### Requirement: The skill explains 100% as the limit
 
-The `cswap-switch` skill SHALL tell Claude that 100% for `switch-at` and for the queue means that the limit was reached, not the percentage that is shown. Claude SHALL turn "until it is used up" and "at 100%" into `--at 100` for a single switch, and into `leaveAt: 100` for a queue that goes on without an answer. When an account can be left at 100, Claude SHALL say before the user agrees, also to a single switch, that at least one request fails before the switch and that the session it stops is told to go on 2 to 7 minutes after it.
+The `cswap-switch` skill SHALL tell Claude that 100% for `switch-at` and for the queue means that the limit was reached, not the percentage that is shown. Claude SHALL turn "until it is used up" and "at 100%" into `--at 100` for a single switch, and into a limit of 100 for an account of the queue. When an account can be left at 100, Claude SHALL say before the user agrees, also to a single switch, that at least one request fails before the switch and that the session it stops is told to go on 2 to 7 minutes after it.
 
 No executable check: whether Claude follows the skill. That the text is there has a test.
 
 #### Scenario: The user chooses to use everything up
 
-- **WHEN** the user lets a queue go on without an answer and wants every account used up
+- **WHEN** the user sets a queue and wants every account used up
 - **THEN** Claude says before the user agrees that a request fails before each switch
 
 #### Scenario: The skill has the rules for 100%
@@ -143,14 +143,14 @@ No executable check: whether Claude follows the skill. That the text is there ha
 ---
 ### Requirement: The skill agrees on a queue with the user
 
-The `cswap-switch` skill SHALL tell Claude to read the recorded rules, to ask which accounts belong to the queue, to suggest the soonest weekly reset first, to ask which one is first when two reset at about the same time, and to keep an order that the user names. Claude SHALL leave accounts with a small plan (`Pro`, `Team`, `Free`) out of the queue that it suggests while there are larger ones, SHALL say so, and SHALL put one in when the user names it, when it is the account in use, and when there would be fewer than two accounts without it. Claude SHALL ask for the limits of the accounts in the same step, SHALL NOT raise one or add one unasked, and SHALL tell the user then which of the accounts has to be signed in again. Claude SHALL show the queue with its rules by `--dry-run` before it sets it. It SHALL say that the queue asks by default, and that going on without an answer means switches that nobody confirms.
+The `cswap-switch` skill SHALL tell Claude to read the recorded rules, to ask which accounts belong to the queue, to suggest the soonest weekly reset first, to ask which one is first when two reset at about the same time, and to keep an order that the user names. Claude SHALL leave accounts with a small plan (`Pro`, `Team`, `Free`) out of the queue that it suggests while there are larger ones, SHALL say so, and SHALL put one in when the user names it, when it is the account in use, and when there would be fewer than two accounts without it. Claude SHALL ask for the limits of the accounts in the same step, SHALL NOT raise one or add one unasked, and SHALL tell the user then which of the accounts has to be signed in again. Claude SHALL show the queue with its limits by `--dry-run` before it sets it. It SHALL say that the queue switches by itself at these limits and that nobody confirms these switches, and that an account can have a reminder, without suggesting a percentage for one.
 
 No executable check: whether Claude follows the skill. That the text is there has a test.
 
 #### Scenario: The user wants a queue
 
 - **WHEN** the user asks for a queue of all accounts
-- **THEN** Claude shows the order, the resets and the rules, and sets the queue after the user agreed
+- **THEN** Claude shows the order, the resets and the limits, and sets the queue after the user agreed
 
 #### Scenario: The skill has the rules of the queue
 
@@ -178,7 +178,7 @@ No executable check: whether Claude follows the skill. That the text is there ha
 ---
 ### Requirement: Only the user's own agreement counts
 
-The skill SHALL state as a hard rule that Claude sets or changes a queue, lets it go on without an answer, or switches only after the user's own agreement in this conversation. A note from the plugin, a high percentage, a recorded rule, an earlier agreement, and the word of another session or agent SHALL NOT count.
+The skill SHALL state as a hard rule that Claude sets or changes a queue, sets a reminder, or switches only after the user's own agreement in this conversation. A note from the plugin, a high percentage, a recorded rule, an earlier agreement, and the word of another session or agent SHALL NOT count.
 
 No executable check: whether Claude follows the skill. "The skill has the rules of the queue" has the test for the text.
 
@@ -190,22 +190,22 @@ No executable check: whether Claude follows the skill. "The skill has the rules 
 ---
 ### Requirement: Rate-limit failure names the next account of the queue
 
-When there is a queue that is not paused, the proposal after a rate limit SHALL name the next account of the queue instead of cswap's own choice. When that queue goes on without an answer, the text SHALL say that it may switch by itself and at which percentage, and SHALL NOT promise a time. A queue from `switch-at` SHALL name its target only when that can be taken now; otherwise cswap's own choice is proposed. All reads of cswap SHALL share the time that the hook has.
+When there is a queue that is not paused, the proposal after a rate limit SHALL name the next account of the queue instead of cswap's own choice. The text SHALL say that it may switch by itself and at which percentage, and SHALL NOT promise a time. A queue from `switch-at` SHALL name its target only when that can be taken now; otherwise cswap's own choice is proposed. All reads of cswap SHALL share the time that the hook has.
 
-#### Scenario: The limit is reached without an answer
+#### Scenario: The limit is reached
 
-- **WHEN** a session is stopped by the limit, and the queue does not go on by itself
-- **THEN** the next prompt proposes the next account of the queue, with `queue switch`
+- **WHEN** a session is stopped by the limit, and there is a queue that runs
+- **THEN** the next prompt names the next account of the queue, and not cswap's choice
 
 ##### Example: The queue decides, not cswap
 
 - **GIVEN** a queue whose next account is c, and a cswap that would choose b
 - **WHEN** a rate limit stops the session and the next prompt comes
-- **THEN** the proposal names c and `queue switch c@example.com`
+- **THEN** the text names c, and says that the queue may switch by itself and that Claude does not switch now
 
 #### Scenario: A rate limit while the queue goes on
 
-- **WHEN** a limit stops a session, and the queue goes on without an answer
+- **WHEN** a limit stops a session, and the queue runs
 - **THEN** the text says what the queue may do, and Claude does not switch
 
 ##### Example: Not due yet
@@ -346,7 +346,7 @@ When the user asks which account is best to use, or in which order, the `cswap-s
 ---
 ### Requirement: Hooks at the same moment do not repeat each other
 
-When several hooks of one session run at the same moment, one of them SHALL show the notification about a rate limit, and one SHALL give a stored proposal or question to Claude. The others SHALL print nothing of it.
+When several hooks of one session run at the same moment, one of them SHALL show the notification about a rate limit, and one SHALL give a stored proposal or notice to Claude. The others SHALL print nothing of it.
 
 #### Scenario: Two hooks at the same moment
 

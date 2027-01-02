@@ -10,4 +10,3 @@
 ## 2. Texts
 
 - [x] 2.1 `SKILL.md` with the three words and "The skill keeps quiet within the range of the user", README, the plugin's `CLAUDE.md`, `CHANGELOG.md`. Verify: `SkillTests`.
-- [ ] 2.2 After the archive: the purpose and the words of `account-queue`, `account-limits` and `account-reminders`, which a change does not carry.
