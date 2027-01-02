@@ -147,7 +147,7 @@ Without a queue, or before the next look is due, the `Stop` hook SHALL start no 
 ---
 ### Requirement: Frequent switching is prevented
 
-The program SHALL refuse a switch within 3 minutes of the last one. The time counts from the moment at which cswap reported the switch, or, without such a report, at which the new account was seen in use. A switch of which it is not known whether it worked SHALL count from its start. Each of them SHALL have a line of its own in the history, which a later attempt neither replaces nor removes. After the third switch within 1 hour, the queue SHALL pause and tell the user, and say how often cswap was told to switch. When nobody knows the result of the third one, it SHALL do so 2 minutes after its start, also when the account from before is in use. `queue resume` SHALL NOT forget these switches: until the hour is over, the queue pauses again after each further one. Both SHALL also count the switches that an earlier queue or a `switch-at` made, also after `queue stop`, because they are what gets accounts flagged.
+The program SHALL refuse a switch within 3 minutes of the last one. The time counts from the moment at which cswap reported the switch, or, without such a report, at which the new account was seen in use. A switch of which it is not known whether it worked SHALL count from its start. Each of them SHALL have a line of its own in the history, which a later attempt neither replaces nor removes. After the third switch within 1 hour, the queue SHALL pause and tell the user, and say how often cswap was told to switch. When nobody knows the result of the third one, it SHALL do so 2 minutes after its start, also when the account from before is in use. When the third one is a switch of `switch-at` and the user has gone back before the queue looked, the queue SHALL pause at that look. `queue resume` SHALL NOT forget these switches: until the hour is over, the queue pauses again after each further one. Both SHALL also count the switches that an earlier queue or a `switch-at` made, also after `queue stop`, because they are what gets accounts flagged.
 
 #### Scenario: Shortly after a switch
 
@@ -201,6 +201,12 @@ The program SHALL refuse a switch within 3 minutes of the last one. The time cou
 - **WHEN** `queue switch c` and `queue switch a` run at that time and 4 minutes later
 - **THEN** both are made, and after the second the queue is paused, because it was the third switch within an hour
 
+##### Example: One of `switch-at` that was taken back
+
+- **GIVEN** two switches of the queue, to b and to c, then one of `switch-at` from c to a, and a user who goes back to c at once
+- **WHEN** `queue switch a` runs 10 minutes later, and again after `resume` and a look
+- **THEN** the first is refused because the queue has paused after 3 switches within an hour, and the second is made
+
 #### Scenario: Another queue
 
 - **WHEN** a queue is stopped or has ended, and another one is set or registered
@@ -235,12 +241,14 @@ The program SHALL refuse a switch within 3 minutes of the last one. The time cou
 When cswap reports another account in use than the queue holds, the queue SHALL pause and say so, and SHALL NOT switch back. When cswap reports none, nothing SHALL change. A switch of the queue explains that its target is in use. What it explains depends on what is known about it, and there are only these three cases:
 
 - cswap reported success, or the program has seen the target in use after its own switch: the change is that switch, however much time has passed.
-- Nobody knows the result, because the program was stopped or cswap did not answer: the change counts as that switch for 10 minutes from its start. After that the queue SHALL pause, and the text SHALL say that nobody has seen the result. It SHALL NOT say that someone switched by hand, because that is not known either. The history SHALL keep the switch as one of unknown result, and it counts from its start. When a look more than 2 minutes after its start has seen the account from before, a change after the 10 minutes is one by hand.
+- Nobody knows the result, because the program was stopped or cswap did not answer: the change counts as that switch for 10 minutes from its start. After that the queue SHALL pause, and the text SHALL say that nobody has seen the result. It SHALL NOT say that someone switched by hand, because that is not known either. The history SHALL keep the switch as one of unknown result, and it counts from its start. When a look more than 10 minutes after its start has seen the account from before in use, a change after that is one by hand. So is one after a look that has already seen another account in use since its start.
 - The switch has certainly failed: a change after it is one by hand.
+
+When an earlier queue made the last switch in the history, a change to its target SHALL pause the new queue, also within the 10 minutes. The text SHALL say that the queue made this switch, or, when nobody knows its result, that nobody has seen that.
 
 When it is known that a switch worked, and cswap then has another account in use, the user has switched by hand after it. The queue SHALL pause and SHALL name the target of the switch as the account that was left, and the switch SHALL explain nothing any more. The registered switch of `switch-at`, and `switch-at` in a terminal, SHALL use the same rule. When the list right after `cswap switch` has another account than the target in use, the switch has failed, whatever cswap reported. When the account in use is not in the queue, the queue SHALL pause, and nothing SHALL be switched by itself.
 
-A `switch-at` in a terminal can switch while the queue runs. The queue SHALL pause then too, but the text SHALL name `switch-at` and SHALL NOT say that someone switched by hand. It is the reason only when the last switch in the history is one of `switch-at` from the account that the queue holds to the one in use now, and is not older than the time since which the queue has held that account. A registered switch of `switch-at` is not such a queue: it ends and says which account is active, or names `switch-at` when its own switch had worked before. When nobody knows the result of that switch, the 10 minutes and the 2 minutes above SHALL count for it in the same way. `switch-at` reads the accounts right before its switch, so when that has worked, it is the reason also when the queue has an earlier attempt to the same account with an unknown result. When it has worked, and the queue still held the account from before at a look more than 2 minutes after that, someone has gone back, and a change after that is one by hand.
+A `switch-at` in a terminal can switch while the queue runs. The queue SHALL pause then too, but the text SHALL name `switch-at` and SHALL NOT say that someone switched by hand. It is the reason only when the last switch in the history is one of `switch-at` from the account that the queue holds to the one in use now, and is not older than the time since which the queue has held that account. A registered switch of `switch-at` is not such a queue: it ends and says which account is active, or names `switch-at` when its own switch had worked before. When nobody knows the result of that switch, the 10 minutes above SHALL count for it in the same way. `switch-at` reads the accounts right before its switch, so when that has worked, it is the reason also when the queue has an earlier attempt to the same account with an unknown result. When it has worked, and the queue still held the account from before at a look more than 2 minutes after that, someone has gone back, and a change after that is one by hand.
 
 #### Scenario: Switched by hand
 
@@ -296,6 +304,36 @@ A `switch-at` in a terminal can switch while the queue runs. The queue SHALL pau
 - **GIVEN** the stored queue says that a switch from a to b was started, and nothing more
 - **WHEN** the user switches to b by hand a day later
 - **THEN** the queue is paused because b is in use after a switch to b of which nobody has seen the result, the history has that switch as one of unknown result, and nobody is told that the queue switched
+
+##### Example: A new queue after it
+
+- **GIVEN** `queue switch b` of which nobody knows the result, and a queue that is stopped after it, and then set again or brought back with `queue undo`
+- **WHEN** b is in use 3 minutes, an hour or a day later
+- **THEN** the new queue is paused because b is in use after a switch to b of which nobody has seen the result, and nobody is told that the queue switched
+
+##### Example: Reported, and then the queue was stopped
+
+- **GIVEN** `queue switch b` that cswap reported as done, a list that cannot be read after it, and `queue stop`
+- **WHEN** `queue undo` brings the queue back a minute later
+- **THEN** it is paused because b is in use after a switch to it that the queue made
+
+##### Example: Seen once
+
+- **GIVEN** a switch from a to b of which nobody knows the result, made by `switch-at` or by a queue before this one
+- **WHEN** looks see b after 1 minute, a after 2 and b after 3, and the queue is resumed after each
+- **THEN** only the first pause names that switch, and the other two say that the account was changed by hand
+
+##### Example: No active account in between
+
+- **GIVEN** `queue switch b` of which nobody knows the result
+- **WHEN** looks see a after 5 minutes, no active account after 12, and b after 14
+- **THEN** the pause says that nobody has seen the result
+
+##### Example: A look in between
+
+- **GIVEN** `queue switch b` of which nobody knows the result
+- **WHEN** a look sees a after 5 minutes, in another case after 11, and b is in use after 20 minutes
+- **THEN** the first pause says that nobody has seen the result, and the second that the account was changed by hand
 
 #### Scenario: The result is seen late
 
@@ -375,24 +413,8 @@ A `switch-at` in a terminal can switch while the queue runs. The queue SHALL pau
 ##### Example: Nobody knows the result
 
 - **GIVEN** a switch of `switch-at` from a to b of which nobody knows the result
-- **WHEN** the queue sees b in use 9 minutes after its start, 11 minutes after it, and 11 minutes after it when it has seen a after 3 minutes
+- **WHEN** the queue sees b in use 9 minutes after its start, 11 minutes after it, also when it has seen a after 3 minutes, and 14 minutes after it when it has seen a after 12 minutes
 - **THEN** the first text names `switch-at`, the second says that nobody has seen the result, and the third says that the account was changed by hand
-
-
-<!-- @trace
-source: idd-43-unknown-attempts
-updated: 2027-01-01
-code:
-  - Sources/CswapCore/SwitchAtUsage.swift
-  - Sources/CswapCore/QueueStore.swift
-  - Tests/CswapCoreTests/SwitchResultTests.swift
-  - Sources/CswapCore/QueueLook.swift
-  - Sources/CswapCore/QueueText.swift
-  - Sources/CswapCore/QueueSwitch.swift
-  - Tests/CswapCoreTests/SwitchAtStartTests.swift
-  - Sources/CswapCore/SwitchAt.swift
-  - Tests/CswapCoreTests/SwitchAtQueueTests.swift
--->
 
 ---
 ### Requirement: The user changes the queue at any time
@@ -1074,7 +1096,7 @@ An account SHALL be switched only by `queue switch`, which Claude runs after the
 ---
 ### Requirement: The queue switches by itself at the limit
 
-While a queue runs, a LaunchAgent SHALL start one look every minute, which ends by itself, and at once when it is not due ("The time to the next look follows the distance"). It SHALL switch when the account in use has reached its limit, without a question, and only then, and only to an offered account. Quota of another account that expires SHALL NOT be a reason. 100% SHALL mean that the limit was really reached: the account shows at least 99%, and Claude Code logged the error of a request that this limit stopped. In the last hour before the 7-day reset of the account in use, its 7-day usage SHALL be a reason only when the limit was really reached, or a limit that the account has of its own for that hour (capability `account-limits`). When cswap cannot be read again after the logs were searched, this look SHALL NOT switch. The LaunchAgent SHALL NOT exist after the queue has ended or was stopped. There is one for all Claude config folders of a user, so one that belongs to another folder SHALL NOT be used, changed or removed, and a queue here SHALL be refused with that reason. A failed switch SHALL be tried again after 1, 2, 5 and then every 10 minutes.
+While a queue runs, a LaunchAgent SHALL start one look every minute, which ends by itself, and at once when it is not due ("The time to the next look follows the distance"). It SHALL switch when the account in use has reached its limit, without a question, and only then, and only to an offered account. Quota of another account that expires SHALL NOT be a reason. 100% SHALL mean that the limit was really reached: the account shows at least 99%, and Claude Code logged the error of a request that this limit stopped. When a look finds that the clock of the Mac was set back, an error that is logged after that SHALL count as well. When the clock went back by less than the time since the look before, no look can find that, and an error can be missed. Errors from up to 10 minutes before the look that notices it, and those of a clock that was ahead, can count too, also ones of the account before; they still have to name the reset of the window in use. In the last hour before the 7-day reset of the account in use, its 7-day usage SHALL be a reason only when the limit was really reached, or a limit that the account has of its own for that hour (capability `account-limits`). When cswap cannot be read again after the logs were searched, this look SHALL NOT switch. The LaunchAgent SHALL NOT exist after the queue has ended or was stopped. There is one for all Claude config folders of a user, so one that belongs to another folder SHALL NOT be used, changed or removed, and a queue here SHALL be refused with that reason. A failed switch SHALL be tried again after 1, 2, 5 and then every 10 minutes.
 
 #### Scenario: Limit at night
 
@@ -1092,6 +1114,12 @@ While a queue runs, a LaunchAgent SHALL start one look every minute, which ends 
 - **GIVEN** a is at 97%, and b expires within 1 day
 - **WHEN** a background look runs
 - **THEN** a stays in use
+
+##### Example: The clock goes back
+
+- **GIVEN** a queue with a default limit of 100%, a at 100%, and a clock that goes back by 30 minutes
+- **WHEN** the limit of a stops a request 2 minutes later
+- **THEN** the next look switches to b
 
 #### Scenario: The real limit
 
