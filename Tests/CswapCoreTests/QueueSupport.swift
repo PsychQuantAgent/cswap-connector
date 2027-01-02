@@ -99,15 +99,9 @@ final class QueueHarness: CommandRunner, @unchecked Sendable {
     private(set) var notices: [SwitchNotice] = []
     /// The number of the account that `cswap auto --dry-run` would take.
     var proposes: Int?
-    /// What `claude agents --json` prints. nil: it fails.
-    var agents: String? = "[]"
 
     func run(_ executable: String, _ arguments: [String], timeout: TimeInterval) throws -> CommandResult {
         lock.lock(); defer { lock.unlock() }
-        if executable == "claude" {
-            guard let agents else { throw CommandFailure.timedOut }
-            return CommandResult(exitCode: 0, stdout: Data(agents.utf8))
-        }
         if arguments.first == "list" {
             reads += 1
             onMoment(.listing)
@@ -158,7 +152,7 @@ final class QueueHarness: CommandRunner, @unchecked Sendable {
     }
     var hints: QueueHints { QueueHints(store: store, dataRoot: data, pluginRoot: "/plugin", now: { self.clock }) }
     func hook(isScript: Bool = false) -> QueueAskHook {
-        QueueAskHook(queue: subject, hints: hints, sessions: WorkingSessions(runner: self), isScript: isScript)
+        QueueAskHook(queue: subject, hints: hints, isScript: isScript)
     }
 
     init() { try! FileManager.default.createDirectory(at: data, withIntermediateDirectories: true) }
@@ -173,6 +167,17 @@ final class QueueHarness: CommandRunner, @unchecked Sendable {
         store.withLock(waiting: 1, creating: true) {
             store.save(queue)
             store.setNextLook(clock)
+        }
+    }
+
+    /// A reminder as if it had been set long ago: what has passed already counts as news.
+    func remind(_ account: String = a, _ at: [Double] = [80], beforeReset: Bool = false) {
+        store.withLock(waiting: 1, creating: true) {
+            var limits = try! store.readLimits().get()
+            var entry = limits.accounts.of(AccountID(account)) ?? AccountLimits.Entry(account: AccountID(account))
+            entry.reminder = AccountReminder(at: at, beforeReset: beforeReset)
+            limits.accounts = limits.accounts.replacing(AccountID(account), with: entry)
+            _ = store.save(limits)
         }
     }
 

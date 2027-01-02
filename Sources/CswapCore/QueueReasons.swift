@@ -1,83 +1,70 @@
 import Foundation
 
-/// The reasons to ask the user, and the one reason for which a queue that goes on switches by itself.
+/// What the user is told at a break, and the one reason for which the queue switches.
 extension Queue {
     enum Point {
-        /// Asked about for each account in use, in the week and in the 5 hours.
+        /// From here on the 5 hours of an account are shown.
         static let late = 95.0
         /// Hours before the reset of an account that is not in use, and its name in `Entry.asked`.
         static let expiring: [(hours: Double, name: String)] = [(48, "2 days"), (24, "1 day"), (12, "12 hours")]
     }
 
-    /// The question that is due now, or nil. Marks everything that has been passed as asked, so that one question is enough.
-    /// Without an account to go to nothing is asked and nothing is marked.
-    mutating func ask(_ now: Date) -> Question? {
-        guard state == .running, !isSingleSwitch, let current, let next = next(now) else { return nil }
-        let week = isWeekDue(current, now)
-        let five = isFiveHourDue(current, now)
-        let expiring = accounts.filter { !isInUse($0) && obstacle(of: $0, now) == nil }
-            .compactMap { entry in dueExpiry(of: entry, before: current, now).map { (entry, $0) } }
-
-        let text: String, to: Entry
-        if week {
-            (text, to) = (QueueText.used(self, current, next, now), next)
-        } else if five {
-            (text, to) = (QueueText.usedFiveHours(self, current, next, now), next)
-        } else if let (entry, _) = expiring.first {
-            (text, to) = (QueueText.expiring(self, entry, current, now), entry)
-        } else {
-            return nil
+    /// The reminders that are due now, in one text, or nil. Each comes once. It tells something and changes nothing:
+    /// the switch comes at the limit, with a reminder or without one.
+    mutating func remind(_ now: Date) -> String? {
+        guard state == .running, !isSingleSwitch, let index = index(of: inUse) else { return nil }
+        var texts: [String] = []
+        let current = accounts[index]
+        if let used = current.used7d, remindsAt(current, now).contains(where: { $0 > current.askedAt ?? 0 && $0 <= used }) {
+            accounts[index].askedAt = used
+            // At its limit it is left now. When that is not possible, `tellStuck` or `tellFailure` says so.
+            let limit = weekLeaves(current, now)
+            if used < limit || limit >= LeaveRule.limit { texts.append(QueueText.used(self, current, now)) }
         }
-        if let index = index(of: inUse) {
-            if week { accounts[index].askedAt = current.used7d }
-            if five { accounts[index].asked5h = current.resets5hAt }
+        for place in accounts.indices where obstacle(of: accounts[place], now) == nil {
+            guard let points = dueExpiry(of: accounts[place], before: current, now) else { continue }
+            accounts[place].asked.formUnion(points)
+            texts.append(QueueText.expiring(self, accounts[place], current, now))
         }
-        for (entry, points) in expiring { index(of: entry.id).map { accounts[$0].asked.formUnion(points) } }
-        let question = Question(at: now, to: to.id, text: text + QueueText.loginEnds(to, self, now), about: week ? .week : five ? .fiveHours : .expiry)
-        self.question = question
-        return question
+        return texts.isEmpty ? nil : texts.joined(separator: " ")
     }
 
-    /// The account in use is at its own limit, and no other one can be taken. Without this line it would go on beyond the
-    /// limit without a word. It comes once for each limit, and the question stays open for when an account is free.
+    /// The account in use is at the limit for its week, and no other one can be taken. Without this line it would go on beyond the
+    /// limit without a word. It comes once for each limit.
     mutating func tellStuck(_ now: Date) -> String? {
-        guard state == .running, !isSingleSwitch, let index = index(of: inUse), next(now) == nil, let used = accounts[index].used7d,
-              let own = ownLimit(accounts[index], now)?.percent(reset: accounts[index].resetsAt, now), own < LeaveRule.limit, used >= own, accounts[index].toldAt != own else { return nil }
-        accounts[index].toldAt = own
-        return QueueText.stuck(self, accounts[index], own, now)
+        guard state == .running, !isSingleSwitch, let index = index(of: inUse), next(now) == nil, let used = accounts[index].used7d else { return nil }
+        let limit = weekLeaves(accounts[index], now)
+        guard limit < LeaveRule.limit, used >= limit, accounts[index].toldAt != limit else { return nil }
+        accounts[index].toldAt = limit
+        return QueueText.stuck(self, accounts[index], limit, now)
     }
 
-    /// The percentages of the week that are asked about, in rising order. The last one is where the account is left.
-    /// There a queue that goes on switches instead, and the limit itself is no percentage.
-    /// Without an entry they are those of an account that has no limit of its own.
-    func asksAt(_ entry: Entry?, _ now: Date) -> [Double] {
-        let last = entry.map { leave($0, now).percent } ?? rules.leaveAt
-        return Set([rules.askAt, Point.late, last]).filter { $0 <= last && $0 < LeaveRule.limit && !(rules.goOnWithoutAnswer && $0 == last) }.sorted()
+    /// The switch at the limit has failed again and again, so the account in use goes on beyond its limit. It comes once, until
+    /// a switch has worked.
+    mutating func tellFailure(_ now: Date) -> String? {
+        guard state == .running, !isSingleSwitch, let attempt, attempt.by == .queue, let error = attempt.failed, retry.keepsFailing, retry.told != true else { return nil }
+        retry.told = true
+        return QueueText.keepsFailing(self, attempt, error)
     }
 
-    /// In its last hour the quota of a week may be used up.
-    private func isWeekDue(_ entry: Entry, _ now: Date) -> Bool {
-        guard let used = entry.used7d else { return false }
-        let isLastHour = (entry.resetsAt ?? .distantFuture) <= now + LeaveRule.hour
-        // Unless the user named a limit for that hour. An earlier point says nothing any more.
-        let last = isLastHour ? ownLimit(entry, now)?.lastHour : nil
-        return asksAt(entry, now).contains { (!isLastHour || $0 == last) && $0 > entry.askedAt ?? 0 && $0 <= used }
+    /// The percentages of the week at which the user wants a reminder, in rising order. From its limit on, the account is
+    /// left, and that is told anyway.
+    func remindsAt(_ entry: Entry, _ now: Date) -> [Double] {
+        let limit = leave(entry, now).percent
+        return (limits.of(entry.id)?.reminder?.at ?? []).filter { $0 < limit }.sorted()
     }
 
-    private func isFiveHourDue(_ entry: Entry, _ now: Date) -> Bool {
-        guard let used = entry.used5h, used >= Point.late, let reset = entry.resets5hAt, reset > now + LeaveRule.hour else { return false }
-        return entry.asked5h.map { abs($0.timeIntervalSince(reset)) > Self.sameReset } ?? true
-    }
-
-    /// The points that this unused account has passed, or nil when the latest one was asked about or its quota does not expire first.
+    /// The points that this unused account has passed, or nil when the user wants no reminder of them, when the latest one
+    /// was told, or when its quota does not expire first.
     private func dueExpiry(of entry: Entry, before current: Entry, _ now: Date) -> Set<String>? {
+        guard limits.of(entry.id)?.reminder?.beforeReset == true, !isInUse(entry) else { return nil }
         guard let reset = entry.resetsAt, let other = current.resetsAt, reset + Self.sameReset < other else { return nil }
         let passed = entry.passedPoints(now)
         guard let latest = passed.last, !entry.asked.contains(latest) else { return nil }
         return Set(passed)
     }
 
-    // MARK: - Without an answer
+    // MARK: - The switch
 
     enum Due: Equatable {
         case nothing
@@ -87,7 +74,7 @@ extension Queue {
         case end(String)
     }
 
-    /// What a queue that goes on does by itself. Quota that expires is a question, never a switch.
+    /// What the queue does now. Quota that expires is a reminder, never a reason to switch.
     func due(_ list: [Account], _ now: Date) -> Due {
         guard state == .running, rules.goOnWithoutAnswer else { return .nothing }
         if let until, now >= until { return .end(overdue(until, list, now)) }

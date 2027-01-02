@@ -71,10 +71,4 @@ extension QueueText {
         }
         return "\(each.joined(separator: ", ")). Run \(logins.count == 1 ? "it" : "each") \(inTerminal)."
     }
-
-    /// With a question about going to an account whose login ends soon, or "".
-    static func loginEnds(_ entry: Queue.Entry, _ queue: Queue, _ now: Date) -> String {
-        guard let end = entry.loginEndsAt, end > now else { return "" }
-        return " Its login ends \(time(end, now: now)): \(signIn(entry.id, queue)) renews it, \(inTerminal)."
-    }
 }

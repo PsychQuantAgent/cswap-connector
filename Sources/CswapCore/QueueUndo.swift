@@ -37,12 +37,10 @@ extension Queue {
         next.once = earlier.once
         if next.accounts.map(\.id) != running.accounts.map(\.id) { next.newOrder = nil }
         guard next.current != nil else { return no(notInQueue(next)) }
-        if let to = next.question?.to, next.index(of: to) == nil { next.question = nil }
         if last.isState {
             if earlier.state == .running, let why = next.cannotGoOn(accounts) { return no(why) }
             next.state = earlier.state
             next.stopped = earlier.stopped.map { var known = $0; known.told = true; return known }
-            next.question = nil
         }
         return .success(next)
     }
@@ -52,7 +50,6 @@ extension Queue {
         var back = earlier
         // Whatever has happened to a switch from then, nothing of it is waited for now.
         back.attempt = nil
-        back.question = nil
         back.switches = Set(back.switches + recent).sorted()
         back = back.noting(accounts, now, line: nil, last: lastSwitch).queue
         if back.current == nil { return .failure(QueueRefusal(text: notInQueue(back))) }

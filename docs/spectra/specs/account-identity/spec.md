@@ -13,18 +13,18 @@ Which account is meant. Two accounts can have the same email address, for exampl
 
 ### Requirement: Accounts are told apart by their identity
 
-The program SHALL compare and store accounts by their identity: in the queue with its asked points, its question and its started switch, in the history, in the recorded percentages and what is worked out from them, in the notice to sessions, and in `switch-at`. A number SHALL NOT be stored as the identity.
+The program SHALL compare and store accounts by their identity: in the queue with the reminders that were told and its started switch, in the history, in the recorded percentages and what is worked out from them, in the notice to sessions, and in `switch-at`. A number SHALL NOT be stored as the identity.
 
 #### Scenario: Both are in the queue
 
 - **WHEN** two accounts with one email address are in the queue
-- **THEN** each has its own place, usage, resets and asked points
+- **THEN** each has its own place, usage, resets and reminders
 
 ##### Example: The team account comes next
 
 - **GIVEN** a queue of the personal account of a (in use, 85%), the team account of a (20%) and b
 - **WHEN** the queue looks
-- **THEN** it asks once, and names `a@example.com (Team)` as the next account
+- **THEN** a reminder comes once, and names `a@example.com (Team)` as the next account
 
 #### Scenario: A switch by hand between the two
 
@@ -103,9 +103,9 @@ To switch, the program SHALL find the identity in the account list that it has j
 - **WHEN** the user names 3, once and then again
 - **THEN** the first is refused and says that the numbers have changed, and the second one switches to b
 
-##### Example: A yes to a question
+##### Example: A yes to a proposal
 
-- **GIVEN** a question that offered `a@example.com (account 3)`, the team account
+- **GIVEN** a proposal that named `a@example.com (account 3)`, the team account
 - **WHEN** cswap has given it another number, and the user says yes to that name
 - **THEN** the team account is in use
 
@@ -195,7 +195,7 @@ To switch, the program SHALL find the identity in the account list that it has j
 ---
 ### Requirement: A name that is shown fits one account
 
-The question, the dialog, `queue show`, the queue tools, the notice, the reports and every command that the plugin proposes SHALL use the shown name or the number. An `organizationUuid` SHALL NOT be shown.
+The lines for the user, the dialog, `queue show`, the queue tools, the notice, the reports and every command that the plugin proposes SHALL use the shown name or the number. An `organizationUuid` SHALL NOT be shown.
 
 #### Scenario: Two plans
 
@@ -227,13 +227,13 @@ A `queue.json` that was written without `organizationUuid` SHALL take it over fr
 #### Scenario: One account has the email address
 
 - **WHEN** the next look finds one account for a stored email address
-- **THEN** the queue goes on with its order, its rules and its asked points
+- **THEN** the queue goes on with its order, its limits and the reminders that were told
 
 ##### Example: Taken over
 
-- **GIVEN** a stored queue of a and b without `organizationUuid`, in which a was asked about
+- **GIVEN** a stored queue of a and b without `organizationUuid`, in which a reminder about a was told
 - **WHEN** cswap reports both with an `organizationUuid`
-- **THEN** the queue runs, the point stays asked, and the file has both identities
+- **THEN** the queue runs, the reminder does not come again, and the file has both identities
 
 #### Scenario: Two accounts have it
 

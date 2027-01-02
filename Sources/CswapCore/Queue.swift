@@ -11,13 +11,13 @@ public struct Queue: Codable, Equatable, Sendable {
     enum State: String, Codable, Sendable { case running, paused, ended }
 
     struct Rules: Codable, Equatable, Sendable {
-        /// A 7-day usage of the account in use at which the user is asked. The others are fixed: `Queue.asksAt`.
-        var askAt = 80.0
-        /// Where a queue that goes on leaves an account, and one that waits asks for the last time: 40 to 99.9, or 100
-        /// for the limit itself. An account that has used this much is not offered.
+        /// Means nothing any more. A version before 0.11 takes a file without it for damaged.
+        private(set) var askAt = 80.0
+        /// The limit of an account that has none of its own: 40 to 99.9, or 100 for the limit itself.
+        /// An account that has used this much is not offered.
         var leaveAt = 98.0
-        /// The user allowed later switches without an answer.
-        var goOnWithoutAnswer = false
+        /// False only in a file of a version before 0.11, whose queue waited for an answer. See `Queue.switchingByItself`.
+        var goOnWithoutAnswer = true
         /// From `switch-at`: `leaveAt` was named for one switch and holds at any time, and nothing is asked.
         var exact: Bool?
 
@@ -35,12 +35,10 @@ public struct Queue: Codable, Equatable, Sendable {
         var resets5hAt: Date?
         /// False once cswap does not list the account any more.
         var known: Bool? = true
-        /// The 7-day usage at the last question about it. The percentages up to here are not asked about again.
+        /// The 7-day usage at the last reminder. The percentages up to here are not told again.
         var askedAt: Double?
-        /// The points before the end of this 7-day window that were asked about.
+        /// The points before the end of this 7-day window that were told.
         var asked: Set<String> = []
-        /// The end of the 5-hour window that was asked about.
-        var asked5h: Date?
         /// The limit of its own at which the user was told that no other account can be taken.
         var toldAt: Double?
         /// Only a new login helps. Otherwise the end of the login, when that is near.
@@ -52,16 +50,7 @@ public struct Queue: Codable, Equatable, Sendable {
         init(_ id: AccountID) { self.id = id }
 
         /// `id` was the email address alone before, and is still read as that.
-        private enum CodingKeys: String, CodingKey { case id = "email", resetsAt, used7d, used5h, resets5hAt, known, askedAt, asked, asked5h, toldAt, needsLogin, loginEndsAt, isDisabled }
-    }
-
-    struct Question: Codable, Equatable, Sendable {
-        let at: Date
-        var to: AccountID
-        let text: String
-        /// What it is about. nil in a file from before.
-        var about: About?
-        enum About: String, Codable, Sendable { case week, fiveHours, expiry }
+        private enum CodingKeys: String, CodingKey { case id = "email", resetsAt, used7d, used5h, resets5hAt, known, askedAt, asked, toldAt, needsLogin, loginEndsAt, isDisabled }
     }
 
     /// Stored before `cswap switch` runs: after a crash, the queue must know its own switch from one by hand.
@@ -77,7 +66,7 @@ public struct Queue: Codable, Equatable, Sendable {
         var failed: String?
     }
 
-    /// Something to tell the user once. Unlike a question it holds until the user does something about it.
+    /// Something to tell the user once. It holds until the user does something about it.
     struct Notice: Codable, Equatable, Sendable {
         let at: Date
         let text: String
@@ -119,7 +108,6 @@ public struct Queue: Codable, Equatable, Sendable {
     var stopped: Notice?
     /// The reset times changed, and another order would follow them.
     var newOrder: Notice?
-    var question: Question?
     /// When the user was last reminded of a login.
     var loginToldAt: Date?
     /// From `limits.json`, and stored only there.
@@ -127,7 +115,7 @@ public struct Queue: Codable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case format, revision, edition, state, once, isUnclear, until, every, rules, inUse, inUseSince, accounts, listed, readAt, lookedAt
-        case switches, attempt, retry, limitErrors, logsReadAt, stopped, newOrder, question, loginToldAt
+        case switches, attempt, retry, limitErrors, logsReadAt, stopped, newOrder, loginToldAt
     }
 
     init(_ ids: [AccountID], inUse: AccountID, now: Date) {
@@ -138,7 +126,7 @@ public struct Queue: Codable, Equatable, Sendable {
 
     /// Whether every value is one that a change can set. The code relies on that.
     var isPossible: Bool {
-        QueueChange.asks.contains(rules.askAt) && SwitchAtOptions.accepts(rules.leaveAt) && every.map(SwitchAtOptions.intervals.contains) ?? true
+        SwitchAtOptions.accepts(rules.leaveAt) && every.map(SwitchAtOptions.intervals.contains) ?? true
             && !accounts.isEmpty && Set(accounts.map(\.id)).count == accounts.count
     }
 
@@ -172,7 +160,7 @@ public struct Queue: Codable, Equatable, Sendable {
 
     // MARK: - Limits of single accounts
 
-    /// When this account is left, asked about for the last time, and not offered. The only place that says so.
+    /// When this account is left, and not offered. The only place that says so.
     /// A switch from `switch-at` keeps the percentage that was named for it.
     func leave(_ entry: Entry, _ now: Date) -> LeaveRule {
         guard !isSingleSwitch, let own = ownLimit(entry, now) else { return rules.leave }
@@ -220,7 +208,22 @@ public struct Queue: Codable, Equatable, Sendable {
     var hasOwnLimits: Bool { !isSingleSwitch && accounts.contains { entry in limitsThen(entry).map { $0.always != nil || $0.week != nil } ?? false } }
 
     /// As of the last look.
-    private func limitsThen(_ entry: Entry) -> AccountLimits.Entry? { limits.of(entry.id)?.current(entry.resetsAt, readAt ?? inUseSince) }
+    private func limitsThen(_ entry: Entry) -> AccountLimits.Entry? {
+        limits.of(entry.id)?.current(entry.resetsAt, readAt ?? inUseSince).flatMap { $0.always == nil && $0.week == nil && !$0.isSkipped ? nil : $0 }
+    }
+
+    /// A queue of a version before 0.11 that waited for answers. The user has never agreed that it switches by itself,
+    /// so it is paused until they do: `resume` asks them in a dialog.
+    var switchingByItself: Queue {
+        guard !rules.goOnWithoutAnswer else { return self }
+        var new = self
+        new.rules.goOnWithoutAnswer = true
+        if state == .running {
+            new.state = .paused
+            new.stopped = Notice(at: readAt ?? inUseSince, text: "this version switches accounts by itself at their limits, and this queue was set to ask you first")
+        }
+        return new
+    }
 
     /// Where the queue leaves the account in use by itself.
     func leavesAt(_ now: Date) -> String {

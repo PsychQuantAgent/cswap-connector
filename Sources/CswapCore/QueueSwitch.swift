@@ -2,8 +2,8 @@ import Foundation
 
 /// Everything that changes the stored queue, for the command, the MCP server, the hooks and the background look.
 ///
-/// Only `answer` and `step` switch an account: the first after the user agreed, the second when the user has set
-/// the queue to go on without an answer.
+/// Only `answer` and `step` switch an account: the first when the user named the account, the second at the limits that
+/// the user has agreed to.
 public struct QueueSwitch: Sendable {
     let store: QueueStore
     let reader: Reader
@@ -77,7 +77,7 @@ public struct QueueSwitch: Sendable {
 
     /// A program that knows no limits would switch without them, or take the job away because it cannot read the queue.
     private func refresh(_ queue: Queue) {
-        if queue.needsAgent, queue.usesLimits { agent.refresh(every: queue.every) }
+        if usesJob(queue), queue.usesLimits { agent.refresh(every: queue.every) }
     }
 
     /// Stores the queue, and a report if it has just ended. Returns nil, or why nothing is stored.
@@ -126,7 +126,7 @@ public struct QueueSwitch: Sendable {
 
     // MARK: - Switching
 
-    /// `queue switch`: the user has agreed to this switch. `account` is what they named, or what the question named.
+    /// `queue switch`: the user has agreed to this switch. `account` is what they named.
     public func answer(_ account: String) -> SwitchAtOutcome {
         store.withLock(waiting: Self.wait) { () -> SwitchAtOutcome in
             let stored: Queue
@@ -199,7 +199,7 @@ public struct QueueSwitch: Sendable {
         return (next, SwitchAtOutcome(exit: .switched, line: lines.joined(separator: "\n")))
     }
 
-    // MARK: - Without an answer
+    // MARK: - By itself
 
     /// One look that launchd starts. Returns whether the job has nothing to do any more.
     public func step() -> Bool {
@@ -323,7 +323,7 @@ extension Queue {
         guard used < LeaveRule.full else { return no("\(name) has used \(AccountsBlock.formatPercent(used))") }
         // Below that the user's own choice counts, unless the queue would undo it by itself.
         let rule = leave(entry, now)
-        guard !rules.goOnWithoutAnswer || (entry.used7d ?? 0) < rule.takesBelow && (entry.used5h ?? 0) < rule.takesFiveHoursBelow else {
+        guard (entry.used7d ?? 0) < rule.takesBelow && (entry.used5h ?? 0) < rule.takesFiveHoursBelow else {
             return no("\(name) has used \(AccountsBlock.formatPercent(used)), and the queue would leave it again by itself, because it leaves "
                 + (ownLimit(entry, now) == nil ? "an account at \(AccountsBlock.formatPercent(rules.leaveAt))" : "this account at \(AccountsBlock.formatPercent(rule.percent)) of its week and \(AccountsBlock.formatPercent(rules.leaveAt)) of its 5 hours"))
         }

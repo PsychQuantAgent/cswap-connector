@@ -34,6 +34,10 @@ final class MCPTests {
           *) echo "unexpected cswap call: $*" >&2; exit 99 ;;
         esac
         """.write(to: script, atomically: true, encoding: .utf8)
+        // Never the real launchctl: it has the job of the user's own queue.
+        let launchctl = dir.appendingPathComponent("launchctl")
+        try "#!/bin/sh\ncase \"$1\" in print) exit 113 ;; esac\n".write(to: launchctl, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: launchctl.path)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
     }
 

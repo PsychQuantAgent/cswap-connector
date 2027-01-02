@@ -72,8 +72,8 @@ struct HookPrivacyTests {
         if let process = pid_t(line.split(separator: " ")[0]) { kill(process, SIGTERM) }
     }
 
-    /// From the command to the question to the switch, with the built program and scripts named `cswap` and `claude`.
-    @Test func `The question at a break shows neither the token nor the input to other programs or files`() throws {
+    /// From the command to the reminder to the switch, with the built program and a script named `cswap`.
+    @Test func `The line at a break shows neither the token nor the input to other programs or files`() throws {
         let list = { (active: String) in queueList(active: active, [a: 85, b: 40], resets: [a: Date() + 4 * 86400, b: Date() + 5 * 86400], missing: [c]) }
         try list(a).write(to: root.appendingPathComponent("list"), atomically: true, encoding: .utf8)
         try list(b).write(to: root.appendingPathComponent("after"), atomically: true, encoding: .utf8)
@@ -87,7 +87,8 @@ struct HookPrivacyTests {
           *) exit 99 ;;
         esac
         """)
-        _ = try executable("claude", "\(record)\necho '[{\"sessionId\":\"s1\",\"status\":\"busy\"},{\"sessionId\":\"s2\",\"status\":\"busy\"}]'")
+        // Never the real launchctl.
+        _ = try executable("launchctl", "case \"$1\" in print) exit 113 ;; esac")
 
         func run(_ arguments: [String], input: String = "") throws -> String {
             let process = Process(), stdin = Pipe(), out = Pipe()
@@ -106,11 +107,15 @@ struct HookPrivacyTests {
             return String(decoding: data, as: UTF8.self)
         }
         #expect(try run(["queue", "set", a, b]).contains("After:"))
+        // It is set above what is used already, and then the account is used further.
+        #expect(try run(["queue", "remind", a, "90"]).contains("After:"))
+        try queueList(active: a, [a: 91, b: 40], resets: [a: Date() + 4 * 86400, b: Date() + 5 * 86400], missing: [c]).write(to: root.appendingPathComponent("list"), atomically: true, encoding: .utf8)
+        #expect(try run(["queue", "resume"]).contains("After:"))
         let input = #"{"session_id":"s1","background_tasks":[],"session_crons":[],"last_assistant_message":"secret-answer","prompt":"secret-prompt"}"#
         let shown = try run(["queue-ask"], input: input)
-        #expect(shown.contains("systemMessage") && shown.contains("1 other session is working"))
+        #expect(shown.contains("systemMessage") && shown.contains("has used 91% of its week"))
         #expect(try run(["queue-ask"], input: input).isEmpty)
-        #expect(try run(["pending-hint"], input: input).contains("queue switch \(b)"))
+        #expect(try run(["pending-hint"], input: input).isEmpty)
         #expect(try run(["queue", "switch", b]).hasPrefix("switched: \(b)"))
         #expect(try run(["queue", "show"]).contains("\(a) -> \(b)"))
 

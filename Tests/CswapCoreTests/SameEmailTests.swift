@@ -18,9 +18,10 @@ struct SameEmailTests {
     @Test func `Each has its own place and usage, and one can follow the other`() {
         h.used[aHome] = 85
         h.set([aHome, aTeam, b])
+        h.remind(aHome)
         #expect(h.queue?.accounts.map(\.used7d) == [85, 20, 40])
         let line = h.breakLine()
-        #expect(line?.contains("\(home) has used 85%") == true && line?.contains("Next is \(team) with 80% left") == true)
+        #expect(line?.contains("\(home) has used 85%") == true && line?.contains("the queue switches to \(team), which has 80% left") == true)
         h.pass(minutes: 11)
         #expect(h.breakLine() == nil)
         #expect(h.queue?.accounts.map(\.askedAt) == [85, nil, nil])
@@ -88,7 +89,7 @@ struct SameEmailTests {
 
     @Test func `A queue that goes on takes the right one`() {
         h.used = [aHome: 99, b: 99, aTeam: 20]
-        h.set { $0.rules.goOnWithoutAnswer = true }
+        h.set()
         #expect(!h.subject.step())
         #expect(h.numbers == [3] && h.queue?.inUse.stored == aTeam)
         #expect(h.notices.first?.why == "\(home) had used 99%")
@@ -211,13 +212,13 @@ struct SameEmailTests {
         let rows = try #require(object["accounts"] as? [[String: Any]])
         #expect(rows.map { $0["number"] as? Int } == [1, 2, 3] && rows.map { $0["plan"] as? String } == ["Max 20x", "Max 20x", "Team"])
         #expect(rows.map { $0["account"] as? String } == [home, b, team] && object["inUse"] as? String == team)
-        let agreed = QueueText.agreement(from: nil, to: h.queue.map { var queue = $0; queue.rules.goOnWithoutAnswer = true; return queue }) ?? ""
+        let agreed = QueueText.agreement(from: nil, to: h.queue) ?? ""
         #expect(agreed.contains("Order: \(home), \(b), \(team) (in use)"))
         for text in [text, json, agreed, h.hints.forNewSession() ?? ""] { #expect(!text.contains("org-") && !text.isEmpty) }
     }
 
     @Test func `The names fit into the three lines of the dialog`() {
-        h.set { $0.rules.goOnWithoutAnswer = true }
+        h.set()
         let lines = (QueueText.agreement(from: nil, to: h.queue) ?? "").split(separator: "\n", omittingEmptySubsequences: false)
         #expect(lines.count == 3 && lines.allSatisfy { $0.count <= 90 }, "\(lines)")
         #expect(lines.last == "All Claude Code sessions change with it. This holds until you change it.")
@@ -241,13 +242,10 @@ struct SameEmailTests {
         #expect(text.contains("\(team)   ") && text.contains("  not in cswap any more"))
     }
 
-    @Test func `The commands that Claude gets name the right one`() {
+    @Test func `The texts that Claude gets name the right one`() {
         h.used[aHome] = 85
         h.set([aHome, aTeam, b])
-        _ = h.breakLine()
-        #expect(h.hints.forPrompt("s1")?.contains("queue switch '\(team)'`") == true)
-        let proposal = h.hints.afterLimit(h.reader, h.clock)
-        #expect(proposal?.number == 3 && proposal?.name == team && proposal?.text.contains("queue switch '\(team)'`") == true)
+        #expect(h.hints.afterLimit(h.reader, h.clock)?.text.contains("may switch to \(team) by itself") == true)
         #expect(run("switch", team).exit == .switched)
         #expect(ProposalText.render(AccountRef(number: 3, email: a), trigger: "x").contains("cswap switch 3\nThis terminal only: cswap run 3"))
     }
@@ -281,12 +279,15 @@ struct SameEmailTests {
         h.keys = [aHome, "\(b) org-b"]
         var queue = Queue([a, b], inUse: a, now: start)
         queue.accounts[0].askedAt = 85
+        h.used[aHome] = 86
+        h.remind(a, [80])
         _ = h.store.withLock(waiting: 1, creating: true) { h.store.save(queue) }
         #expect(h.queue?.emails == [a, b])
         h.active = aHome
         h.subject.note(h.list)
         #expect(h.queue?.emails == [aHome, "\(b) org-b"] && h.queue?.inUse.stored == aHome)
         #expect(h.queue?.state == .running && h.queue?.accounts[0].askedAt == 85)
+        #expect(h.breakLine() == nil)
     }
 
     // spectra-scenario: account-identity / Two accounts have it / Which one is not known

@@ -1,7 +1,7 @@
 import Foundation
 
 /// `switch-at --background`, `--status` and `--cancel`: one switch, stored as a queue of two accounts that goes
-/// round once, goes on without an answer and asks nothing.
+/// round once, and has its own percentage.
 extension QueueSwitch {
     /// Why nothing more can be registered now, or nil. It is said before anything about the usage.
     public func registered() -> SwitchAtOutcome? {
@@ -35,7 +35,6 @@ extension QueueSwitch {
             queue.until = options.until
             queue.every = options.interval
             queue.rules.leaveAt = options.at
-            queue.rules.goOnWithoutAnswer = true
             queue.rules.exact = true
             queue.limits = (try? store.readLimits().get().accounts) ?? []
 
@@ -110,11 +109,14 @@ extension QueueSwitch {
         } ?? Self.busy
     }
 
-    /// Once per session start: the LaunchAgent of a queue that goes on is there, and starts the newest program.
+    /// Once per session start: the LaunchAgent of a running queue is there, and starts the newest program.
     public func refreshAgent() {
-        guard store.queue?.needsAgent == true else { return }
-        _ = store.withLock(waiting: 0) { if let queue = store.queue, queue.needsAgent { agent.refresh(every: queue.every) } }
+        guard let queue = store.queue, usesJob(queue) else { return }
+        _ = store.withLock(waiting: 0) { if let queue = store.queue, usesJob(queue) { agent.refresh(every: queue.every) } }
     }
+
+    /// A paused queue needs no job. One that is there moves to the newest program all the same.
+    func usesJob(_ queue: Queue) -> Bool { queue.needsAgent && (queue.state == .running || agent.isRegistered) }
 
     /// The body of `queue-step`. launchd ends this process when its job is removed, so that comes last.
     public func runStep() { if step() { agent.removeSelf() } }

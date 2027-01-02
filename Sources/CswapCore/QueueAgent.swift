@@ -1,6 +1,6 @@
 import Foundation
 
-/// The LaunchAgent that starts one short look after another, while a queue goes on without an answer.
+/// The LaunchAgent that starts one short look after another, while there is a switch queue.
 /// No process of the plugin stays, and everything is in the queue file, so a crash or a restart needs nothing here.
 public struct QueueAgent: Sendable {
     public static let defaultLabel = "com.psychquantagent.cswap-connector.queue"
@@ -43,7 +43,7 @@ public struct QueueAgent: Sendable {
     func register(every interval: TimeInterval = QueueAgent.interval) -> String? {
         guard let binary else { return "the path of this program is not known" }
         guard let cswap else { return ReaderFailure.cswapNotFound.message }
-        if let other = otherFolder { return "a queue in \(other) already goes on without an answer, and only one can" }
+        if let other = otherFolder { return "a queue in \(other) already switches by itself, and only one can" }
         guard remove() else { return Self.notStopped }
         do {
             try FileManager.default.createDirectory(at: launchAgents, withIntermediateDirectories: true)

@@ -8,6 +8,11 @@ struct RetryWait: Codable, Equatable, Sendable {
 
     private var failures = 0
     private(set) var until: Date?
+    /// The user has been told that it keeps failing.
+    var told: Bool?
+
+    /// One failure can be over a minute later.
+    var keepsFailing: Bool { failures > 1 }
 
     func blocks(_ now: Date) -> Bool { until.map { now < $0 } ?? false }
 

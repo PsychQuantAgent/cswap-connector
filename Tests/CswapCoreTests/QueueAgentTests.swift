@@ -21,16 +21,16 @@ struct QueueAgentTests {
     // spectra-scenario: account-queue / A queue in another config folder / Neither used nor removed
     @Test func `The job of another config folder is neither used nor removed`() throws {
         #expect(otherAgent().register() == nil)
+        let refused = h.subject.change(.set([a, b], once: false))
+        #expect(refused.exit == .agentFailed && refused.line == "nothing was changed: a queue in /other already switches by itself, and only one can")
+        #expect(h.queue == nil)
         h.set()
-        let refused = h.subject.change(.rules(askAt: nil, leaveAt: nil, goOn: true))
-        #expect(refused.exit == .agentFailed && refused.line == "nothing was changed: a queue in /other already goes on without an answer, and only one can")
-        #expect(h.queue?.rules.goOnWithoutAnswer == false)
         #expect(h.subject.change(.pause).exit == .switched)
         #expect(h.subject.change(.stop).exit == .switched)
         #expect(try isOthers())
         #expect(h.subject.cancel().line == "nothing is registered")
         #expect(try isOthers())
-        h.set { $0.rules.goOnWithoutAnswer = true }
+        h.set()
         h.program = "/data/versions/0.10.0/cswap-connector"
         h.subject.refreshAgent()
         #expect(try isOthers() && (plist()["ProgramArguments"] as? [String])?.first != h.program)

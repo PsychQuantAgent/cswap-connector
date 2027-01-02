@@ -44,6 +44,32 @@ public struct AccountLimit: Codable, Equatable, Sendable {
     }
 }
 
+/// When the user wants to hear about one account. It only tells, and has nothing to do with when the account is left.
+public struct AccountReminder: Codable, Equatable, Sendable {
+    /// Percentages of its week while it is in use, in rising order.
+    let at: [Double]
+    /// While it is not in use: 2 days, 1 day and 12 hours before its quota expires unused.
+    let beforeReset: Bool
+
+    init(at: [Double], beforeReset: Bool = false) {
+        self.at = Set(at).sorted()
+        self.beforeReset = beforeReset
+    }
+
+    /// Why this reminder is not possible, or nil.
+    var wrong: String? {
+        if at.isEmpty, !beforeReset { return "say when to remind: at one or more percentages, before the quota expires, or both" }
+        return at.allSatisfy { (1...99.9).contains($0) } ? nil : "a reminder must be at 1 to 99.9 percent"
+    }
+
+    /// "at 80% and 90%, and before its quota expires"
+    var text: String {
+        let steps = at.map(QueueText.percent)
+        let list = steps.count > 1 ? "at \(steps.dropLast().joined(separator: ", ")) and \(steps.last!)" : steps.first.map { "at \($0)" }
+        return [list, beforeReset ? "before its quota expires" : nil].compactMap(\.self).joined(separator: ", and ")
+    }
+}
+
 /// What the user has set for single accounts. It belongs to them and not to the queue, which can end.
 struct AccountLimits: Codable, Equatable, Sendable {
     static let currentFormat = 1
@@ -58,6 +84,8 @@ struct AccountLimits: Codable, Equatable, Sendable {
         var week: AccountLimit?
         /// Until its reset the queue does not offer it.
         var isSkipped = false
+        /// nil: nothing is said about it.
+        var reminder: AccountReminder?
         /// The weekly reset at which `week` and `isSkipped` end.
         var until: Date?
 
@@ -71,7 +99,7 @@ struct AccountLimits: Codable, Equatable, Sendable {
         func current(_ reset: Date?, _ now: Date) -> Entry? {
             var left = self
             if !isThisWeek(reset, now) { left.week = nil; left.isSkipped = false; left.until = nil }
-            return left.always == nil && left.week == nil && !left.isSkipped ? nil : left
+            return left.always == nil && left.week == nil && !left.isSkipped && left.reminder == nil ? nil : left
         }
     }
 
@@ -97,8 +125,18 @@ struct AccountLimits: Codable, Equatable, Sendable {
     var accounts: [Entry] = []
     var last: Last?
 
+    /// Also the queue from before the last change can be one that waited for answers. To go back to it is to pause.
+    var switchingByItself: AccountLimits {
+        var new = self
+        new.last = last.map { last in
+            let queue = last.queue?.switchingByItself
+            return Last(id: last.id, at: last.at, command: last.command, queue: queue, accounts: last.accounts, edition: last.edition, after: last.after, isState: last.isState || queue?.state != last.queue?.state)
+        }
+        return new
+    }
+
     var isPossible: Bool {
-        accounts.allSatisfy { entry in [entry.always, entry.week].allSatisfy { $0?.wrong == nil } && (entry.until != nil || entry.week == nil && !entry.isSkipped) }
+        accounts.allSatisfy { $0.reminder?.wrong == nil } && accounts.allSatisfy { entry in [entry.always, entry.week].allSatisfy { $0?.wrong == nil } && (entry.until != nil || entry.week == nil && !entry.isSkipped) }
             && last.map { AccountLimits(accounts: $0.accounts).isPossible && $0.queue?.isPossible != false } ?? true
     }
 }
@@ -115,7 +153,7 @@ extension [AccountLimits.Entry] {
     /// Whether the user has set the same. The name can be another one by now, and cswap can report one reset some seconds apart.
     func isSame(as other: Self) -> Bool {
         count == other.count && zip(self, other).allSatisfy { one, two in
-            one.account == two.account && one.always == two.always && one.week == two.week && one.isSkipped == two.isSkipped
+            one.account == two.account && one.always == two.always && one.week == two.week && one.isSkipped == two.isSkipped && one.reminder == two.reminder
                 && abs((one.until ?? .distantPast).timeIntervalSince(two.until ?? .distantPast)) <= Queue.sameReset
         }
     }

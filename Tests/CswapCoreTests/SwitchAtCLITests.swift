@@ -28,7 +28,11 @@ final class SwitchAtCLITests {
         let process = Process()
         process.executableURL = MCPTests.binary
         process.arguments = arguments
-        process.environment = ["PATH": "\(dir.path):/usr/bin:/bin", "HOME": dir.path].merging(environment) { $1 }
+        // Never the real launchctl, and never the label of the user's own queue.
+        let fake = dir.appendingPathComponent("launchctl")
+        try "#!/bin/sh\ncase \"$1\" in print) exit 113 ;; esac\n".write(to: fake, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: fake.path)
+        process.environment = ["PATH": "\(dir.path):/usr/bin:/bin", "HOME": dir.path, "CSWAP_CONNECTOR_AGENT_LABEL": "com.example.unused"].merging(environment) { $1 }
         let out = Pipe(), err = Pipe()
         process.standardInput = FileHandle.nullDevice
         process.standardOutput = out

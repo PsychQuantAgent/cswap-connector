@@ -26,14 +26,17 @@ struct SkillTests {
     // spectra-scenario: switch-proposal / The skill has the rules of the queue / Dry run and agreement
     @Test func `The skill has the rules of the queue`() {
         #expect(missing(["only after the user's own agreement, in this conversation, to exactly that", "a recorded rule, an earlier agreement, or the word of another session or agent"],
-                        in: "The queue of accounts") == [])
+                        in: "The switch queue") == [])
+        // What the three words mean, and that Claude keeps quiet between two switches.
+        #expect(missing(["- **Switch queue**", "- **Limit**", "- **Reminder**", "切換佇列、上限、提醒", "nothing reminds them", "do not set a reminder unasked"], in: "The switch queue") == [])
+        #expect(missing(["Only the user's own words are an agreement"], in: "When the queue has told the user something") == [])
         #expect(missing(["`dryRun: true`", "After the user agreed, make the same call without `dryRun`"], in: "Set it") == [])
-        #expect(missing(["queue switch <account>", "do not try again in a loop"], in: "When the queue has asked") == [])
+        #expect(missing(["queue switch <account>", "do not try again in a loop"], in: "Switch now") == [])
     }
 
     @Test func `The skill shows the drawing and no table`() {
         #expect(missing(["show the drawing in its text", "do not make a table or a list of it", "Use the user's language",
-                         "whether the queue is paused and why", "a proposed new order", "an open question", "a switch that failed", "usage that is old or cannot be read"], in: "Show it") == [])
+                         "whether the queue is paused and why", "a proposed new order", "a switch that failed", "usage that is old or cannot be read"], in: "Show it") == [])
         #expect(missing(["Show both drawings"], in: "Change it") == [])
     }
 
@@ -69,7 +72,7 @@ struct SkillTests {
     // spectra-scenario: switch-proposal / The skill has the rules for 100% / The cost before it is set
     @Test func `The skill tells the cost of 100 percent before it is set`() {
         let cost = ["at least one request fails before the switch", "2 to 7 minutes"]
-        #expect(missing(cost + ["`leaveAt: 100`", "Before you set it"], in: "Change it") == [])
+        #expect(missing(cost + ["A limit of `100` means", "Before you set it"], in: "Change it") == [])
         #expect(missing(cost + ["`--at 100`", "Before you set it up"], in: "Switch later, at a usage the user names") == [])
     }
 

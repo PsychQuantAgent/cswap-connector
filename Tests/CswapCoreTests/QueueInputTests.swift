@@ -18,8 +18,8 @@ struct QueueInputTests {
             #expect(change(["action": "move", "account": b, "position": place]).contains("the place must be from 1 to 3"), "\(place)")
         }
         #expect(change(["action": "move", "account": b, "position": 1e300]).contains("a whole number"))
-        #expect(change(["action": "rules", "askAt": 1e300]).contains("from 40 to 99"))
-        #expect(QueueTools.cannotAsk(input: Data(#"{"action":"rules","leaveAt":1e300}"#.utf8)).isError)
+        #expect(change(["action": "defaultLimit", "limitAt": 1e300]).contains("from 40 to 99.9"))
+        #expect(QueueTools.cannotAsk(input: Data(#"{"action":"defaultLimit","limitAt":1e300}"#.utf8)).isError)
         #expect(AccountsBlock.formatPercent(1e300).hasSuffix("%") && AccountsBlock.formatPercent(99.9) == "99.9%" && AccountsBlock.formatPercent(80) == "80%")
         #expect(h.queue?.emails == [a, b, c])
     }
@@ -27,18 +27,18 @@ struct QueueInputTests {
     // spectra-scenario: usage-mcp-tools / Wrong input / An empty value
     @Test func `A parameter without a value is refused`() {
         h.set()
-        for input: [String: Any] in [["action": "add", "account": c, "position": NSNull()], ["action": "rules", "askAt": 70, "leaveAt": NSNull()],
+        for input: [String: Any] in [["action": "add", "account": c, "position": NSNull()], ["action": "defaultLimit", "limitAt": NSNull()],
                                      ["action": "set", "accounts": [a, b], "dryRun": NSNull()]] {
             #expect(change(input).hasPrefix("error: "), "\(input)")
         }
-        #expect(h.queue?.rules.askAt == 80 && h.queue?.emails == [a, b, c])
+        #expect(h.queue?.rules.leaveAt == 98 && h.queue?.emails == [a, b, c])
     }
 
     // spectra-scenario: account-queue / A broken file / Values that no change can set
     @Test func `A file with values out of range counts as damaged`() throws {
         h.set { $0.every = 60 }
         let whole = try String(contentsOf: h.store.file, encoding: .utf8)
-        for (old, new) in [(#""askAt" : 80"#, #""askAt" : 5"#), (#""leaveAt" : 98"#, #""leaveAt" : 0"#), (#""every" : 60"#, #""every" : 0"#),
+        for (old, new) in [(#""leaveAt" : 98"#, #""leaveAt" : 0"#), (#""every" : 60"#, #""every" : 0"#),
                            ("\"email\" : \"\(c)\"", "\"email\" : \"\(b)\"")] {
             let text = whole.replacingOccurrences(of: old, with: new)
             #expect(text != whole)
@@ -96,7 +96,7 @@ struct QueueInputTests {
 
     // spectra-scenario: switch-proposal / A rate limit while the queue goes on / Not due yet
     @Test func `After a rate limit nothing is promised that is not due`() {
-        h.set { $0.rules.goOnWithoutAnswer = true }
+        h.set()
         let text = h.hints.afterLimit(h.reader, start)?.text
         #expect(text?.contains("may switch to \(b) by itself at 98%") == true && text?.contains("minutes") == false)
     }

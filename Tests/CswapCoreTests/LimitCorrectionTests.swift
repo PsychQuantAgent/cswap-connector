@@ -101,9 +101,8 @@ struct LimitCorrectionTests {
         h.set()
         for line in ["limit a 60", "limit b 40", "skip c"] { run(line) }
         h.used[a] = 61
-        #expect(looked()?.hasSuffix("It stays in use. You can name \(b) or \(c) all the same, or change a limit.") == true)
-        // A queue that goes on would leave b again by itself.
-        run("rules --go-on")
+        // The queue would leave b again by itself.
+        #expect(looked()?.hasSuffix("It stays in use. You can name \(c) all the same, or change a limit.") == true)
         #expect(h.hints.afterLimit(h.reader, h.clock)?.text.contains("If they name \(c) all the same") == true)
         #expect(h.subject.answer(b).exit == .targetUnavailable)
         h.used[c] = 100
@@ -117,7 +116,7 @@ struct LimitCorrectionTests {
 
     // spectra-scenario: account-limits / A version without limits / The job leaves itself alone
     @Test func `A look of launchd never takes its own job away`() {
-        h.set { $0.rules.goOnWithoutAnswer = true }
+        h.set()
         run("limit b 85")
         #expect(h.agent.isRegistered)
         h.program = "/data/versions/0.9.0/cswap-connector"
@@ -149,7 +148,7 @@ struct LimitCorrectionTests {
 
     // spectra-scenario: account-queue / The LaunchAgent is gone / Paused and resumed
     @Test func `A paused queue does not wait for its job`() {
-        h.set { $0.rules.goOnWithoutAnswer = true }
+        h.set()
         run("pause")
         #expect(h.agent.remove())
         #expect(!run("show").line.contains("LaunchAgent is missing"))
@@ -197,6 +196,7 @@ struct LimitCorrectionTests {
         run("stop")
         h.launchctl.bootstrapExit = 5
         #expect(register().exit == .agentFailed)
+        h.launchctl.bootstrapExit = 0
         #expect(run("undo").exit == .switched && h.queue?.emails == [a, b, c])
     }
 
@@ -223,7 +223,7 @@ struct LimitCorrectionTests {
 
     // spectra-scenario: account-limits / The dialog names the change / A yes, and the reset moves
     @Test func `A yes counts for the reset that was shown, within an hour`() throws {
-        h.set { $0.rules.goOnWithoutAnswer = true }
+        h.set()
         #expect(!isTaken(try week(monday - 3 * day), monday - day))
         #expect(isTaken(try week(monday - 1), monday + 1))
     }
@@ -234,7 +234,7 @@ struct LimitCorrectionTests {
     @Test(arguments: ["remove c", "add c", "pause"])
     func `A change that never reached the queue leaves its order`(change: String) throws {
         run(change == "add c" ? "set a b" : "set a c b")
-        run("rules --ask-at 70")
+        run("limit --default 70")
         let queue = try Data(contentsOf: h.store.file), before = h.queue
         run(change)
         try queue.write(to: h.store.file)
@@ -274,10 +274,10 @@ struct LimitCorrectionTests {
 
     // spectra-scenario: account-limits / Skipped until the reset / A wrong reset for a moment
     @Test func `A reset that is wrong for a moment does not end a skip`() throws {
-        h.set { $0.rules.goOnWithoutAnswer = true }
+        h.set()
         run("skip b")
         h.resets[b] = resetOf[b]! + 2 * hour
-        run("rules --ask-at 70")
+        run("limit --default 70")
         h.resets[b] = resetOf[b]!
         h.pass(minutes: 11)
         h.used[a] = 99
@@ -295,7 +295,7 @@ struct LimitCorrectionTests {
         #expect(!run("show").line.contains("skipped until"))
     }
 
-    @Test(arguments: ["pause", "limit c 60", "rules --ask-at 70"])
+    @Test(arguments: ["pause", "limit c 60", "limit --default 70"])
     func `The end of a week is not part of the next change`(again: String) {
         run("set a b c")
         run("limit b 100 --this-week")
@@ -304,7 +304,7 @@ struct LimitCorrectionTests {
         for id in [a, b] { h.resets[id] = resetOf[id]! + Queue.week }
         run(again)
         #expect(run("undo").exit == .switched)
-        #expect(h.queue?.state == .running && h.queue?.rules.askAt == 80 && h.queue?.limits.of(AccountID(c)) == nil)
+        #expect(h.queue?.state == .running && h.queue?.rules.leaveAt == 98 && h.queue?.limits.of(AccountID(c)) == nil)
     }
 
     @Test(arguments: ["limit b 100 --this-week", "limit b 85", "skip b"])
@@ -327,42 +327,35 @@ struct LimitCorrectionTests {
         #expect(!h.reports.hasCurrent)
     }
 
-    // MARK: - Asked and told again
-
-    // spectra-scenario: account-limits / An open question / Stored by version 0.8.0
-    @Test func `A question of an older version is asked again`() {
-        h.set()
-        h.used[a] = 81
-        #expect(looked()?.contains("Next is \(b)") == true)
-        h.store.save({ var queue = h.queue!; queue.question?.about = nil; return queue }())
-        run("skip b")
-        #expect(h.queue?.question == nil && looked()?.contains("Next is \(c)") == true && looked() == nil)
-    }
+    // MARK: - Told again
 
     // spectra-scenario: account-limits / No other account is offered / Raised and lowered again
     @Test func `The user is told again after the limit was another one`() {
         h.set()
         for line in ["limit a 60", "limit b 40", "skip c"] { run(line) }
         h.used[a] = 61
-        #expect(looked()?.contains("its own limit is 60%") == true && looked() == nil)
+        #expect(looked()?.contains("its limit is 60%") == true && looked() == nil)
         run("limit c 70")
         #expect(looked() == nil)
         run("limit a 85")
         run("limit a 60")
-        #expect(looked()?.contains("its own limit is 60%") == true && looked() == nil)
+        #expect(looked()?.contains("its limit is 60%") == true && looked() == nil)
     }
 
     @Test func `The user is told again although another account was in use when the limit changed`() {
         h.set()
         for line in ["limit a 60", "limit b 40", "skip c"] { run(line) }
         h.used[a] = 61
-        #expect(looked()?.contains("its own limit is 60%") == true)
+        #expect(looked()?.contains("its limit is 60%") == true)
         #expect(h.subject.answer(c).exit == .switched)
         run("limit a 85")
         run("limit a 60")
         h.pass(minutes: 11)
-        #expect(h.subject.answer(a).exit == .switched)
-        #expect(looked()?.contains("its own limit is 60%") == true && looked() == nil)
+        // `queue switch` refuses an account at its limit.
+        #expect(h.subject.answer(a).exit == .targetUnavailable)
+        h.active = a
+        #expect(run("resume").exit == .switched)
+        #expect(looked()?.contains("its limit is 60%") == true && looked() == nil)
     }
 
     // MARK: - What is shown
@@ -397,7 +390,6 @@ struct LimitCorrectionTests {
     @Test func `The limits that stay fit into their line`() throws {
         let emails = (1...8).map { "account.number\($0)@example.com" }
         var before = Queue(emails, inUse: emails[0], now: start)
-        before.rules.goOnWithoutAnswer = true
         before.limits = before.accounts.dropFirst().map { .init(account: $0.id, always: AccountLimit(85, lastDay: 95)) }
         var after = before
         after.limits.append(.init(account: after.accounts[0].id, always: AccountLimit(60)))

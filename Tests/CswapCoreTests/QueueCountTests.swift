@@ -113,7 +113,7 @@ struct QueueCountTests {
     @Test func `A late switch to an account that was removed pauses the queue`() {
         h.behaviour = [.timesOut]
         h.used[b] = 99
-        h.set { $0.rules.goOnWithoutAnswer = true; $0.accounts[1].used7d = 40 }
+        h.set { $0.accounts[1].used7d = 40 }
         h.used[b] = 40
         #expect(h.subject.answer(b).exit == .switchFailed)
         #expect(h.subject.change(.remove(b)).exit == .switched)
@@ -129,7 +129,7 @@ struct QueueCountTests {
 
     @Test func `Nothing is due while the account in use is not in the queue`() {
         h.used[a] = 99
-        h.set { $0.rules.goOnWithoutAnswer = true; $0.accounts.removeFirst() }
+        h.set { $0.accounts.removeFirst() }
         #expect(!h.subject.step() && h.switches.isEmpty)
     }
 
@@ -145,7 +145,7 @@ struct QueueCountTests {
     }
 
     @Test func `An end that is not stored leaves no report`() throws {
-        h.set([a, b]) { $0.once = true; $0.rules.goOnWithoutAnswer = true; $0.rules.exact = true; $0.until = start }
+        h.set([a, b]) { $0.once = true; $0.rules.exact = true; $0.until = start }
         let folder = h.store.folder.path, files = FileManager.default
         try files.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder)
         _ = h.subject.step()

@@ -7,20 +7,21 @@ public enum QueueChange: Equatable, Sendable {
     case add(String, place: Int?)
     case remove(String)
     case move(String, place: Int)
-    case rules(askAt: Double?, leaveAt: Double?, goOn: Bool?)
+    /// The limit of every account that has none of its own.
+    case defaultLimit(Double)
     /// Without a limit, the one that is there is removed. `week`: for this week only.
     case limit(String, AccountLimit?, week: Bool)
     /// Until its weekly reset the account is not offered.
     case skip(String)
+    /// Without a reminder, the one that is there is removed.
+    case remind(String, AccountReminder?)
     case undo
     case pause, resume, stop
-
-    static let asks = 40.0...99.0
 
     /// These need the usage and the resets; the others work without cswap.
     var needsAccounts: Bool {
         switch self {
-        case .set, .add, .resume, .limit, .skip, .undo: true
+        case .set, .add, .resume, .limit, .skip, .remind, .undo: true
         default: false
         }
     }
@@ -28,12 +29,10 @@ public enum QueueChange: Equatable, Sendable {
     /// These are about accounts, or bring a queue back, so they need none.
     var needsQueue: Bool {
         switch self {
-        case .set, .limit, .undo: false
+        case .set, .limit, .remind, .undo: false
         default: true
         }
     }
-
-    var isRules: Bool { if case .rules = self { true } else { false } }
 
     /// About whether the queue runs, and not about what is in it.
     var isState: Bool { [.pause, .resume, .stop].contains(self) }
@@ -46,10 +45,12 @@ public enum QueueChange: Equatable, Sendable {
         case .add(let account, let place): "add \(shellWord(account))\(place.map { " --at \($0)" } ?? "")"
         case .remove(let account): "remove \(shellWord(account))"
         case .move(let account, let place): "move \(shellWord(account)) \(place)"
-        case .rules(let askAt, let leaveAt, let goOn): "rules\(number("--ask-at", askAt))\(goOn.map { $0 ? " --go-on" : " --wait" } ?? "")\(number("--leave-at", leaveAt))"
+        case .defaultLimit(let percent): "limit\(number("--default", percent))"
         case .limit(let account, let limit, let week):
             "limit \(shellWord(account))\(limit.map { " \(number("", $0.usual).trimmingCharacters(in: .whitespaces))\(number("--last-day", $0.lastDay))\(number("--last-hour", $0.lastHour))" } ?? " --none")\(week ? " --this-week" : "")"
         case .skip(let account): "skip \(shellWord(account))"
+        case .remind(let account, let reminder):
+            "remind \(shellWord(account))\(reminder.map { $0.at.map { number("", $0).replacingOccurrences(of: "  ", with: " ") }.joined() + ($0.beforeReset ? " --before-reset" : "") } ?? " --none")"
         case .undo: "undo"
         case .pause: "pause"
         case .resume: "resume"
@@ -61,10 +62,8 @@ public enum QueueChange: Equatable, Sendable {
     /// Something that can be said about the numbers alone.
     var wrongNumber: String? {
         if case .limit(_, let limit?, _) = self { return limit.wrong }
-        guard case .rules(let askAt, let leaveAt, let goOn) = self else { return nil }
-        if askAt == nil, leaveAt == nil, goOn == nil { return "name at least one rule to change" }
-        if let askAt, !Self.asks.contains(askAt) { return "the percentage to ask at must be from 40 to 99" }
-        if let leaveAt, !SwitchAtOptions.accepts(leaveAt) { return "the percentage to leave at must be \(SwitchAtOptions.accepted) for the limit itself" }
+        if case .remind(_, let reminder?) = self { return reminder.wrong }
+        if case .defaultLimit(let percent) = self, !SwitchAtOptions.accepts(percent) { return "the default limit must be \(SwitchAtOptions.accepted) for the limit itself" }
         return nil
     }
 }
@@ -94,6 +93,7 @@ extension Queue {
             switch change {
             case .limit(let account, let limit, let week): limiting(queue, account, limit, week: week, accounts, shown, limits.accounts, now)
             case .skip(let account): skipping(queue, account, accounts, shown, limits.accounts, now)
+            case .remind(let account, let reminder): reminding(queue, account, reminder, accounts, shown, limits.accounts, now)
             case .undo where queue?.isSingleSwitch == true && queue?.state != .ended: .failure(QueueRefusal(text: waitingSwitch))
             case .undo: limits.last.map { last in
                     let areBack = last.accounts.current(accounts, queue, now) == limits.accounts.current(accounts, queue, now)
@@ -106,21 +106,20 @@ extension Queue {
             var new = $0
             new.queue?.edition = UUID()
             new.queue?.limits = new.limits
-            new.queue?.askAgain(after: queue, now)
-            if change == .undo || new.limits != limits.accounts || change.isRules { new.queue?.dropQuestion(now) }
+            new.queue?.tellAgain(after: queue, now)
             return new
         }
     }
 
-    /// When the account in use is left at a lower percentage than before, and was asked about above it already, it would
-    /// never be asked about there. And what was told about the percentage from before says nothing about another one.
-    private mutating func askAgain(after before: Queue?, _ now: Date) {
+    /// What was told about the percentage from before says nothing about another one. And what has passed already is no news
+    /// for the user who changes a reminder now, or takes such a change back.
+    private mutating func tellAgain(after before: Queue?, _ now: Date) {
         guard let before else { return }
         for index in accounts.indices {
             guard let old = before.index(of: accounts[index].id).map({ before.accounts[$0] }) else { continue }
             let percent = leave(accounts[index], now).percent, earlier = before.leave(old, now).percent
             if percent != earlier { accounts[index].toldAt = nil }
-            if percent < earlier, isInUse(accounts[index]), let asked = accounts[index].askedAt, asked >= percent { accounts[index].askedAt = nil }
+            if limits.of(old.id)?.reminder != before.limits.of(old.id)?.reminder { accounts[index].passOver(now) }
         }
     }
 
@@ -178,19 +177,23 @@ extension Queue {
         return .success(ChangedQueue(queue: queue, limits: limits.replacing(id, with: entry), change: .skip(id.stored)))
     }
 
-    /// An open question about an account that is not offered any more would still be answered with a switch to it.
-    /// The user is asked again, with another account.
-    private mutating func dropQuestion(_ now: Date) {
-        guard let question, let index = index(of: question.to), obstacle(of: accounts[index], now) != nil else { return }
-        self.question = nil
-        guard let index = self.index(of: inUse) else { return }
-        switch question.about {
-        case .week: accounts[index].askedAt = nil
-        case .fiveHours: accounts[index].asked5h = nil
-        case .expiry: break
-        // Version 0.8.0 did not store it. One question too many is better than none.
-        case nil: (accounts[index].askedAt, accounts[index].asked5h) = (nil, nil)
+    private static func reminding(_ queue: Queue?, _ text: String, _ reminder: AccountReminder?, _ accounts: [Account], _ shown: AccountNames?, _ limits: [AccountLimits.Entry], _ now: Date) -> Result<ChangedQueue, QueueRefusal> {
+        func no(_ text: String) -> Result<ChangedQueue, QueueRefusal> { .failure(QueueRefusal(text: text)) }
+        let id: AccountID, names = AccountNames(accounts)
+        switch names.find(text, as: "the account", shown: shown) {
+        case .failure(let error): return no(error.message)
+        case .success(let found): id = found
         }
+        let name = names.name(id), reset = accounts.one(id)?.weeklyReset(now) ?? undoable(queue)?.reset(of: id)
+        var entry = limits.of(id)?.current(reset, now) ?? AccountLimits.Entry(account: id)
+        guard reminder != nil || entry.reminder != nil else { return no("\(name) has no reminder") }
+        (entry.name, entry.reminder) = (name, reminder)
+        var notes: [String] = []
+        if let queue = undoable(queue), let highest = reminder?.at.max() {
+            let limit = (entry.week ?? entry.always)?.usual ?? queue.rules.leaveAt
+            if highest >= limit, limit < LeaveRule.limit { notes.append("A reminder at \(QueueText.percent(limit)) or more comes only while the limit of \(name) is higher, because the queue leaves it at \(QueueText.percent(limit)).") }
+        }
+        return .success(ChangedQueue(queue: queue, limits: limits.replacing(id, with: entry.current(reset, now)), notes: notes, change: .remind(id.stored, reminder)))
     }
 
     private static func changed(_ queue: Queue?, _ change: QueueChange, _ accounts: [Account], _ shown: AccountNames?, _ recent: [Date], _ now: Date) -> Result<ChangedQueue, QueueRefusal> {
@@ -211,7 +214,7 @@ extension Queue {
         }
         var notes: [String] = [], identified = change
         switch change {
-        case .set, .stop, .limit, .skip, .undo: break
+        case .set, .stop, .limit, .skip, .remind, .undo: break
         case .add(let text, let place):
             let id: AccountID
             switch AccountNames(accounts).find(text, as: "the account", shown: shown) {
@@ -236,7 +239,6 @@ extension Queue {
             guard next.accounts.count > 2 else { return no("a queue needs two accounts; `queue stop` ends it") }
             next.accounts.remove(at: index)
             next.newOrder = nil
-            if next.question?.to == id { next.question = nil }
             identified = .remove(id.stored)
         case .move(let text, let new):
             let index: Int
@@ -248,19 +250,17 @@ extension Queue {
             identified = .move(next.accounts[index].id.stored, place: new)
             next.accounts.insert(next.accounts.remove(at: index), at: new - 1)
             next.newOrder = nil
-        case .rules(let askAt, let leaveAt, let goOn):
-            next.setRules(askAt: askAt, leaveAt: leaveAt, goOn: goOn)
-            if goOn == true { notes.append(QueueText.goesOn(next)) }
+        case .defaultLimit(let percent): next.rules.leaveAt = percent
         case .pause:
             guard next.state == .running else { return .success(ChangedQueue(queue: next, limits: [], notes: ["It is paused already."], change: change)) }
             next.state = .paused
             next.stopped = Notice(at: now, text: "the user paused it", told: true)
-            next.question = nil
         case .resume:
             guard next.state == .paused else { return .success(ChangedQueue(queue: next, limits: [], notes: ["It is running already."], change: change)) }
             if let why = next.cannotGoOn(accounts) { return no(why) }
             next.state = .running
             next.stopped = nil
+            notes.append(QueueText.goesOn(next))
         }
         return .success(ChangedQueue(queue: next, limits: [], notes: notes, change: identified))
     }
@@ -298,16 +298,9 @@ extension Queue {
             // The switches before count too: they are what gets accounts flagged.
             next.switches = Set((old?.switches ?? []) + recent).sorted()
         }
-        if let to = next.question?.to, next.index(of: to) == nil { next.question = nil }
         var notes = next.togetherNotes()
-        if next.state == .paused { notes.append("The queue is still paused; to go on, \(QueueText.howTo("resume", "`queue resume`", next)).") }
+        if next.state == .paused { notes.append("The queue is still paused; to go on, \(QueueText.howTo("resume", "`queue resume`", next)).") } else { notes.append(QueueText.goesOn(next)) }
         return .success(ChangedQueue(queue: next, limits: [], notes: notes, change: .set(ids.map(\.stored), once: once)))
-    }
-
-    private mutating func setRules(askAt: Double?, leaveAt: Double?, goOn: Bool?) {
-        if let askAt { rules.askAt = askAt }
-        if let leaveAt { rules.leaveAt = leaveAt }
-        if let goOn { rules.goOnWithoutAnswer = goOn }
     }
 
     private func togetherNotes(with id: AccountID? = nil) -> [String] {
@@ -322,5 +315,10 @@ extension Queue.Entry {
         let account = accounts.one(id)
         read(account, now)
         resetsAt = account?.weeklyReset(now)
+        // The user sees its use when it comes into the queue. So stopping and setting a queue tells nothing twice.
+        passOver(now)
     }
+
+    /// Only what it reaches from now on is told.
+    mutating func passOver(_ now: Date) { (askedAt, asked) = (used7d ?? askedAt, Set(passedPoints(now))) }
 }

@@ -62,19 +62,20 @@ public enum QueueTools {
     public static let changeName = "cswap_queue_change"
 
     public static let showDescription = """
-        Show the user's queue of accounts: the order, which one is in use, what is used, when each resets (local time), which comes next, an open question, \
-        whether it is paused and why, the rules and the last switches. Use it whenever the user asks about the queue, the order of the accounts or what comes next, \
+        Show the user's queue of accounts: the order, which one is in use, what is used, when each resets (local time), which comes next, \
+        whether it is paused and why, the limits, the reminders and the last switches. Use it whenever the user asks about the queue, the order of the accounts or what comes next, \
         and show them the text. Changes no setting and switches nothing.
         """
     public static let changeDescription = """
-        Change the user's queue of accounts. Only for a change that the user asked for in this conversation; call it with dryRun first when the user has not seen \
+        Change the user's switch queue: at the limit of the account in use it switches to the next one by itself. Only for a change that the user asked for in this conversation; call it with dryRun first when the user has not seen \
         the result yet. Actions: set (accounts in order, the account in use must be one of them; also to accept a new order; once: true for a queue that ends at its last account), \
         add (account, optional position; without one its reset gives the place), remove (account), move (account, position), limit (account, limitAt, lastDayAt, lastHourAt, onlyThisWeek, noLimit: how much of its week one account may be used), \
-        skip (account: leave it out until its weekly reset; it keeps its place. For \"not this time\", and when it is not clear, use this and not remove), rules (askAt, leaveAt, goOnWithoutAnswer), \
-        undo (take back the last change, also a pause, resume or stop), pause, resume, stop. When a change lets a queue switch without asking, or brings another account, order or limit into one that does, a dialog asks the user first; when they say no, do not try it another way. The answer has the queue before and after: show both to the user. No action switches an account.
+        skip (account: leave it out until its weekly reset; it keeps its place. For \"not this time\", and when it is not clear, use this and not remove), defaultLimit (limitAt: the limit of every account without one of its own), \
+        remind (account, remindAt, remindBeforeReset, noReminder: a reminder on one account. It only tells the user something, and the switch comes at the limit all the same. Without one nothing is said, so set it only when the user asks for it), \
+        undo (take back the last change, also a pause, resume or stop), pause, resume, stop. A dialog asks the user before a queue is set up or goes on, and before another account, order or limit comes into a running one; when they say no, do not try it another way. The answer has the queue before and after: show both to the user. No action switches an account.
         """
 
-    private static let actions = ["set", "add", "remove", "move", "limit", "skip", "rules", "undo", "pause", "resume", "stop"]
+    private static let actions = ["set", "add", "remove", "move", "limit", "defaultLimit", "remind", "skip", "undo", "pause", "resume", "stop"]
 
     /// The input schema of the change tool.
     public static var changeSchema: [String: Any] {
@@ -85,16 +86,16 @@ public enum QueueTools {
                 "action": ["type": "string", "enum": actions, "description": "What to do."] as [String: Any],
                 "accounts": ["type": "array", "items": ["type": "string"], "description": "For set: the accounts in the order of use, each by its number in cswap, its alias or its email address. An email address that two accounts have is refused; use the number then."] as [String: Any],
                 "once": property("boolean", "For set: drop each account when it is left, and end at the last one."),
-                "account": property("string", "For add, remove, move, limit and skip: the number in cswap, the alias or the email address."),
+                "account": property("string", "For add, remove, move, limit, remind and skip: the number in cswap, the alias or the email address."),
                 "position": property("integer", "For add and move: the place in the list, from 1."),
-                "limitAt": property("number", "For limit: how much of its week this account may be used, 10 to 99.9, or 100 for the limit itself. The queue then leaves it, asks about it for the last time and stops offering it there, and not at leaveAt. Only a percentage that the user named."),
+                "limitAt": property("number", "For limit: how much of its week this account may be used, 10 to 99.9, or 100 for the limit itself. The queue then leaves it there, and does not offer it from there on. For defaultLimit: the same for every account without a limit of its own, 40 to 99.9, or 100 (98 when nobody has set it). Only a percentage that the user named."),
                 "lastDayAt": property("number", "For limit: the same for the last 24 hours before its weekly reset (default: limitAt)."),
                 "lastHourAt": property("number", "For limit: the same for the last hour before its weekly reset (default 100)."),
                 "onlyThisWeek": property("boolean", "For limit: only until the next weekly reset of the account; then the lasting limit holds again."),
                 "noLimit": property("boolean", "For limit: true removes the limit. With onlyThisWeek it removes the one for this week, and a skip."),
-                "askAt": property("number", "For rules: a percentage of the week, 40 to 99, at which the user is asked (default 80). It also asks at 95 and at leaveAt, once each, and never above leaveAt. For an account with a limit of its own, that limit counts in place of leaveAt."),
-                "leaveAt": property("number", "For rules: where an account is left, 40 to 99.9, or 100 for the limit itself (default 98). A queue that goes on without an answer switches there; one that waits asks there for the last time, but not at 100. An account that has used this much is not offered."),
-                "goOnWithoutAnswer": property("boolean", "For rules. true only when the user said this clearly in this conversation, because later switches are then made without asking them. The user confirms it in a dialog. false: every switch needs an answer."),
+                "remindAt": ["type": "array", "items": ["type": "number"], "description": "For remind: percentages of its week, 1 to 99.9, at which the user is told once while this account is in use. Only ones that the user named."] as [String: Any],
+                "remindBeforeReset": property("boolean", "For remind: also tell 2 days, 1 day and 12 hours before its quota expires, while another account is in use."),
+                "noReminder": property("boolean", "For remind: true removes the reminder."),
                 "dryRun": property("boolean", "For every action but pause, resume and stop: show the result and store nothing."),
             ] as [String: Any],
         ]
@@ -141,10 +142,13 @@ public enum QueueTools {
         "The user can set it with the command `\(change.command)`; the cswap-switch skill says how to run it. Tell them so, and do not run it unless they then ask you to."
     }
 
+    private static let noRules = "a queue has no rules any more: it switches by itself at the limits. leaveAt is now the action defaultLimit with limitAt, askAt is a reminder for one account, the action remind with remindAt, and goOnWithoutAnswer is gone"
+
     /// Strict, because a parameter that is ignored would look like one that was carried out.
     static func parse(_ input: Data) -> Result<(QueueChange, dryRun: Bool), SwitchAtArgumentError> {
         func no(_ message: String) -> Result<(QueueChange, dryRun: Bool), SwitchAtArgumentError> { .failure(SwitchAtArgumentError(message: message)) }
         guard let values = (try? JSONSerialization.jsonObject(with: input)) as? [String: Any] else { return no("the input must be an object") }
+        if values["action"] as? String == "rules" { return no(noRules) }
         guard let action = values["action"] as? String, actions.contains(action) else { return no("action must be one of \(actions.joined(separator: ", "))") }
         let allowed: [String] = switch action {
         case "set": ["accounts", "once", "dryRun"]
@@ -152,7 +156,8 @@ public enum QueueTools {
         case "remove", "skip": ["account", "dryRun"]
         case "limit": ["account", "limitAt", "lastDayAt", "lastHourAt", "onlyThisWeek", "noLimit", "dryRun"]
         case "undo": ["dryRun"]
-        case "rules": ["askAt", "leaveAt", "goOnWithoutAnswer", "dryRun"]
+        case "defaultLimit": ["limitAt", "dryRun"]
+        case "remind": ["account", "remindAt", "remindBeforeReset", "noReminder", "dryRun"]
         default: []
         }
         if let other = values.keys.filter({ $0 != "action" && !allowed.contains($0) }).min() { return no("\(other) does not belong to the action \(action)") }
@@ -172,14 +177,15 @@ public enum QueueTools {
         let position = value("position", "a whole number from 1") { isBoolean($0) ? nil : $0 as? Int }
         let accounts = value("accounts", "a list of texts, each a number of cswap, an alias or an email address") { $0 as? [String] }
         let once = boolean("once") ?? false, dryRun = boolean("dryRun") ?? false
-        let rules = QueueChange.rules(askAt: number("askAt"), leaveAt: number("leaveAt"), goOn: boolean("goOnWithoutAnswer"))
+        let remindAt = value("remindAt", "a list of numbers") { raw in (raw as? [Any]).flatMap { all in all.contains(where: isBoolean) ? nil : raw as? [Double] } }
+        let beforeReset = boolean("remindBeforeReset") ?? false, noReminder = boolean("noReminder") ?? false
         let limitAt = number("limitAt"), lastDay = number("lastDayAt"), lastHour = number("lastHourAt")
         let week = boolean("onlyThisWeek") ?? false, noLimit = boolean("noLimit") ?? false
         if let wrong { return no(wrong) }
 
         switch action {
         case "set": return accounts.map { .success((.set($0, once: once), dryRun)) } ?? no("set needs accounts, the list in the order of use")
-        case "rules": return .success((rules, dryRun))
+        case "defaultLimit": return limitAt.map { .success((.defaultLimit($0), dryRun)) } ?? no("defaultLimit needs limitAt, a percentage")
         case "undo": return .success((.undo, dryRun))
         case "pause": return .success((.pause, false))
         case "resume": return .success((.resume, false))
@@ -191,6 +197,9 @@ public enum QueueTools {
         case "add": return .success((.add(account, place: position), dryRun))
         case "remove": return .success((.remove(account), dryRun))
         case "skip": return .success((.skip(account), dryRun))
+        case "remind":
+            guard !noReminder || remindAt == nil && !beforeReset else { return no("remind needs either when to remind or noReminder: true") }
+            return .success((.remind(account, noReminder ? nil : AccountReminder(at: remindAt ?? [], beforeReset: beforeReset)), dryRun))
         case "limit":
             guard noLimit != (limitAt != nil), !noLimit || lastDay == nil && lastHour == nil else { return no("limit needs either limitAt, a percentage, or noLimit: true") }
             return .success((.limit(account, limitAt.map { AccountLimit($0, lastDay: lastDay, lastHour: lastHour) }, week: week), dryRun))

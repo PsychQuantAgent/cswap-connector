@@ -35,7 +35,6 @@ extension QueueWorld {
     func something() {
         if isNew, chance(60) {
             change(.set(h.keys.shuffled(using: &random), once: chance(20)))
-            change(.rules(askAt: nil, leaveAt: nil, goOn: chance(70)))
             return
         }
         switch Int.random(in: 0..<100, using: &random) {
@@ -47,7 +46,7 @@ extension QueueWorld {
             look {
                 let line = h.breakLine()
                 note("a break: \(line ?? "nothing")")
-                line.map(asked)
+                line.map(told)
             }
         case ..<76: hand()
         case ..<82: dialog()
@@ -180,7 +179,8 @@ extension QueueWorld {
         case 3..<5: .add(pick(h.keys), place: chance(50) ? 1 : nil)
         case 5: .remove(pick(h.keys))
         case 6..<8: .move(pick(h.keys), place: Int.random(in: 1...3, using: &random))
-        case 8..<13: .rules(askAt: nil, leaveAt: pick([60, 90, 98, 100]), goOn: chance(85))
+        case 8..<11: .defaultLimit(pick([60, 90, 98, 100]))
+        case 11..<13: .remind(pick(h.keys), pick([nil, AccountReminder(at: [50, 80]), AccountReminder(at: [], beforeReset: true), AccountReminder(at: [70], beforeReset: true)]))
         case 13: .pause
         case 14: .stop
         case 15..<18: .limit(pick(h.keys), pick(Self.someLimits), week: chance(30))
@@ -220,10 +220,14 @@ extension QueueWorld {
     /// `limits.json` is written with every change that `undo` can take back.
     var undoable: Data? { try? Data(contentsOf: h.store.limitsFile) }
 
+    /// One that goes round once can end during the change, when that sees its last switch.
+    func hadEnded(_ text: String) -> Bool { text.contains("Before:\nQueue: ended") }
+
     @discardableResult
     func change(_ change: QueueChange) -> Bool {
         note("\(change)")
-        let wasNew = isNew, last = undoable, outcome = h.subject.change(change)
+        // `pause` does not read cswap, so it does not see that one that goes round once has ended.
+        let isNewNow = change == .pause ? h.queue.map { $0.state == .ended } ?? true : isNew, last = undoable, outcome = h.subject.change(change), wasNew = isNewNow || hadEnded(outcome.line)
         if outcome == QueueSwitch.busy { fail("it has waited for its own lock") }
         // What was not stored is no change, although the program was not stopped at once.
         guard outcome.exit == .switched, saved == nil else { return false }
@@ -240,8 +244,7 @@ extension QueueWorld {
         case .set(let accounts, _):
             members = Set(accounts)
             left = isNew ? [:] : left.filter { members.contains($0.key) }
-            // One that goes round once can end during the change, when that sees its last switch.
-            if isNew || goesOn && h.queue?.rules.goOnWithoutAnswer == false { goesOn = false; isPaused = false; hold() }
+            if isNew { goesOn = true; isPaused = false; hold() }
         case .add(let account, _):
             members.insert(account)
             left[account] = nil
@@ -249,7 +252,7 @@ extension QueueWorld {
             members.remove(account)
             left[account] = nil
         case .move: break
-        case .rules(_, _, let goOn): goesOn = goOn ?? goesOn
+        case .defaultLimit, .remind: break
         case .limit(let account, let limit, let week):
             var own = limits[account] ?? Limits()
             if week { (own.week, own.isSkipped, own.until) = (limit, limit != nil && thisWeek(account)?.isSkipped == true, h.queue?.limits.of(AccountID(stored: account))?.until ?? h.resets[account] ?? nil) } else { own.always = limit }
@@ -297,19 +300,21 @@ extension QueueWorld {
 
     /// The tool asks, something happens or not, and the user says yes.
     func dialog() {
-        let action = pick([["action": "resume"], ["action": "rules", "goOnWithoutAnswer": true], ["action": "rules", "leaveAt": 60.0],
+        let action = pick([["action": "resume"], ["action": "defaultLimit", "limitAt": 60.0],
                            ["action": "set", "accounts": h.keys.shuffled(using: &random)], ["action": "add", "account": pick(h.keys)],
                            ["action": "limit", "account": pick(h.keys), "limitAt": 85.0], ["action": "undo"], ["action": "undo"]] as [[String: Any]])
         let input = Data(jsonString(action).utf8), stops = stopsAfter, change = try! QueueTools.parse(input).get().0
+        var ended = false
         func isDone(_ step: ToolStep) -> Bool {
             guard case .done(let output) = step else { return false }
+            ended = hadEnded(output.texts[0])
             return !output.isError && output.texts[0].contains("After:") && saved == nil
         }
         stopsAfter = nil
         note("the tool asks about \(jsonString(action))")
         let wasNew = isNew, last = undoable, first = QueueTools.change(h.subject, input: input)
         guard case .ask(let asked) = first else {
-            if isDone(first) { changed(change, isNew: wasNew, isUndoable: undoable != last) }
+            if isDone(first) { changed(change, isNew: wasNew || ended, isUndoable: undoable != last) }
             return
         }
         let seen = (changes: changes, active: h.active)
@@ -320,6 +325,6 @@ extension QueueWorld {
         guard isDone(QueueTools.change(h.subject, input: input, answer: DialogAnswer(.yes, to: asked))) else { return }
         if seen.changes != changes, !(wasNew && isNewNow) { fail("a yes was used for a queue that the user has changed since") }
         if h.readable, seen.active != h.active { fail("a yes was used although another account is in use") }
-        changed(change, isNew: isNewNow, isUndoable: undoable != lastNow)
+        changed(change, isNew: isNewNow || ended, isUndoable: undoable != lastNow)
     }
 }

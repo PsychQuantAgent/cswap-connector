@@ -23,26 +23,24 @@ extension Queue {
         if let every { return every }
         guard let current else { return LookTimes.far }
         guard let used7d = current.used7d else { return LookTimes.unknown }
-        let leave = leave(current, now), leaves = rules.goOnWithoutAnswer
-        // In its last hour the week may be used up, unless the account has a limit for that hour. Only that one is asked about.
-        let isLastHour = isLastHour(current, now), lastHour = ownLimit(current, now)?.lastHour
-        let asks = isSingleSwitch ? [] : asksAt(current, now).filter { !isLastHour || $0 == lastHour }
-        var distances = Self.distances(used7d, asks: asks, leaves: leaves ? weekLeaves(current, now) : nil)
+        let leave = leave(current, now)
+        var distances = Self.distances(used7d, reminders: isSingleSwitch ? [] : remindsAt(current, now), leaves: weekLeaves(current, now))
         if let used5h = current.used5h, let reset = current.resets5hAt, reset > now + LeaveRule.hour {
-            distances += Self.distances(used5h, asks: isSingleSwitch ? [] : [Point.late], leaves: leaves ? leave.fiveHours ?? leave.percent : nil)
+            distances += Self.distances(used5h, leaves: leave.fiveHours ?? leave.percent)
         }
         return LookTimes.wait(distances.min())
     }
 
     /// To each percentage that is still to come. Where the account is left, it is 0 until it has been left.
-    private static func distances(_ used: Double, asks: [Double], leaves: Double?) -> [Double] {
-        asks.filter { $0 > used }.map { $0 - used } + (leaves.map { [max(0, $0 - used)] } ?? [])
+    private static func distances(_ used: Double, reminders: [Double] = [], leaves: Double) -> [Double] {
+        reminders.filter { $0 > used }.map { $0 - used } + [max(0, leaves - used)]
     }
 
     private func isLastHour(_ current: Entry, _ now: Date) -> Bool { current.resetsAt.map { $0 <= now + LeaveRule.hour } ?? false }
 
-    /// The percentage of the week at which a queue that goes on leaves the account.
-    private func weekLeaves(_ current: Entry, _ now: Date) -> Double {
+    /// The percentage of the week at which the account is left. In its last hour the week may be used up, unless the account
+    /// has a limit for that hour.
+    func weekLeaves(_ current: Entry, _ now: Date) -> Double {
         let leave = leave(current, now)
         return isLastHour(current, now) && !leave.exact ? LeaveRule.limit : leave.percent
     }
