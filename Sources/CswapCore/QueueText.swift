@@ -80,6 +80,10 @@ enum QueueText {
         "\(queue.name(entry.id)) has used \(percent(entry.used7d ?? 0)) of its week\(ownLimit(limit)). \(noOther(queue, now)) It stays in use. You can \(byName(queue, now).map { "name \($0) all the same, or " } ?? "")change a limit."
     }
 
+    static func keepsFailing(_ queue: Queue, _ attempt: Queue.Attempt, _ error: String) -> String {
+        "The switch from \(queue.name(attempt.from)) to \(queue.name(attempt.to)) has failed more than once, and is tried again at most every 10 minutes: \(error). Until then \(queue.name(attempt.from)) stays in use."
+    }
+
     /// The accounts that are not offered and can still be named, or nil.
     static func byName(_ queue: Queue, _ now: Date) -> String? {
         let names = queue.canBeNamed(now).map { queue.name($0.id) }

@@ -72,7 +72,7 @@ public struct QueueAskHook: Sendable {
             line = untold == next.stopped ? .notice(.pause, at: untold.at, QueueText.paused(untold.text, next)) : .notice(.order, at: untold.at, QueueText.whichOrder(untold.text, next))
             next.markTold()
         } else {
-            line = (next.tellStuck(time) ?? next.remind(time) ?? next.remindOfLogins(time)).map { .said($0) }
+            line = (next.tellStuck(time) ?? next.tellFailure(time) ?? next.remind(time) ?? next.remindOfLogins(time)).map { .said($0) }
         }
         let error = queue.commit(next, before: stored)
         // The stored usage can ask for an earlier one.

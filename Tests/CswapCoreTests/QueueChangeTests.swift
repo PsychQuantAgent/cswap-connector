@@ -161,8 +161,11 @@ struct QueueChangeTests {
 
     @Test func `A reminder that cannot come says so`() {
         h.set()
-        #expect(run("remind a 80 99").line.contains("A reminder at 98% or more does not come, because the queue leaves \(a) at 98%."))
-        #expect(!run("remind a 80").line.contains("does not come"))
+        #expect(run("remind a 80 99").line.contains("A reminder at 98% or more comes only while the limit of \(a) is higher, because the queue leaves it at 98%."))
+        #expect(!run("remind a 80").line.contains("comes only while"))
+        run("limit a 85 --last-day 95")
+        h.resets[a] = start + 20 * 3600
+        #expect(run("remind a 90").line.contains("A reminder at 85% or more comes only while"))
     }
 
     // spectra-scenario: account-reminders / A reminder that is not possible / Refused reminders

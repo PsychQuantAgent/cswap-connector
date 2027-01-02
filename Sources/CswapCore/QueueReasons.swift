@@ -17,8 +17,9 @@ extension Queue {
         let current = accounts[index]
         if let used = current.used7d, remindsAt(current, now).contains(where: { $0 > current.askedAt ?? 0 && $0 <= used }) {
             accounts[index].askedAt = used
-            // At its limit it is left now, or no other account is offered, and that is told anyway.
-            if used < leave(current, now).percent { texts.append(QueueText.used(self, current, now)) }
+            // At its limit it is left now. When that is not possible, `tellStuck` or `tellFailure` says so.
+            let limit = weekLeaves(current, now)
+            if used < limit || limit >= LeaveRule.limit { texts.append(QueueText.used(self, current, now)) }
         }
         for place in accounts.indices where obstacle(of: accounts[place], now) == nil {
             guard let points = dueExpiry(of: accounts[place], before: current, now) else { continue }
@@ -36,6 +37,14 @@ extension Queue {
         guard limit < LeaveRule.limit, used >= limit, accounts[index].toldAt != limit else { return nil }
         accounts[index].toldAt = limit
         return QueueText.stuck(self, accounts[index], limit, now)
+    }
+
+    /// The switch at the limit has failed again and again, so the account in use goes on beyond its limit. It comes once, until
+    /// a switch has worked.
+    mutating func tellFailure(_ now: Date) -> String? {
+        guard state == .running, !isSingleSwitch, let attempt, attempt.by == .queue, let error = attempt.failed, retry.keepsFailing, retry.told != true else { return nil }
+        retry.told = true
+        return QueueText.keepsFailing(self, attempt, error)
     }
 
     /// The percentages of the week at which the user wants a reminder, in rising order. From its limit on, the account is

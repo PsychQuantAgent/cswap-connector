@@ -156,6 +156,23 @@ struct QueueStepTests {
         #expect(h.switches.isEmpty)
     }
 
+    // spectra-scenario: account-reminders / The switch keeps failing / Told after the second failure
+    @Test func `A switch that keeps failing is told once`() {
+        h.used[a] = 98.5
+        goingOn()
+        h.behaviour = Array(repeating: .fails, count: 50)
+        _ = h.subject.step()
+        #expect(h.switches.count == 1 && h.breakLine() == nil, "one failure can be over a minute later")
+        for _ in 1...6 { h.pass(minutes: 2); _ = h.subject.step() }
+        let line = h.breakLine()
+        #expect(line?.contains("The switch from \(a) to \(b) has failed more than once") == true && line?.contains("Keychain locked") == true, "\(line ?? "")")
+        for _ in 1...6 { h.pass(minutes: 11); _ = h.subject.step(); #expect(h.breakLine() == nil) }
+        h.behaviour = []
+        h.pass(minutes: 11)
+        _ = h.subject.step()
+        #expect(h.active == b && h.queue?.retry.told == nil)
+    }
+
     @Test func `A session start brings no job for a queue that is paused`() {
         h.set { $0.stop("x", start) }
         h.subject.refreshAgent()

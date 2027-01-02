@@ -226,7 +226,8 @@ extension QueueWorld {
     @discardableResult
     func change(_ change: QueueChange) -> Bool {
         note("\(change)")
-        let isNewNow = isNew, last = undoable, outcome = h.subject.change(change), wasNew = isNewNow || hadEnded(outcome.line)
+        // `pause` does not read cswap, so it does not see that one that goes round once has ended.
+        let isNewNow = change == .pause ? h.queue.map { $0.state == .ended } ?? true : isNew, last = undoable, outcome = h.subject.change(change), wasNew = isNewNow || hadEnded(outcome.line)
         if outcome == QueueSwitch.busy { fail("it has waited for its own lock") }
         // What was not stored is no change, although the program was not stopped at once.
         guard outcome.exit == .switched, saved == nil else { return false }

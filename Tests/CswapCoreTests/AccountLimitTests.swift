@@ -409,6 +409,28 @@ struct AccountLimitTests {
         #expect((looked()?.contains("No other account") == true) == isAlone && looked() == nil)
     }
 
+    @Test func `In the last hour a reminder comes also above the default limit`() {
+        h.resets[a] = start + 110 * 60
+        h.used[a] = 85
+        h.set()
+        h.remind(a, [90])
+        h.clock = start + 65 * 60
+        h.used[a] = 98.5
+        #expect(looked()?.contains("has used 98.5% of its week") == true)
+    }
+
+    @Test func `A reminder does not come again when the use was unknown while it was changed`() {
+        h.used[a] = 81
+        h.set()
+        h.remind(a, [80])
+        _ = h.breakLine()
+        h.used[a] = .some(nil)
+        #expect(looked() == nil)
+        run("remind a 80 90")
+        h.used[a] = 82
+        #expect(looked() == nil)
+    }
+
     // spectra-scenario: account-reminders / Up to the limit in silence / Told all the same
     @Test(arguments: ["login", "by hand", "no account", "reset"])
     func `What needs the user is told without a reminder`(why: String) {

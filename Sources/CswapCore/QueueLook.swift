@@ -129,6 +129,7 @@ extension Queue {
         inUse = id
         inUseSince = since
         attempt = nil
+        retry.told = nil
         limitErrors = LimitErrors()
         logsReadAt = nil
     }
@@ -226,7 +227,7 @@ extension Queue {
         // After a read that failed, the wait begins now, whatever the old usage would say.
         guard isFresh(now), let readAt else { return now + Self.lookEvery }
         var copy = self
-        return copy.remind(now) != nil || copy.tellStuck(now) != nil || copy.remindOfLogins(now) != nil ? now : readAt + lookWait(now)
+        return copy.remind(now) != nil || copy.tellStuck(now) != nil || copy.tellFailure(now) != nil || copy.remindOfLogins(now) != nil ? now : readAt + lookWait(now)
     }
 
     /// Whether the stored usage still counts for a reminder.

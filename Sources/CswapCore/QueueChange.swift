@@ -189,9 +189,9 @@ extension Queue {
         guard reminder != nil || entry.reminder != nil else { return no("\(name) has no reminder") }
         (entry.name, entry.reminder) = (name, reminder)
         var notes: [String] = []
-        if let queue, let index = queue.index(of: id), let highest = reminder?.at.max() {
-            let limit = queue.leave(queue.accounts[index], now).percent
-            if highest >= limit { notes.append("A reminder at \(QueueText.percent(limit)) or more does not come, because the queue leaves \(name) at \(QueueText.percent(limit)).") }
+        if let queue = undoable(queue), let highest = reminder?.at.max() {
+            let limit = (entry.week ?? entry.always)?.usual ?? queue.rules.leaveAt
+            if highest >= limit, limit < LeaveRule.limit { notes.append("A reminder at \(QueueText.percent(limit)) or more comes only while the limit of \(name) is higher, because the queue leaves it at \(QueueText.percent(limit)).") }
         }
         return .success(ChangedQueue(queue: queue, limits: limits.replacing(id, with: entry.current(reset, now)), notes: notes, change: .remind(id.stored, reminder)))
     }
@@ -320,5 +320,5 @@ extension Queue.Entry {
     }
 
     /// Only what it reaches from now on is told.
-    mutating func passOver(_ now: Date) { (askedAt, asked) = (used7d, Set(passedPoints(now))) }
+    mutating func passOver(_ now: Date) { (askedAt, asked) = (used7d ?? askedAt, Set(passedPoints(now))) }
 }

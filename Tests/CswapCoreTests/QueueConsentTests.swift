@@ -24,6 +24,14 @@ struct QueueConsentTests {
         h.set { $0.stop("x", start); $0.stopped?.told = true; $0.rules.leaveAt = leaveAt }
     }
 
+    @Test func `A yes to a new queue does not count when another account is in use by then`() throws {
+        let input: [String: Any] = ["action": "set", "accounts": [a, b, c]]
+        let asked = try #require(asked(input))
+        h.active = b
+        guard case .done(let output) = change(input, DialogAnswer(.yes, to: asked)) else { return #expect(Bool(false)) }
+        #expect(output.isError && output.texts[0].contains("the queue changed while the dialog was open") && h.queue == nil)
+    }
+
     @Test func `A paused queue that comes back after a stop needs no dialog, because it stays paused`() {
         h.set()
         #expect(h.subject.change(.pause).exit == .switched && h.subject.change(.stop).exit == .switched)
