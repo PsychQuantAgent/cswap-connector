@@ -9,7 +9,7 @@
   "plugins": [
     {
       "name": "cswap-connector",
-      "version": "0.10.1",
+      "version": "0.11.0",
       "description": "Shows claude-swap (cswap) account usage to Claude at session start and proposes account switches. Keeps a switch queue, which goes to the next account by itself at the limits that the user agreed to, and reminds only of what the user wants to hear. Requires cswap.",
       "author": {
         "name": "Che Cheng"
