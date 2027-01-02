@@ -77,7 +77,7 @@ struct SmallPlanTests {
         case "model": h.models = [c: 100]
         case "queue":
             h.used[c] = 65
-            #expect(h.subject.run(["set", a, c]).exit == .switched && h.subject.run(["rules", "--leave-at", "60"]).exit == .switched && h.subject.run(["pause"]).exit == .switched)
+            #expect(h.subject.run(["set", a, c]).exit == .switched && h.subject.run(["limit", "--default", "60"]).exit == .switched && h.subject.run(["pause"]).exit == .switched)
         default: h.used[c] = 60; #expect(h.subject.run(["limit", c, "60"]).exit == .switched)
         }
         let (text, notice) = afterLimit()
@@ -175,7 +175,7 @@ struct SmallPlanTests {
         h.plans[b] = "Team"
         h.set()
         let text = afterLimit().text
-        #expect(text.contains("Next in the queue is \(b)") && text.contains("queue switch \(b)") && !text.contains("small"), "\(text)")
+        #expect(text.contains("may switch to \(b) by itself") && !text.contains("small"), "\(text)")
     }
 
     // spectra-scenario: switch-proposal / cswap would take a small plan / The user keeps the small one back

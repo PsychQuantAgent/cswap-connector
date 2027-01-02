@@ -4,15 +4,22 @@ A Claude Code plugin that connects to [claude-swap](https://github.com/realiti4/
 
 - **At session start**, Claude sees which account is active and how much 5-hour, weekly and per-model quota each account has left, with reset times, and an estimate of when the active account runs out.
 - **Mid-session**, Claude can re-check through three read-only MCP tools: `cswap_usage`, `cswap_switch_preview`, and `cswap_settings`, which shows cswap's own auto-switch settings, such as its thresholds, and which accounts are disabled. `cswap_settings` came with 0.8.0.
-- **When you use several accounts in turn**, a queue keeps their order. It asks you when it is time to switch, and you can see and change it at any time through MCP or a command.
+- **When you use several accounts in turn**, a switch queue keeps their order and switches to the next one by itself at the limit that you set. You can see and change it at any time through MCP or a command.
+- **When you want to hear about it earlier**, a reminder on an account tells you when it has used so much of its week. Without one, the plugin says nothing about percentages.
 - **After a rate-limit failure**, you get one desktop notification per session, and Claude proposes the next account of the queue on your next message. Without a queue it is the account that cswap's own strategy would choose, if there is one. When that account has a small plan (Pro, Team or Free), one with a larger plan is proposed instead: a small one is soon used up, and then the next switch follows. If there is a reason against every larger one, for example that it is full, resets within an hour or has used up Fable, the small one is proposed with these reasons.
 - **When you ask for it**, Claude can set up one switch in advance: "when this account reaches 99%, switch to b@example.com". After such a switch or one of the queue, running sessions learn about it, and sessions that the old account's limit stopped go on.
 
-An account is switched only after you agreed: by an answer to the question, by a switch that you set up in advance, or by a queue that you set to go on without an answer. No hook and no MCP tool switches. The plugin never changes a setting of cswap. Spending another account's quota is your decision.
+An account is switched only after you agreed: to a switch queue with its order and limits, to a switch that you set up in advance, or to one switch that you asked for. No hook and no MCP tool switches. The plugin never changes a setting of cswap. Spending another account's quota is your decision.
 
-### The queue of accounts
+### The switch queue
 
-The queue is a list of accounts that you use in turn. Tell Claude which accounts belong to it, or use the command:
+| Word | Meaning |
+|---|---|
+| **Switch queue** | A list of accounts that you use in turn. At the limit of the account in use, it switches to the next one by itself |
+| **Limit** | How much of its week an account may be used. The queue switches there. An account without one of its own has the default limit, 98%. The default limit belongs to the queue, and a new queue begins with 98% again |
+| **Reminder** | A tag on one account, such as "at 80%". It tells you something once and changes nothing: the switch still comes at the limit. An account without this tag reminds you of nothing |
+
+Tell Claude which accounts belong to the queue, or use the command:
 
 ```
 cswap-connector queue show
@@ -20,8 +27,9 @@ cswap-connector queue set a@example.com b@example.com c@example.com [--once] [--
 cswap-connector queue add <account> [--at <place>] | remove <account> | move <account> <place>
 cswap-connector queue limit <account> <pct> [--last-day <pct>] [--last-hour <pct>] [--this-week]
 cswap-connector queue limit <account> --none [--this-week]
+cswap-connector queue limit --default <pct>
+cswap-connector queue remind <account> [<pct> ...] [--before-reset] | --none
 cswap-connector queue skip <account>
-cswap-connector queue rules [--ask-at <pct>] [--leave-at <pct>] [--go-on | --wait]
 cswap-connector queue switch <account>
 cswap-connector queue undo
 cswap-connector queue pause | resume | stop
@@ -55,27 +63,31 @@ The bar is the week of the account: `█` is used, `░` may still be used, `┊
 cswap-connector queue limit b@example.com 85 --last-day 95
 ```
 
-This account is then left at its limit and not at 98% (`--leave-at`), and the queue asks about it there for the last time. It is not offered at its limit, or when less than 10% may still be used, and is offered again when the limit rises. Without `--last-hour` it may be used up in the last hour, because what is left then is lost. `100` means the limit itself, as explained below for `--leave-at 100`. The limit is for the week; for the 5-hour window `--leave-at` holds. `--this-week` ends at the weekly reset of the account, which cswap has to report. Limits stay when the queue ends. When the account in use is at its own limit and no other account is offered, you are told once, with the reasons; it stays in use, and the question comes when an account is offered again.
+This account is then left at its limit and not at the default one (98%, or what `queue limit --default` set). It is not offered at its limit, or when less than 10% may still be used, and is offered again when the limit rises. Without `--last-hour` it may be used up in the last hour, because what is left then is lost. `100` means the limit itself, as explained below. The limit is for the week; for the 5-hour window the default limit holds. `--this-week` ends at the weekly reset of the account, which cswap has to report. Limits stay when the queue ends. When the account in use is at its own limit and no other account is offered, you are told once, with the reasons; it stays in use, and the queue switches when an account is offered again.
 
 **Not this time.** `queue skip <account>` leaves an account out until its weekly reset. It keeps its place and its limits. `queue limit <account> --none --this-week` ends the skip.
 
-**Undo.** `queue undo` takes back the last change of the order, the rules, a limit or a skip, and the last `pause`, `resume` or `stop`. A second one brings the change back. It never switches an account, and it never brings a cancelled `switch-at` back.
+**Undo.** `queue undo` takes back the last change of the order, a limit, a reminder or a skip, and the last `pause`, `resume` or `stop`. A second one brings the change back. It never switches an account, and it never brings a cancelled `switch-at` back.
 
-**It asks, and you decide.** When Claude has finished an answer and nothing is running in the background, one line can appear:
+**It switches by itself.** At the limit of the account in use, the queue switches to the next account, for all sessions of this Mac. Nobody confirms these switches, so you agree once, before: when Claude sets up or resumes a queue, Claude Code asks you in a dialog with the order and the limits, and only your yes there counts, for one hour. It asks again before Claude adds an account, changes the order, or changes a limit. The command asks nothing, because whoever runs it has decided.
+
+A limit of `100` means that the limit was really reached, not that 100% is shown: the account shows at least 99%, and Claude Code's session logs hold the error of a request that the limit stopped. For all of this, macOS starts a short look every minute, which ends by itself, and at once when it is too early to read cswap again. It exists only while there is a queue.
+
+**Reminders.** Without a reminder the queue says nothing about percentages. With one, a line can appear when Claude has finished an answer and nothing is running in the background:
 
 ```
-cswap queue: a@example.com has used 81% of its week, which resets Fri 14:00. Next is b@example.com with 60% left, which expires Sat 14:00. 2 other sessions are working. Switch now? Without an answer the account stays.
+cswap-connector queue remind a@example.com 80 90
 ```
 
-Answer with your next prompt. The line does not make Claude go on. It comes once on the whole Mac for each of these reasons:
+```
+cswap queue: a@example.com has used 81% of its week, which resets Fri 14:00. At 98% the queue switches to b@example.com, which has 60% left.
+```
 
-| Reason | When |
-|---|---|
-| The week of the account in use | at 80% (`--ask-at`), at 95% and at 98% (`--leave-at`), and never above `--leave-at`; a limit of the account itself takes the place of `--leave-at`; not in the last hour before its reset, because what is left then is lost, unless the account has a limit for that hour |
-| Its 5 hours | at 95%, when they reset in more than 1 hour |
-| Quota of another account that expires before that of the account in use | 2 days, 1 day and 12 hours before its reset. When the queue has just switched away from an account, the points that have already passed do not come again; the later ones do |
+It comes once on the whole Mac for each percentage, while this account is in use. What has passed already when you set it does not come. A reminder at or above the limit never comes, because the queue has left the account by then. With `--before-reset` you are also told 2 days, 1 day and 12 hours before the quota of this account expires, while another one is in use and this one resets first. You need not answer a reminder, and Claude does not go on because of it. Reminders belong to the account, like limits, and stay when the queue ends.
 
-A reset alone is never a reason. An account is offered only with at least 10% of its week left, and not in the last hour before its reset. An account at its 5-hour limit is passed over until that window has reset. So is one that has used 98% (`--leave-at`) or more of either window, because it would be left again at once. When you name such an account yourself, `queue switch` takes it below 99%, unless the queue goes on without an answer: then it would leave it again by itself.
+**What you are always told,** also without a reminder, because you have to do something: an account has to be signed in again, the queue has paused and why, the account in use is at its limit and no other one is offered, or the resets have changed and the queue proposes a new order.
+
+**Which accounts are offered.** An account is offered only with at least 10% of its week left, and not in the last hour before its reset. An account at its 5-hour limit is passed over until that window has reset. So is one that has used the default limit (98%) or more of either window, because it would be left again at once. `queue switch` refuses such an account too.
 
 **An account that has to be signed in again** keeps its place and is passed over. At a break, one line names all such accounts of the queue, in its order, and those whose login ends within 3 days:
 
@@ -85,27 +97,26 @@ cswap queue: b@example.com has to be signed in again before its turn (`cswap log
 
 It comes every 12 hours when one of them would be next, otherwise once a day, and stops when the login is there. Nobody but you can sign in: the plugin only reads what `cswap list` says about the login. The accounts block at the start of a session says it for every account, also without a queue.
 
-**Without an answer** nothing is switched, unless you set the queue to go on (`--go-on`). When Claude is to set this, Claude Code asks you in a dialog with the order and the percentage, and only your yes there counts, for one hour. It asks again when Claude is to resume such a queue, add an account, change the order, lower the percentage or change a limit. Then it switches by itself at 98%, at `--leave-at`, or at the account's own limit, and does not ask at that point. `--leave-at 100` means that the limit was really reached, not that 100% is shown: the account shows at least 99%, and Claude Code's session logs hold the error of a request that the limit stopped; no question comes at 100%. For all of this, macOS starts a short look every minute, which ends by itself, and at once when it is too early to read cswap again. It exists only while the queue goes on.
+**cswap is read more often near a percentage that matters:** every 10 minutes while the account in use is more than 15 points below the next one, every 2 minutes from there, and every minute from 5 points before it. Those are the percentages of its reminders, and the limit at which the queue leaves it. More often shows nothing new, because cswap keeps each reading for at least a minute.
 
-**cswap is read more often near a percentage that matters:** every 10 minutes while the account in use is more than 15 points below the next one, every 2 minutes from there, and every minute from 5 points before it. Those are the percentages at which the queue asks, and the one at which it leaves the account by itself. More often shows nothing new, because cswap keeps each reading for at least a minute.
-
-**Switches are kept rare,** because frequent switching can get accounts flagged. There are at least 3 minutes between two switches, counted from the moment cswap reported the switch. After 3 switches within an hour the queue pauses and asks, and until the hour is over it does so again after each further switch. A failed switch is tried again after 1, 2, 5 and then every 10 minutes. A switch of which it is not known whether it worked counts too, from its start. If you switch by hand, or a `switch-at` in a terminal does, the queue pauses and tells you which; it never switches back. A switch that cswap reported as done is the queue's own, however late the queue sees it, also after a sleep of the Mac. When nobody knows whether a switch worked and its target is in use more than 10 minutes after its start, the queue pauses and says so. It also pauses when the account in use is not in the queue. The switches of the last hour, also those of `switch-at`, count for a new queue after `queue stop`.
+**Switches are kept rare,** because frequent switching can get accounts flagged. There are at least 3 minutes between two switches, counted from the moment cswap reported the switch. After 3 switches within an hour the queue pauses and tells you, and until the hour is over it does so again after each further switch. A failed switch is tried again after 1, 2, 5 and then every 10 minutes. A switch of which it is not known whether it worked counts too, from its start. If you switch by hand, or a `switch-at` in a terminal does, the queue pauses and tells you which; it never switches back. A switch that cswap reported as done is the queue's own, however late the queue sees it, also after a sleep of the Mac. When nobody knows whether a switch worked and its target is in use more than 10 minutes after its start, the queue pauses and says so. It also pauses when the account in use is not in the queue. The switches of the last hour, also those of `switch-at`, count for a new queue after `queue stop`.
 
 - `--once` makes a queue that goes round once: each account is dropped when it is left, and the queue ends at its last account.
-- `queue set` on a queue that exists changes the order and keeps the rules. `--dry-run` shows the result and stores nothing.
+- `queue set` on a queue that exists changes the order and keeps the limits and reminders. `--dry-run` shows the result and stores nothing.
 - The queue is stored in `~/.claude/.cswap/queue.json`, and its switches in `history.jsonl` beside it. `limits.json` has the limits and what `undo` needs (`CLAUDE_CONFIG_DIR` moves all three). Only you can read them. If `queue.json` or `limits.json` cannot be read, the queue pauses and nothing is switched.
-- Sessions that are still open with version 0.8.0 do not know limits. When an account of the queue has one or is skipped, such a session cannot use the queue, says so when you ask it about the queue, and switches nothing. The questions come in the sessions with the newer version.
-- There is one queue at a time, and no `switch-at --background` beside it. With several Claude config folders, only one of them can have a queue that goes on without an answer.
+- Sessions that are still open with version 0.8.0 do not know limits. When an account of the queue has one or is skipped, such a session cannot use the queue, says so when you ask it about the queue, and switches nothing.
+- There is one queue at a time, and no `switch-at --background` beside it. With several Claude config folders, only one of them can have a switch queue.
+- Until 0.10 a queue could wait for your answer before each switch. Such a queue is paused after the update and tells you so once. When you let it go on, it switches by itself. `queue rules` is gone: `--leave-at` is now `queue limit --default`, `--ask-at` is a reminder, and `--go-on` and `--wait` have no successor.
 - When the numbers of the accounts in cswap have changed since the queue was shown, a number is refused once, so that it does not mean another account than you thought. This holds for `switch-at` too.
 
 Everything except the switch itself is also possible through the MCP server:
 
 | Tool | |
 |---|---|
-| `cswap_queue` | shows the queue: the order, whose turn it is, what is used, resets in your local time, the next account, an open question, the rules, the last switches. It answers from what was read in the last 5 minutes, and says when that was; when cswap does not answer, it shows the last known usage |
-| `cswap_queue_change` | `set`, `add`, `remove`, `move`, `limit`, `skip`, `rules`, `undo`, `pause`, `resume`, `stop`; shows the queue before and after. A change that lets the queue switch without asking, or gives such a queue another account, order or limit, needs your yes in a dialog. The yes counts only for what the dialog showed: if the queue has changed meanwhile, nothing is changed |
+| `cswap_queue` | shows the queue: the order, whose turn it is, what is used, resets in your local time, the next account, the limits, the reminders, the last switches. It answers from what was read in the last 5 minutes, and says when that was; when cswap does not answer, it shows the last known usage |
+| `cswap_queue_change` | `set`, `add`, `remove`, `move`, `limit`, `defaultLimit`, `remind`, `skip`, `undo`, `pause`, `resume`, `stop`; shows the queue before and after. Setting up or resuming a queue, or giving a running one another account, order or limit, needs your yes in a dialog. The yes counts only for what the dialog showed: if the queue has changed meanwhile, nothing is changed |
 
-Claude can also keep your own rules for later queues, such as "always ask me at 70%":
+Claude can also keep your own rules for later queues, such as "always remind me at 70%":
 
 ```
 cswap-connector plan-rules --add <text>
@@ -130,7 +141,7 @@ cswap-connector switch-at --status | --cancel
 - The switch affects all Claude Code sessions on the machine.
 - Without `--interval` it reads cswap every 10 minutes while the account is more than 15 points below `--at`, every 2 minutes from there, and every minute from 5 points before it.
 - Claude sets it up only when you name the target account and the threshold, and uses `--background`: a LaunchAgent starts a short look every minute, or every `--interval` seconds, also after the session closes and after a restart, and it is removed when the switch was made. Inside, it is a queue of two accounts that goes round once and asks nothing, so only one can run at a time, and none beside a queue.
-- Ask Claude for its status, or to cancel it. Cancel it, and stop a queue that goes on, before you uninstall the plugin, because uninstalling deletes the binary they run.
+- Ask Claude for its status, or to cancel it. Cancel it, and stop a queue, before you uninstall the plugin, because uninstalling deletes the binary they run.
 - When it has ended, the next Claude Code session start tells Claude once, in a report that starts with `cswap switch report:`.
 - The exit code and the last line say what happened; `cswap-connector switch-at --help` lists the codes.
 
@@ -184,18 +195,18 @@ claude plugin install cswap-connector@cswap-connector
 
 On first use the plugin downloads its signed, notarized binary from this repo's GitHub Release for the installed version and checks it against the published SHA-256.
 
-After an update, open Claude Code sessions keep the version they started with, and new sessions use the new one. Each version has its own program, so they do not get in each other's way. A queue that goes on, or a switch in advance, uses the newest version. A switch or plan that 0.7.0 or older registered stays with that version until it ends; `switch-at --status` and `--cancel` still reach it, also when only its job in launchd is left, and no queue can be set before. A version that was not used for 14 days, is not registered and does not run is removed. (Versions up to 0.6.0 shared one file in `bin/` of the plugin data directory. Newer ones leave it alone, because old sessions and registrations may still use it.)
+After an update, open Claude Code sessions keep the version they started with, and new sessions use the new one. Each version has its own program, so they do not get in each other's way. A queue, or a switch in advance, uses the newest version. A switch or plan that 0.7.0 or older registered stays with that version until it ends; `switch-at --status` and `--cancel` still reach it, also when only its job in launchd is left, and no queue can be set before. A version that was not used for 14 days, is not registered and does not run is removed. (Versions up to 0.6.0 shared one file in `bin/` of the plugin data directory. Newer ones leave it alone, because old sessions and registrations may still use it.)
 
 ## What it does and does not touch
 
-- The hooks and the MCP server run only `cswap list --json`, `cswap auto --once --dry-run --json` and, for `cswap_settings`, `cswap config list --json`. None of them changes cswap's state. For the question of the queue, a hook also runs `claude agents --json` to count the sessions that are working.
+- The hooks and the MCP server run only `cswap list --json`, `cswap auto --once --dry-run --json` and, for `cswap_settings`, `cswap config list --json`. None of them changes cswap's state.
 - At the end of an answer, a hook looks at the queue. Without a queue, or before the next look is due (1 to 10 minutes after the last one), it starts no program.
 - For the estimate, it reads Claude Code's session logs (`~/.claude/projects`, or under `CLAUDE_CONFIG_DIR`) in a short background process that a session start, `cswap_usage` or `switch-at --status` starts. The first read covers 48 hours; later ones only what was added. It keeps times and numbers: use per minute, how far each file was read, hashes of request ids, and the percentages of the active account with its email address and the id of its organization, which tells two accounts with one address apart. It never stores, prints or sends prompts, replies, tool output, project names or paths.
-- A switch in advance, or a queue that goes on, reads the same logs for limit errors, only while the account in use shows at least 99% and only the limit itself counts: first back to when the account was taken or the switch was set up, then only what was added. It keeps the reset times that the errors name, and nothing else.
-- `switch-at`, `queue switch` and the background look of a queue that goes on also run `cswap switch <number> --json`, with the number from the list that they have just read, and check afterwards that the right account is active. No hook and no MCP tool does.
+- A switch in advance, or a queue, reads the same logs for limit errors, only while the account in use shows at least 99% and only the limit itself counts: first back to when the account was taken or the switch was set up, then only what was added. It keeps the reset times that the errors name, and nothing else.
+- `switch-at`, `queue switch` and the background look of a queue also run `cswap switch <number> --json`, with the number from the list that they have just read, and check afterwards that the right account is active. No hook and no MCP tool does.
 - After a switch, a stopped session gets one message through its own inbox socket on this Mac, from a process that its own hook started. No other session gets a message.
 - Every failure (cswap missing, an error, a 5-second timeout, an unsupported version) produces at most one line and never blocks a session. `switch-at` is not a hook: it retries failed reads and reports its outcome in its exit code.
-- Writes the queue and its history to `~/.claude/.cswap`, and everything else under the plugin data directory: the downloaded binary of each version in use (`versions/`), the data for the estimate (`usage-*`, up to 8 days), a report of how a switch in advance or a queue ended (deleted when shown), which session showed the question of the queue (`queue-shown`, deleted with the next prompt), your recorded rules (`plan-rules.json`), a short-lived proposal file per session that is deleted when delivered or after 30 minutes, the notice of the last switch with one empty file per session or agent that has seen it (`switch-notice`), and one small file per session that a limit has stopped (`stopped`), with the time and the reset and nothing of the conversation. For `switch-at --background` and a queue that goes on it writes one LaunchAgent, `~/Library/LaunchAgents/com.psychquantagent.cswap-connector.queue.plist`, and removes it when it is no longer needed.
+- Writes the queue and its history to `~/.claude/.cswap`, and everything else under the plugin data directory: the downloaded binary of each version in use (`versions/`), the data for the estimate (`usage-*`, up to 8 days), a report of how a switch in advance or a queue ended (deleted when shown), which session showed a notice of the queue (`queue-shown`, deleted with the next prompt), your recorded rules (`plan-rules.json`), a short-lived proposal file per session that is deleted when delivered or after 30 minutes, the notice of the last switch with one empty file per session or agent that has seen it (`switch-notice`), and one small file per session that a limit has stopped (`stopped`), with the time and the reset and nothing of the conversation. For `switch-at --background` and a queue it writes one LaunchAgent, `~/Library/LaunchAgents/com.psychquantagent.cswap-connector.queue.plist`, and removes it when it is no longer needed.
 - Sends nothing over the network itself, apart from downloading its own binary; cswap does its usual usage queries.
 
 ## Development

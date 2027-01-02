@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import CswapCore
 
-/// Claude cannot let the queue go on by itself: the user confirms it in a dialog of the client.
+/// Claude cannot let the queue switch by itself: the user agrees to it in a dialog of the client.
 struct QueueConsentTests {
     let h = QueueHarness()
 
@@ -17,16 +17,22 @@ struct QueueConsentTests {
 
     func question(_ input: [String: Any]) -> String? { asked(input)?.text }
 
-    let goOn: [String: Any] = ["action": "rules", "goOnWithoutAnswer": true]
+    let resume: [String: Any] = ["action": "resume"]
+
+    /// A queue that the user has to let go on.
+    func paused(_ leaveAt: Double = 98) {
+        h.set { $0.stop("x", start); $0.stopped?.told = true; $0.rules.leaveAt = leaveAt }
+    }
 
     @Test func `The dialog has the order, the account in use and the percentage, and nothing is stored yet`() throws {
-        h.set()
+        paused()
         let before = h.queue
-        let text = try #require(question(goOn))
-        #expect(text.contains("without asking you") && text.contains("\nOrder: \(a) (in use), \(b), \(c)\n") && text.contains("at 98%?"))
+        let text = try #require(question(resume))
+        #expect(text.contains("switch by itself") && text.contains("\nOrder: \(a) (in use), \(b), \(c)\n") && text.contains("at 98%?"))
         #expect(!text.contains("% left"), "a new reading must not make the answer invalid")
         #expect(h.queue == before && !h.agent.isRegistered)
-        #expect(question(goOn.merging(["leaveAt": 100]) { $1 })?.contains("at the limit?") == true)
+        paused(100)
+        #expect(question(resume)?.contains("at the limit?") == true)
     }
 
     /// Claude Code shows three lines of a dialog and cuts each at the width of the window.
@@ -34,11 +40,10 @@ struct QueueConsentTests {
         for count in 2...6 {
             let emails = (0..<count).map { "account\($0)@example.com" }
             var queue = Queue(emails, inUse: emails[0], now: start)
-            queue.rules.goOnWithoutAnswer = true
             for leaveAt in [98.0, 100] {
                 queue.rules.leaveAt = leaveAt
                 let lines = try #require(QueueText.agreement(from: nil, to: queue)).split(separator: "\n", omittingEmptySubsequences: false)
-                #expect(lines.count == 3 && lines.allSatisfy { !$0.isEmpty } && lines[0].count <= 76)
+                #expect(lines.count == 3 && lines.allSatisfy { !$0.isEmpty } && lines[0].count <= 45, "a phone shows about 45 characters")
                 #expect(emails.allSatisfy { lines[1...].joined().contains($0) })
                 #expect(lines.allSatisfy { $0.count <= 90 })
             }
@@ -46,62 +51,62 @@ struct QueueConsentTests {
     }
 
     @Test func `Only a yes to this text stores it`() throws {
-        h.set()
-        let asked = try #require(asked(goOn))
+        paused()
+        let asked = try #require(asked(resume))
         for answer in [DialogAnswer(.no, to: asked), DialogAnswer(.closed, to: asked), DialogAnswer(.yes, about: "something else")] {
-            guard case .done(let output) = change(goOn, answer) else { Issue.record("asked again"); continue }
+            guard case .done(let output) = change(resume, answer) else { Issue.record("asked again"); continue }
             #expect(output.texts[0].contains("nothing was changed"))
-            #expect(h.queue?.rules.goOnWithoutAnswer == false && !h.agent.isRegistered)
+            #expect(h.queue?.state == .paused && !h.agent.isRegistered)
         }
-        guard case .done(let output) = change(goOn, DialogAnswer(.yes, to: asked)) else { return #expect(Bool(false)) }
-        #expect(!output.isError && output.texts[0].contains("switches accounts without asking"))
-        #expect(h.queue?.rules.goOnWithoutAnswer == true && h.agent.isRegistered)
+        guard case .done(let output) = change(resume, DialogAnswer(.yes, to: asked)) else { return #expect(Bool(false)) }
+        #expect(!output.isError && output.texts[0].contains("switches accounts by itself"))
+        #expect(h.queue?.state == .running && h.agent.isRegistered)
     }
 
     // spectra-scenario: usage-mcp-tools / The queue changes while the dialog is open / Another order in between
     @Test func `Another order than the one in the dialog is not agreed to`() throws {
-        h.set()
-        let asked = try #require(asked(goOn))
+        paused()
+        let asked = try #require(asked(resume))
         #expect(h.subject.change(.move(c, place: 2)).exit == .switched)
-        guard case .done(let output) = change(goOn, DialogAnswer(.yes, to: asked)) else { return #expect(Bool(false)) }
+        guard case .done(let output) = change(resume, DialogAnswer(.yes, to: asked)) else { return #expect(Bool(false)) }
         #expect(output.isError && output.texts[0].contains("while the dialog was open"))
-        #expect(h.queue?.emails == [a, c, b] && h.queue?.rules.goOnWithoutAnswer == false)
+        #expect(h.queue?.emails == [a, c, b] && h.queue?.state == .paused)
     }
 
     @Test func `A new reading while the dialog is open does not matter`() throws {
-        h.set()
-        let asked = try #require(asked(goOn))
+        paused()
+        let asked = try #require(asked(resume))
         h.used[a] = 61
         h.pass(minutes: 3)
         h.subject.note(h.list)
-        guard case .done(let output) = change(goOn, DialogAnswer(.yes, to: asked)) else { return #expect(Bool(false)) }
-        #expect(!output.isError && h.queue?.rules.goOnWithoutAnswer == true)
+        guard case .done(let output) = change(resume, DialogAnswer(.yes, to: asked)) else { return #expect(Bool(false)) }
+        #expect(!output.isError && h.queue?.state == .running)
     }
 
     // spectra-scenario: usage-mcp-tools / A lower percentage / From 98 to 90
     @Test func `A lower percentage is asked about, a higher one is not`() {
-        h.set { $0.rules.goOnWithoutAnswer = true }
+        h.set()
         #expect(h.agent.register() == nil)
-        #expect(question(["action": "rules", "leaveAt": 90])?.contains("90%") == true)
-        #expect(question(["action": "rules", "leaveAt": 100]) == nil)
+        #expect(question(["action": "defaultLimit", "limitAt": 90])?.contains("90%") == true)
+        #expect(question(["action": "defaultLimit", "limitAt": 100]) == nil)
         #expect(h.queue?.rules.leaveAt == 100)
     }
 
     @Test func `Nothing else asks`() {
+        paused()
+        #expect(question(["action": "defaultLimit", "limitAt": 60]) == nil, "a paused queue switches nothing")
+        #expect(question(["action": "set", "accounts": [c, b, a], "dryRun": true]) == nil)
         h.set()
-        #expect(question(["action": "rules", "leaveAt": 60]) == nil, "the queue waits, so nothing switches by itself")
-        #expect(question(["action": "rules", "goOnWithoutAnswer": true, "dryRun": true]) == nil)
-        h.set { $0.rules.goOnWithoutAnswer = true }
         #expect(h.agent.register() == nil)
-        for input: [String: Any] in [goOn, ["action": "set", "accounts": [a, b, c]], ["action": "rules", "askAt": 70], ["action": "rules", "goOnWithoutAnswer": false]] {
+        for input: [String: Any] in [["action": "set", "accounts": [a, b, c]], ["action": "remind", "account": a, "remindAt": [70]], ["action": "remind", "account": a, "noReminder": true], ["action": "resume"]] {
             #expect(question(input) == nil, "\(input)")
         }
-        #expect(h.queue?.rules.goOnWithoutAnswer == false)
+        #expect(h.queue?.state == .running && h.queue?.limits.isEmpty == true)
     }
 
     /// The user's yes counts for these accounts in this order, and no longer once the queue has paused.
     func goingOn(_ keys: [String]? = nil, _ change: (inout Queue) -> Void = { _ in }) {
-        h.set(keys) { $0.rules.goOnWithoutAnswer = true; change(&$0) }
+        h.set(keys) { change(&$0) }
         #expect(h.agent.register() == nil)
     }
 
@@ -111,7 +116,6 @@ struct QueueConsentTests {
         h.active = c
         h.subject.note(h.list)
         #expect(h.queue?.state == .paused)
-        let resume: [String: Any] = ["action": "resume"]
         let asked = try #require(asked(resume))
         #expect(asked.text.contains("\nOrder: \(a), \(b), \(c) (in use)\n") && h.queue?.state == .paused)
         guard case .done = change(resume, DialogAnswer(.no, to: asked)) else { return #expect(Bool(false)) }
@@ -132,13 +136,21 @@ struct QueueConsentTests {
         #expect(question(["action": "resume"]) != nil)
     }
 
-    @Test func `Going on is agreed to while the queue is paused, and once more when it is resumed`() throws {
-        h.set { $0.stop("x", start) }
-        let asked = try #require(asked(goOn))
-        guard case .done = change(goOn, DialogAnswer(.yes, to: asked)) else { return #expect(Bool(false)) }
-        #expect(h.queue?.rules.goOnWithoutAnswer == true && h.queue?.state == .paused)
+    @Test func `A new order for a paused queue is agreed to with resume`() throws {
+        paused()
         #expect(question(["action": "move", "account": c, "position": 2]) == nil, "a paused queue switches nothing")
-        #expect(question(["action": "resume"]) != nil)
+        #expect(question(["action": "limit", "account": c, "limitAt": 60]) == nil)
+        #expect(question(resume)?.contains("60%") == true)
+    }
+
+    // spectra-scenario: usage-mcp-tools / A reminder / Set and removed
+    @Test func `A reminder needs no dialog, and is none of the limits there`() throws {
+        goingOn()
+        #expect(question(["action": "remind", "account": a, "remindAt": [90, 80]]) == nil)
+        #expect(h.queue?.limits.of(AccountID(a))?.reminder == AccountReminder(at: [80, 90]))
+        let text = try #require(question(["action": "add", "account": b]) ?? question(["action": "move", "account": c, "position": 2]))
+        #expect(!text.contains("limits below") && text.contains("Order: \(a) (in use), \(c), \(b)"), "\(text)")
+        #expect(question(["action": "remind", "account": a, "noReminder": true]) == nil && h.queue?.limits.isEmpty == true)
     }
 
     // spectra-scenario: usage-mcp-tools / Other accounts or another order / Added, moved and set
@@ -161,7 +173,6 @@ struct QueueConsentTests {
     @Test func `Going round again and again is more than once`() {
         var once = Queue([a, b], inUse: a, now: start)
         once.once = true
-        once.rules.goOnWithoutAnswer = true
         var always = once
         always.once = false
         #expect(QueueText.agreement(from: once, to: always) != nil)
@@ -171,7 +182,7 @@ struct QueueConsentTests {
     // spectra-scenario: usage-mcp-tools / Less than was agreed to / Removed, raised and paused
     @Test func `Less than was agreed to is not asked about`() {
         goingOn()
-        for input: [String: Any] in [["action": "remove", "account": b], ["action": "rules", "leaveAt": 99.5], ["action": "pause"]] {
+        for input: [String: Any] in [["action": "remove", "account": b], ["action": "defaultLimit", "limitAt": 99.5], ["action": "pause"]] {
             #expect(question(input) == nil, "\(input)")
         }
         #expect(h.queue?.emails == [a, c] && h.queue?.rules.leaveAt == 99.5 && h.queue?.state == .paused)
@@ -183,7 +194,7 @@ struct QueueConsentTests {
         goingOn([a, b, c])
         h.pass(minutes: 180)
         h.resets[b] = start + 7200 + 7 * 86400
-        #expect(question(["action": "rules", "leaveAt": 99.5]) == nil)
+        #expect(question(["action": "defaultLimit", "limitAt": 99.5]) == nil)
         #expect(h.queue?.emails == [a, c, b])
     }
 
@@ -194,9 +205,8 @@ struct QueueConsentTests {
     }
 
     @Test func `The command asks nothing`() {
-        h.set()
-        #expect(h.subject.run(["rules", "--go-on"]).exit == .switched)
-        #expect(h.queue?.rules.goOnWithoutAnswer == true)
+        #expect(h.subject.run(["set", a, b]).exit == .switched)
+        #expect(h.queue?.state == .running)
     }
 }
 
@@ -219,60 +229,58 @@ struct QueueDialogTests {
         let agents = server.dir.appendingPathComponent("Library/LaunchAgents")
         try FileManager.default.createDirectory(at: agents, withIntermediateDirectories: true)
         try Data().write(to: agents.appendingPathComponent("\(Self.label).queue.plist"))
-        let set = try server.texts(server.exchange([server.call(1, "cswap_queue_change", ["action": "set", "accounts": [active, other]])])[1])
-        try #require(!set.isError, "\(set.texts)")
     }
 
-    var goesOn: Bool? { QueueStore(folder: server.dir.appendingPathComponent(".claude/.cswap")).queue?.rules.goOnWithoutAnswer }
+    var isSet: Bool { QueueStore(folder: server.dir.appendingPathComponent(".claude/.cswap")).queue?.state == .running }
 
     /// One call of the change tool. `reply` nil: the client did not say that it can ask the user.
-    func goOn(_ kind: Kind, _ reply: Reply?, _ more: [String: Any] = [:], after seconds: TimeInterval = 0, valid: TimeInterval? = nil) throws -> (output: (texts: [String], isError: Bool), dialog: String?) {
+    func set(_ kind: Kind, _ reply: Reply?, _ more: [String: Any] = [:], after seconds: TimeInterval = 0, valid: TimeInterval? = nil) throws -> (output: (texts: [String], isError: Bool), dialog: String?) {
         let client = try DialogClient(server, label: Self.label, newer: kind == .newer, asks: reply != nil, valid: valid)
         client.wait = seconds
         defer { client.end() }
-        let arguments = ["action": "rules", "goOnWithoutAnswer": true].merging(more) { $1 }
+        let arguments = ["action": "set", "accounts": [active, other]].merging(more) { $1 }
         return try client.call("cswap_queue_change", arguments, reply)
     }
 
     // spectra-scenario: usage-mcp-tools / The user says yes / Accepted by both kinds of client
     @Test(arguments: Kind.allCases)
-    func `After a yes the queue goes on`(kind: Kind) throws {
-        let (output, dialog) = try goOn(kind, .action("accept"))
-        #expect(!output.isError && output.texts[0].contains("switches accounts without asking"), "\(output.texts)")
+    func `After a yes there is a queue`(kind: Kind) throws {
+        let (output, dialog) = try set(kind, .action("accept"))
+        #expect(!output.isError && output.texts[0].contains("switches accounts by itself"), "\(output.texts)")
         let text = try #require(dialog)
-        #expect(text.contains("Order: \(active) (in use), \(other)\n") && text.contains("98%"))
-        #expect(goesOn == true)
+        #expect(text.contains("Order: \(active) (in use), \(other)\n") && text.prefix(45).contains("98%"))
+        #expect(isSet)
     }
 
     // spectra-scenario: usage-mcp-tools / The user says no / Declined and closed
     @Test(arguments: Kind.allCases, ["decline", "cancel"])
     func `After a no nothing is changed`(kind: Kind, action: String) throws {
-        let (output, dialog) = try goOn(kind, .action(action))
+        let (output, dialog) = try set(kind, .action(action))
         #expect(dialog != nil && output.texts[0].contains(action == "decline" ? "The user did not agree, so nothing was changed" : "closed without an answer, so nothing was changed"))
-        #expect(goesOn == false)
+        #expect(!isSet)
     }
 
     // spectra-scenario: usage-mcp-tools / The client has no dialog / The command is named
     @Test(arguments: Kind.allCases)
     func `Without a dialog the command is named`(kind: Kind) throws {
-        let (output, dialog) = try goOn(kind, nil, ["leaveAt": 95])
-        #expect(dialog == nil && output.isError && output.texts[0].contains("`queue rules --go-on --leave-at 95`"), "\(output.texts)")
-        #expect(goesOn == false)
+        let (output, dialog) = try set(kind, nil, ["once": true])
+        #expect(dialog == nil && output.isError && output.texts[0].contains("`queue set \(active) \(other) --once`"), "\(output.texts)")
+        #expect(!isSet)
     }
 
     // spectra-scenario: usage-mcp-tools / The yes comes late / With both kinds of client
     @Test(arguments: Kind.allCases)
     func `A late yes changes nothing and says why`(kind: Kind) throws {
-        let (output, _) = try goOn(kind, .action("accept"), after: 2.5, valid: 1)
+        let (output, _) = try set(kind, .action("accept"), after: 2.5, valid: 1)
         #expect(output.isError && output.texts[0].contains("nothing was changed, because the answer came more than one hour after the question"), "\(output.texts)")
-        #expect(goesOn == false)
-        #expect(try !goOn(kind, .action("accept"), after: 2.5, valid: 9000).output.isError)
+        #expect(!isSet)
+        #expect(try !set(kind, .action("accept"), after: 2.5, valid: 9000).output.isError)
     }
 
     @Test func `A dialog that fails changes nothing`() throws {
-        let (output, _) = try goOn(.older, .error)
-        #expect(output.isError && output.texts[0].contains("`queue rules --go-on`"))
-        #expect(goesOn == false)
+        let (output, _) = try set(.older, .error)
+        #expect(output.isError && output.texts[0].contains("`queue set \(active) \(other)`"))
+        #expect(!isSet)
     }
 }
 

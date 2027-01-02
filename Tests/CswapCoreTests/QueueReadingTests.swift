@@ -30,7 +30,7 @@ struct QueueReadingTests {
     // spectra-scenario: account-queue / The real limit / The accounts cannot be read again
     @Test func `Without a second list after the logs nothing is switched`() {
         h.used[a] = 100
-        h.set { $0.rules.goOnWithoutAnswer = true; $0.rules.leaveAt = 100; $0.inUseSince = start - 3600 }
+        h.set { $0.rules.leaveAt = 100; $0.inUseSince = start - 3600 }
         h.stop(a)
         h.onRead = { h.readable = false }
         #expect(!h.subject.step())
@@ -64,10 +64,11 @@ struct QueueReadingTests {
 
     // MARK: - How often, and once more
 
-    // spectra-scenario: account-queue / cswap fails while a question is due / Half an hour of breaks
+    // spectra-scenario: account-queue / cswap fails while a reminder is due / Half an hour of breaks
     @Test func `While cswap fails the hooks read it three times in half an hour`() {
         h.used[a] = 81
-        h.set { $0.rules.goOnWithoutAnswer = true; $0.readAt = start - 3600 }
+        h.set { $0.readAt = start - 3600 }
+        h.remind()
         h.readable = false
         var reads = 0
         for _ in 0..<15 {

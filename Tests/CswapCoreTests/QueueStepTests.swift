@@ -2,12 +2,12 @@ import Foundation
 import Testing
 @testable import CswapCore
 
-/// A queue that the user set to go on without an answer.
+/// The queue switches by itself.
 struct QueueStepTests {
     let h = QueueHarness()
 
     func goingOn(_ emails: [String] = [a, b, c], _ change: (inout Queue) -> Void = { _ in }) {
-        h.set(emails) { $0.rules.goOnWithoutAnswer = true; change(&$0) }
+        h.set(emails) { change(&$0) }
     }
 
     // spectra-scenario: account-queue / Limit at night / At 98 percent
@@ -21,21 +21,57 @@ struct QueueStepTests {
     }
 
     // spectra-scenario: account-queue / Limit at night / Below 98 percent nothing is switched
-    @Test func `Quota that expires is a question and never a switch`() {
+    @Test func `Quota that expires is never a reason to switch`() {
         h.used[a] = 97
         h.resets[b] = start + 20 * 3600
         goingOn()
         #expect(!h.subject.step())
         #expect(h.switches.isEmpty)
-        #expect(h.breakLine()?.contains("Without an answer the queue switches by itself at 98%.") == true)
+        #expect(h.breakLine() == nil)
     }
 
-    // spectra-scenario: account-queue / No answer / The background look of a queue that waits
-    @Test func `A queue that waits is never switched by a look`() {
-        h.used[a] = 100
+    /// As version 0.10 and older have stored it.
+    func storeWaiting(_ file: URL) throws {
+        let text = try String(contentsOf: file, encoding: .utf8), old = text.replacingOccurrences(of: "\"goOnWithoutAnswer\" : true", with: "\"goOnWithoutAnswer\" : false")
+        try #require(old != text)
+        try old.write(to: file, atomically: true, encoding: .utf8)
+    }
+
+    // spectra-scenario: account-queue / A queue that an older version set to wait / Paused after the update
+    @Test func `A queue that was set to wait never begins to switch by itself`() throws {
+        h.used[a] = 99
         h.set()
-        #expect(h.subject.step())
-        #expect(h.switches.isEmpty && h.reads == 0)
+        try storeWaiting(h.store.file)
+        #expect(!h.subject.step() && h.switches.isEmpty && h.queue?.state == .paused)
+        let line = try #require(h.breakLine())
+        #expect(line.contains("this queue was set to ask you first") && line.contains("switches by itself at 98%"), "\(line)")
+        h.pass(minutes: 11)
+        #expect(h.breakLine() == nil)
+        _ = h.subject.step()
+        #expect(h.switches.isEmpty)
+        #expect(h.subject.run(["resume"]).exit == .switched && h.queue?.state == .running && h.agent.isRegistered)
+        h.pass(minutes: 1)
+        #expect(!h.subject.step() && h.switches == [b])
+    }
+
+    @Test func `Undo does not bring it back running either`() throws {
+        #expect(h.subject.change(.set([a, b, c], once: false)).exit == .switched)
+        #expect(h.subject.change(.move(c, place: 2)).exit == .switched)
+        try storeWaiting(h.store.limitsFile)
+        #expect(h.subject.change(.undo).exit == .switched && h.queue?.emails == [a, b, c])
+        #expect(h.queue?.rules.goOnWithoutAnswer == true)
+        #expect(h.subject.change(.stop).exit == .switched)
+        try storeWaiting(h.store.limitsFile)
+        #expect(h.subject.change(.undo).exit == .switched && h.queue?.state == .paused)
+    }
+
+    // spectra-scenario: account-queue / A queue that an older version set to wait / Still readable for an open session
+    @Test func `An open session of an older version can still read the file`() throws {
+        /// What it cannot do without.
+        struct Old: Decodable { struct Rules: Decodable { let askAt: Double, leaveAt: Double, goOnWithoutAnswer: Bool }; let rules: Rules }
+        h.set()
+        let rules = try JSONDecoder().decode(Old.self, from: Data(contentsOf: h.store.file)).rules
+        #expect(rules.askAt == 80 && rules.leaveAt == 98 && rules.goOnWithoutAnswer)
     }
 
     // spectra-scenario: account-queue / The real limit / The last hour needs a stopped request
@@ -79,11 +115,10 @@ struct QueueStepTests {
         #expect(h.subject.show().text.contains("The last switch failed and is tried again"))
     }
 
-    // spectra-scenario: account-queue / A queue that waits / Registered only while it goes on
-    @Test func `launchd knows the queue only while it goes on`() throws {
-        h.set()
+    // spectra-scenario: account-queue / No queue / Registered only while there is a queue
+    @Test func `launchd knows the queue only while there is one`() throws {
         #expect(!h.agent.isRegistered)
-        #expect(h.subject.change(.rules(askAt: nil, leaveAt: nil, goOn: true)).exit == .switched)
+        #expect(h.subject.change(.set([a, b], once: false)).exit == .switched)
         #expect(h.agent.isRegistered && h.launchctl.loaded)
         let plist = try #require(PropertyListSerialization.propertyList(from: Data(contentsOf: h.agent.plistURL), format: nil) as? [String: Any])
         #expect(plist["ProgramArguments"] as? [String] == [h.program, "queue-step"])
@@ -91,25 +126,23 @@ struct QueueStepTests {
         #expect(plist["KeepAlive"] == nil && plist["RunAtLoad"] == nil)
         // On a busy Mac, `Background` made `cswap list` take 12 seconds instead of half a second, so every look timed out.
         #expect(plist["ProcessType"] == nil)
-        #expect(h.subject.change(.rules(askAt: nil, leaveAt: nil, goOn: false)).exit == .switched)
+        #expect(h.subject.change(.stop).exit == .switched)
         #expect(!h.agent.isRegistered && !h.launchctl.loaded)
     }
 
-    @Test func `Without launchd the queue does not go on`() {
-        h.set()
+    @Test func `Without launchd there is no queue`() {
         h.launchctl.bootstrapExit = 5
-        let outcome = h.subject.change(.rules(askAt: nil, leaveAt: nil, goOn: true))
+        let outcome = h.subject.change(.set([a, b], once: false))
         #expect(outcome.exit == .agentFailed && outcome.line.hasPrefix("nothing was changed: launchd did not accept"))
-        #expect(h.queue?.rules.goOnWithoutAnswer == false && !h.agent.isRegistered)
+        #expect(h.queue == nil && !h.agent.isRegistered)
     }
 
     @Test func `When launchd does not confirm the end, the change holds and the answer says so`() {
-        h.set()
-        _ = h.subject.change(.rules(askAt: nil, leaveAt: nil, goOn: true))
+        _ = h.subject.change(.set([a, b], once: false))
         h.launchctl.bootoutWorks = false
-        let outcome = h.subject.change(.rules(askAt: nil, leaveAt: nil, goOn: false))
+        let outcome = h.subject.change(.stop)
         #expect(outcome.exit == .agentFailed && outcome.line.contains(QueueAgent.notStopped))
-        #expect(h.queue?.rules.goOnWithoutAnswer == false)
+        #expect(h.queue == nil)
         // The job starts once more, switches nothing and ends itself.
         #expect(h.subject.step())
     }
@@ -155,8 +188,7 @@ struct QueueStepTests {
         try FileManager.default.removeItem(at: h.agent.plistURL)
         h.subject.refreshAgent()
         #expect(h.agent.isRegistered)
-        h.set()
-        try FileManager.default.removeItem(at: h.agent.plistURL)
+        #expect(h.subject.change(.stop).exit == .switched)
         h.subject.refreshAgent()
         #expect(!h.agent.isRegistered)
     }

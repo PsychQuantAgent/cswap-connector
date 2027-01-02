@@ -66,13 +66,12 @@ struct QueueStoreTests {
 
     @Test func `Everything comes back from the file`() {
         h.set([a, b, c]) { queue in
-            queue.rules = .init(askAt: 70, leaveAt: 100, goOnWithoutAnswer: true)
+            queue.rules.leaveAt = 100
             queue.accounts[1].asked = ["2 days"]
             queue.switches = [start - 60]
-            queue.question = .init(at: start, to: AccountID(b), text: "?")
         }
         let queue = h.queue
-        #expect(queue?.rules.leaveAt == 100 && queue?.accounts[1].asked == ["2 days"] && queue?.switches == [start - 60] && queue?.question?.to.stored == b)
+        #expect(queue?.rules.leaveAt == 100 && queue?.accounts[1].asked == ["2 days"] && queue?.switches == [start - 60])
         #expect(queue?.revision == 1)
     }
 

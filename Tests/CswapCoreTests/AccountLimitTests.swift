@@ -13,9 +13,9 @@ struct AccountLimitTests {
         h.subject.run(line.split(separator: " ").map { ["a": a, "b": b, "c": c][String($0)] ?? String($0) })
     }
 
-    /// A queue that goes on, where a is in use.
+    /// A queue where a is in use.
     func goOn(_ limit: String? = nil) {
-        h.set { $0.rules.goOnWithoutAnswer = true }
+        h.set()
         if let limit { #expect(run(limit).exit == .switched) }
     }
 
@@ -33,27 +33,14 @@ struct AccountLimitTests {
 
     // MARK: - A limit of its own
 
-    // spectra-scenario: account-limits / The queue asks at the limit / Asked at 80 and 85
-    @Test func `The queue asks at the limit for the last time`() throws {
-        h.set()
-        run("limit a 85")
-        var lines: [Double: String] = [:]
-        for used in [79.0, 81, 86, 96, 99] {
-            h.used[a] = used
-            lines[used] = looked()
-        }
-        #expect(lines.keys.sorted() == [81, 86])
-        #expect(lines[81]?.contains("limit") == false && lines[86]?.contains("its own limit is 85%") == true)
-    }
-
-    // spectra-scenario: account-limits / A queue that goes on / Left at 85 percent
-    @Test func `A queue that goes on leaves an account at its limit`() {
+    // spectra-scenario: account-limits / The account in use reaches its limit / Left at 85 percent
+    @Test func `The queue leaves an account at its limit`() {
         goOn("limit a 85")
         #expect(look(at: 84) == a && look(at: 85) == b)
         #expect(h.history.last?.why == "\(a) had used 85%")
     }
 
-    // spectra-scenario: account-limits / A queue that goes on / Used up although the queue leaves at 98
+    // spectra-scenario: account-limits / The account in use reaches its limit / Used up although the default limit is 98
     @Test func `An account that may be used up is left only at the real limit`() {
         goOn("limit a 100")
         #expect(look(at: 98.5) == a && look(at: 99.5) == a)
@@ -76,16 +63,6 @@ struct AccountLimitTests {
         #expect(look(at: 97) == a)
         run("limit a 85 --last-hour 96")
         #expect(look(at: 97) == b)
-    }
-
-    @Test func `A queue that waits asks in the last hour only at a limit for that hour`() {
-        h.resets[a] = start + 50 * 60
-        h.set()
-        run("limit a 85")
-        h.used[a] = 97
-        #expect(looked() == nil)
-        run("limit a 85 --last-hour 96")
-        #expect(looked()?.contains("its own limit is 96%") == true)
     }
 
     // spectra-scenario: account-limits / The 5-hour window / 90 percent of 5 hours
@@ -122,38 +99,6 @@ struct AccountLimitTests {
         #expect(run("limit b --none").line.contains("has no limit of its own"))
     }
 
-    /// The question was asked at 81% already, and the new limit is below that.
-    @Test func `A limit below what is used is asked about at once`() {
-        h.set()
-        h.used[a] = 81
-        #expect(looked() != nil && looked() == nil)
-        run("limit a 60")
-        #expect(looked()?.contains("its own limit is 60%") == true && looked() == nil)
-    }
-
-    // spectra-scenario: account-limits / The limit becomes lower / Taken back to 60 percent
-    @Test func `A limit that undo makes lower is asked about at once`() {
-        h.set()
-        run("limit a 60")
-        run("limit a 85")
-        h.used[a] = 81
-        #expect(looked() != nil && looked() == nil)
-        run("undo")
-        #expect(looked()?.contains("its own limit is 60%") == true && looked() == nil)
-        // Another change does not ask again.
-        run("limit b 70")
-        #expect(looked() == nil)
-    }
-
-    // spectra-scenario: account-limits / The limit becomes lower / The percentage of the queue
-    @Test func `A lower percentage of the queue is asked about at once`() {
-        h.set()
-        h.used[a] = 81
-        #expect(looked() != nil && looked() == nil)
-        run("rules --leave-at 60")
-        #expect(looked() != nil && looked() == nil)
-    }
-
     // MARK: - Offered again
 
     // spectra-scenario: account-limits / Passed over and offered again / 85 percent, and 95 on the last day
@@ -178,10 +123,11 @@ struct AccountLimitTests {
     }
 
     // spectra-scenario: account-limits / Quota that has become free expires / Ten percent for the last day
-    @Test func `Quota that has become free is asked about`() {
+    @Test func `A reminder names the quota that has become free`() {
         h.resets = [a: start + 4 * day, b: start + 30 * hour]
         h.used[b] = 85
         h.set()
+        h.remind(b, [], beforeReset: true)
         run("limit b 85 --last-day 95")
         #expect(looked() == nil)
         let line = looked(minutes: 10 * 60)
@@ -208,16 +154,13 @@ struct AccountLimitTests {
         #expect(look(at: 70) == a && look(at: 95) == b)
     }
 
-    @Test func `The user can name an account at its limit, and nothing is asked at once`() {
+    @Test func `An account at its limit is refused also when the user names it`() {
         h.set()
-        h.used[b] = 70
-        run("limit b 60")
-        #expect(h.subject.answer(b).exit == .switched && looked() == nil)
-        run("resume")
-        run("rules --go-on")
         run("limit c 60")
         h.used[c] = 70
-        #expect(h.subject.answer(c).line.contains("it leaves this account at 60% of its week and 98% of its 5 hours"))
+        #expect(h.subject.answer(c).line.contains("it leaves this account at 60% of its week and 98% of its 5 hours") && h.switches.isEmpty)
+        run("limit c --none")
+        #expect(h.subject.answer(c).exit == .switched)
     }
 
     // MARK: - For one week
@@ -265,6 +208,7 @@ struct AccountLimitTests {
     @Test func `A skipped account comes back after its reset`() {
         h.resets[b] = start + 20 * hour
         h.set()
+        h.remind(b, [], beforeReset: true)
         #expect(run("skip b").line.contains("skipped, back "))
         #expect(looked() == nil && h.queue?.next(h.clock)?.id == AccountID(c))
         h.resets[b] = start + 20 * hour + 7 * day
@@ -317,8 +261,8 @@ struct AccountLimitTests {
     func ask(_ input: [String: Any], _ answer: DialogAnswer? = nil) -> ToolStep { QueueTools.change(h.subject, input: Data(jsonString(input).utf8), answer: answer) }
     func asked(_ input: [String: Any]) -> Agreement? { if case .ask(let asked) = ask(input) { asked } else { nil } }
 
-    // spectra-scenario: account-limits / A limit in a queue that goes on / Asked for a limit, not for a skip
-    @Test func `A limit in a queue that goes on needs the dialog, and a skip does not`() throws {
+    // spectra-scenario: account-limits / A limit while the queue runs / Asked for a limit, not for a skip
+    @Test func `A limit needs the dialog while the queue runs, and a skip does not`() throws {
         goOn()
         let limit: [String: Any] = ["action": "limit", "account": b, "limitAt": 85]
         let agreement = try #require(asked(limit))
@@ -334,37 +278,38 @@ struct AccountLimitTests {
         #expect(asked(["action": "limit", "account": b, "limitAt": 60]) != nil && asked(["action": "limit", "account": b, "noLimit": true]) != nil)
     }
 
-    // spectra-scenario: account-limits / A limit in a queue that goes on / Back to going on
-    @Test func `Undo that lets the queue go on needs the dialog`() throws {
+    // spectra-scenario: account-limits / A limit while the queue runs / Back to running
+    @Test func `Undo that lets the queue run again needs the dialog`() throws {
         goOn()
-        run("rules --wait")
+        run("pause")
         let agreement = try #require(asked(["action": "undo"]))
-        #expect(h.queue?.rules.goOnWithoutAnswer == false && !h.agent.isRegistered)
+        #expect(h.queue?.state == .paused)
         guard case .done = ask(["action": "undo"], DialogAnswer(.yes, to: agreement)) else { return #expect(Bool(false)) }
-        #expect(h.queue?.rules.goOnWithoutAnswer == true && h.agent.isRegistered)
+        #expect(h.queue?.state == .running && h.agent.isRegistered)
     }
 
-    // spectra-scenario: account-limits / A limit in a queue that goes on / A yes for another change
+    // spectra-scenario: account-limits / A limit while the queue runs / A yes for another change
     @Test func `A yes to undo counts only for the change that was shown`() throws {
         goOn()
         run("stop")
         let agreement = try #require(asked(["action": "undo"]))
         run("undo")
-        run("rules --leave-at 60")
+        run("limit --default 60")
         run("stop")
         guard case .done(let output) = ask(["action": "undo"], DialogAnswer(.yes, to: agreement)) else { return #expect(Bool(false)) }
         #expect(output.isError && output.texts[0].contains("nothing was changed") && h.store.read() == .none && !h.agent.isRegistered)
     }
 
-    // spectra-scenario: account-limits / A limit in a queue that goes on / This week and after it
+    // spectra-scenario: account-limits / A limit while the queue runs / This week and after it
     @Test func `The dialog shows the lasting limit next to that of this week`() throws {
         goOn("limit b 100 --this-week")
         #expect(try #require(asked(["action": "limit", "account": b, "limitAt": 10])).text.contains("\(b): 100% this week, then 10%. Before: 100% this week, then 98%"))
         #expect(try #require(asked(["action": "limit", "account": c, "limitAt": 90, "onlyThisWeek": true])).text.contains("\(c): 90% this week, then 98%"))
     }
 
-    @Test func `A queue that waits needs no dialog`() {
+    @Test func `A paused queue needs no dialog`() {
         h.set()
+        run("pause")
         for input in [["action": "limit", "account": b, "limitAt": 100], ["action": "skip", "account": c], ["action": "undo"]] as [[String: Any]] { #expect(asked(input) == nil) }
     }
 
@@ -372,10 +317,9 @@ struct AccountLimitTests {
     @Test func `The dialog fits with limits too`() throws {
         let emails = (1...6).map { "account.number\($0)@example.com" }
         var queue = Queue(emails, inUse: emails[0], now: start)
-        queue.rules.goOnWithoutAnswer = true
         queue.limits = queue.accounts.map { .init(account: $0.id, always: AccountLimit(85, lastDay: 95)) }
         let lines = try #require(QueueText.agreement(from: nil, to: queue, start)).split(separator: "\n", omittingEmptySubsequences: false)
-        #expect(lines.count == 3 && lines.allSatisfy { !$0.isEmpty && $0.count <= 110 } && lines[0].contains("or the limits below") && lines[0].count <= 90)
+        #expect(lines.count == 3 && lines.allSatisfy { !$0.isEmpty && $0.count <= 110 } && lines[0].contains("or at the limits below") && lines[0].count <= 90)
         #expect((1...6).allSatisfy { lines[1...].joined().contains("account.number\($0)") } && lines[1].contains("85/95/100%"))
     }
 
@@ -385,14 +329,14 @@ struct AccountLimitTests {
         h.keys = [a, b, other]
         h.used[other] = 10
         h.resets[other] = start + 6 * day
-        h.set([a, b]) { $0.rules.goOnWithoutAnswer = true }
+        h.set([a, b])
         run("limit a 85")
         #expect(try #require(asked(["action": "limit", "account": a, "limitAt": 85, "lastHourAt": 85])).text.contains("\(a): 85/85/85%. Before: 85%"))
         #expect(try #require(asked(["action": "set", "accounts": [a, other]])).text.contains(other))
         // With a skip alone there is no limit to name.
         run("limit a --none")
         run("skip b")
-        #expect(try #require(asked(["action": "add", "account": other])).text.contains("or the limits below") == false)
+        #expect(try #require(asked(["action": "add", "account": other])).text.contains("limits below") == false)
     }
 
     // spectra-scenario: account-limits / The dialog names the change / A yes after the reset
@@ -407,21 +351,6 @@ struct AccountLimitTests {
         #expect(output.isError && h.queue?.limits.isEmpty == true)
     }
 
-    // MARK: - An open question
-
-    // spectra-scenario: account-limits / An open question / Another account instead
-    @Test(arguments: ["limit b 40", "skip b", "rules --leave-at 40"])
-    func `A question does not go on offering an account that may not be used`(change: String) {
-        h.set()
-        h.used[a] = 81
-        #expect(looked()?.contains("Next is \(b)") == true)
-        run(change)
-        #expect(h.queue?.question == nil)
-        // What was settled does not come back with it.
-        #expect(h.queue?.current?.asked5h == nil)
-        #expect(looked()?.contains("Next is \(c)") == true && looked() == nil)
-    }
-
     // MARK: - Which window
 
     // spectra-scenario: account-limits / The 5-hour window / The text says which window
@@ -429,33 +358,58 @@ struct AccountLimitTests {
         goOn("limit a 60")
         h.used[a] = 20
         h.five[a] = (95, start + 3 * hour)
-        #expect(looked()?.contains("switches by itself at 60% of its week or 98% of its 5 hours") == true)
+        #expect(look(at: 20) == a && run("show").line.contains("20%, until 60%"))
         h.five[a] = (90, start + 3 * hour)
         #expect(look(at: 61) == b && h.history.last?.why == "\(a) had used 61%")
     }
 
     // MARK: - No other account
 
-    // spectra-scenario: account-limits / No other account is offered / Said once, and asked later
+    // spectra-scenario: account-limits / No other account is offered / Said once, and switched later
     @Test func `At its limit without another account, the user is told once`() {
         h.set()
         for line in ["limit a 60", "limit b 40", "skip c"] { run(line) }
         h.used[a] = 61
         let line = looked()
         #expect(line?.contains("\(a) has used 61% of its week, and its own limit is 60%. No other account of the queue is offered now: \(b) (at its limit of 40%), \(c) (skipped until") == true)
-        #expect(line?.contains("Switch now?") == false && h.queue?.question == nil)
         h.used[a] = 70
-        #expect(looked() == nil && run("show").line.contains("Next question: \(a) as soon as another account is offered"))
+        #expect(looked() == nil && look(at: 70) == a)
         run("limit b --none")
-        #expect(looked()?.contains("Next is \(b)") == true)
+        #expect(look(at: 70) == b)
     }
 
-    @Test func `Without a limit of its own nothing new is said`() {
+    @Test func `The default limit is told the same way`() {
         h.set()
         run("skip b")
         run("skip c")
-        h.used[a] = 98.5
+        h.used[a] = 97
         #expect(looked() == nil)
+        h.used[a] = 98.5
+        #expect(looked()?.contains("No other account of the queue is offered now: \(b) (skipped until") == true && looked() == nil)
+    }
+
+    // spectra-scenario: account-reminders / A percentage is reached / Above the limit
+    @Test func `A reminder above the limit never comes`() {
+        h.set()
+        h.remind(a, [80, 90])
+        for line in ["limit a 85", "skip b", "skip c"] { run(line) }
+        h.used[a] = 84
+        #expect(looked()?.contains("has used 84%") == true)
+        h.used[a] = 91
+        #expect(looked()?.contains("its own limit is 85%") == true && looked() == nil)
+    }
+
+    // spectra-scenario: account-reminders / Up to the limit in silence / Told all the same
+    @Test(arguments: ["login", "by hand", "no account", "reset"])
+    func `What needs the user is told without a reminder`(why: String) {
+        h.set()
+        switch why {
+        case "login": h.expired = [b]
+        case "by hand": h.active = c
+        case "no account": h.used = [a: 98, b: 100, c: 100]
+        default: h.resets[b] = resetOf[b]! - 3 * day
+        }
+        #expect(looked() != nil && looked() == nil)
     }
 
     // spectra-scenario: account-limits / No other account is offered / A rate limit
@@ -478,16 +432,6 @@ struct AccountLimitTests {
         let store = PendingStore(root: h.data)
         #expect(StopFailureHook.handle(error: "rate_limit", sessionID: "s1", reader: h.reader, store: store, queue: h.hints, now: h.clock) == "")
         #expect(try String(contentsOf: store.pendingURL("s1"), encoding: .utf8).contains("skipped until"))
-    }
-
-    @Test func `The next question names only what will be asked`() {
-        h.used[b] = 60
-        h.resets[a] = start + 6 * day
-        h.set([a, b])
-        run("limit b 60")
-        #expect(!run("show").line.contains("before its reset"))
-        run("limit b 60 --last-day 80")
-        #expect(run("show").line.contains("\(b) 1 day before its reset"))
     }
 
     // MARK: - After a queue has ended
@@ -533,7 +477,7 @@ struct AccountLimitTests {
         h.resets[a] = start + 9 * day
         h.clock = resetOf[b]! + hour
         let line = run("show").line
-        #expect(!line.contains("limit of its own") && !line.contains("60%"))
+        #expect(!line.contains("until 60%") && !line.contains("this week"), "\(line)")
         #expect(try String(contentsOf: h.store.file, encoding: .utf8).contains("\"format\" : 1"))
     }
 
@@ -615,8 +559,10 @@ struct AccountLimitTests {
         run("limit b 85")
         #expect(!FileManager.default.fileExists(atPath: h.store.nextLook.path) && FileManager.default.fileExists(atPath: h.store.nextLookWithLimits.path))
         h.used[a] = 81
+        h.remind()
         #expect(looked() != nil)
         run("limit b --none")
+        run("remind a --none")
         #expect(FileManager.default.fileExists(atPath: h.store.nextLook.path) && !FileManager.default.fileExists(atPath: h.store.nextLookWithLimits.path))
     }
 
@@ -683,7 +629,7 @@ struct AccountLimitTests {
     @Test func `The job of an older version is replaced as soon as the queue has limits`() throws {
         run("limit b 85")
         h.program = "/data/versions/0.8.0/cswap-connector"
-        h.set { $0.rules.goOnWithoutAnswer = true }
+        h.set()
         #expect(h.agent.register() == nil)
         // As the older version writes it.
         let text = try String(contentsOf: h.store.file, encoding: .utf8).replacingOccurrences(of: "\"format\" : 2", with: "\"format\" : 1")
@@ -706,8 +652,7 @@ struct AccountLimitTests {
     /// An older program would take its job away when it cannot read the queue.
     @Test func `The background look gets the program that knows limits`() throws {
         h.program = "/data/versions/0.8.0/cswap-connector"
-        h.set()
-        run("rules --go-on")
+        run("set a b c")
         h.program = "/data/versions/0.9.0/cswap-connector"
         run("limit b 85")
         #expect(try String(contentsOf: h.agent.plistURL, encoding: .utf8).contains("/data/versions/0.9.0/"))

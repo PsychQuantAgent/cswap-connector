@@ -26,12 +26,12 @@ struct QueueUndoTests {
     @Test func `An account whose week has reset since then stays at the end`() {
         h.resets[b] = start + 3600
         run("set a b c")
-        run("rules --ask-at 70")
+        run("limit --default 70")
         h.resets[b] = start + 3600 + Queue.week
         h.clock = start + 7200
         run("show")
         #expect(h.queue?.emails == [a, c, b])
-        #expect(run("undo").exit == .switched && h.queue?.emails == [a, c, b] && h.queue?.rules.askAt == 80)
+        #expect(run("undo").exit == .switched && h.queue?.emails == [a, c, b] && h.queue?.rules.leaveAt == 98)
     }
 
     // spectra-scenario: account-limits / A limit is taken back / The limit from before
@@ -45,7 +45,7 @@ struct QueueUndoTests {
     // spectra-scenario: account-limits / The queue was stopped / Stopped and back
     @Test func `A stopped queue comes back`() {
         run("set a b c")
-        run("rules --leave-at 90")
+        run("limit --default 90")
         run("stop")
         #expect(run("undo").exit == .switched)
         #expect(h.queue?.emails == [a, b, c] && h.queue?.state == .running && h.queue?.rules.leaveAt == 90)
@@ -80,10 +80,10 @@ struct QueueUndoTests {
 
     @Test func `A change that changes nothing is not the last one`() {
         run("set a b c")
-        run("rules --ask-at 70")
-        run("rules --ask-at 70")
+        run("limit --default 70")
+        run("limit --default 70")
         run("resume")
-        #expect(run("undo").exit == .switched && h.queue?.rules.askAt == 80)
+        #expect(run("undo").exit == .switched && h.queue?.rules.leaveAt == 98)
     }
 
     @Test func `Pause and resume are taken back`() {
@@ -136,7 +136,6 @@ struct QueueUndoTests {
     @Test(arguments: [true, false])
     func `A queue from before a switch in advance does not come back`(byStop: Bool) {
         run("set a b c")
-        run("rules --go-on")
         run("stop")
         #expect(h.subject.register(SwitchAtOptions(from: a, to: b, at: 95, until: start + 3600, interval: 60, dryRun: false)).exit == .switched)
         if byStop { run("stop") } else { _ = h.subject.cancel() }
@@ -170,15 +169,14 @@ struct QueueUndoTests {
     @Test(arguments: ["stop", "move c 2"])
     func `A change of an older version is not taken back with it`(change: String) throws {
         run("set a b c")
-        run("rules --go-on")
-        run("rules --wait")
+        run("pause")
         try byOlderVersion(change)
         let before = h.queue
-        #expect(run("undo").exit == .badArguments && h.queue == before && h.queue?.rules.goOnWithoutAnswer != true)
+        #expect(run("undo").exit == .badArguments && h.queue == before && h.queue?.state != .running)
     }
 
-    // spectra-scenario: account-limits / An order is taken back / The question about a new order stays
-    @Test func `The question about a new order stays when the order does`() {
+    // spectra-scenario: account-limits / An order is taken back / The proposal of a new order stays
+    @Test func `The proposal of a new order stays when the order does`() {
         run("set a b c")
         run("limit b 85")
         h.resets[b] = resetOf[b]! + 5 * 86400
@@ -193,7 +191,7 @@ struct QueueUndoTests {
     // spectra-scenario: account-limits / An order is taken back / A reset before its time
     @Test func `An account whose week has reset early stays at the end too`() {
         run("set a b c")
-        run("rules --ask-at 70")
+        run("limit --default 70")
         h.resets[b] = start + 86400
         h.pass(minutes: 11)
         run("show")
@@ -242,14 +240,14 @@ struct QueueUndoTests {
 
     @Test func `When the queue cannot be stored, the limits are as before`() throws {
         run("limit b 85")
-        run("set a b c")
+        h.set()
         let limits = try Data(contentsOf: h.store.limitsFile), launchAgents = h.launchAgents
         // The job cannot be registered.
         try FileManager.default.createDirectory(at: launchAgents.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? FileManager.default.removeItem(at: launchAgents)
         try Data().write(to: launchAgents)
-        #expect(run("rules --go-on").exit == .agentFailed)
-        #expect(try h.store.readLimits() == .success(JSONDecoder.limits.decode(AccountLimits.self, from: limits)) && h.queue?.rules.goOnWithoutAnswer == false)
+        #expect(run("limit b 60").exit == .agentFailed)
+        #expect(try h.store.readLimits() == .success(JSONDecoder.limits.decode(AccountLimits.self, from: limits)) && h.queue?.limits.of(AccountID(b))?.always == AccountLimit(85))
     }
 }
 

@@ -26,10 +26,14 @@ struct QueueLookTests {
             queue = queue.noting(accounts(queueList(active: active, used, resets: resets, five: five)), now).queue
         }
 
-        /// One look and the question that it leads to.
-        mutating func ask() -> Queue.Question? {
+        /// One look and the reminder that it leads to.
+        mutating func told() -> String? {
             look()
-            return queue.ask(now)
+            return queue.remind(now)
+        }
+
+        mutating func remind(_ account: String = a, _ at: [Double] = [80, 95], beforeReset: Bool = false) {
+            queue.limits.append(.init(account: AccountID(account), reminder: AccountReminder(at: at, beforeReset: beforeReset)))
         }
     }
 
@@ -63,11 +67,12 @@ struct QueueLookTests {
     }
 
     // spectra-scenario: account-queue / A weekly reset / The account that reset goes to the end
-    @Test func `An account that has reset goes to the end, and nothing is asked`() {
+    @Test func `An account that has reset goes to the end, and nothing is told`() {
         var world = World([a, b, c], resets: [b: start + 2 * day])
+        world.remind(b, [], beforeReset: true)
         world.now = start + 3 * day
         world.resets[b] = start + 9 * day
-        #expect(world.ask() == nil)
+        #expect(world.told() == nil)
         #expect(world.queue.emails == [a, c, b])
         #expect(world.queue.newOrder == nil && world.queue.state == .running)
     }
@@ -130,54 +135,33 @@ struct QueueLookTests {
         #expect(world.queue.accounts[2].resetsAt == start + 6.5 * day)
     }
 
-    // MARK: - Reasons to ask
+    // MARK: - Reminders
 
-    /// The percentages at which a queue with these rules asks, while the week of a goes from 39% to 100%.
-    func asksAt(_ change: (inout Queue.Rules) -> Void = { _ in }) -> [Double] {
+    /// The percentages at which a reminder comes, while the week of a goes from 39% to 100%.
+    func told(_ at: [Double], limit: AccountLimit? = nil, default leaveAt: Double = 98) -> [Double] {
         var world = World([a, b])
-        change(&world.queue.rules)
+        world.queue.rules.leaveAt = leaveAt
+        world.queue.limits = [.init(account: AccountID(a), always: limit, reminder: AccountReminder(at: at))]
         return stride(from: 39.0, through: 100, by: 0.5).filter { percent in
             world.used[a] = percent
-            return world.ask() != nil
+            return world.told() != nil
         }
     }
 
-    // spectra-scenario: account-queue / The percentage is reached / Asked at 80, 95 and 98
-    @Test func `It asks at 80, at 95 and at 98 percent, once each`() {
-        var world = World([a, b])
-        let asked = [79.0, 81, 90, 96, 97.5, 98, 99, 100].map { percent -> Bool in
-            world.used[a] = percent
-            return world.ask() != nil
-        }
-        #expect(asked == [false, true, false, true, false, true, false, false])
-        #expect(world.queue.question?.to.stored == b)
-        #expect(asksAt() == [80, 95, 98])
+    @Test func `A reminder comes at its percentages below the limit, once each`() {
+        #expect(told([80, 95]) == [80, 95] && told([95, 80, 80]) == [80, 95] && told([45.3]) == [45.5])
+        #expect(told([80, 90], limit: AccountLimit(85)) == [80] && told([85], limit: AccountLimit(85)) == [])
+        #expect(told([60, 98, 99], default: 98) == [60] && told([99], default: 100) == [99] && told([80], default: 60) == [])
+        #expect(told([]) == [], "without a reminder nothing is said")
     }
 
-    // spectra-scenario: account-queue / Points that coincide or are out of order / Each once, in rising order
-    @Test func `Each different point up to the percentage to leave at gives one question`() {
-        #expect(asksAt { $0.askAt = 97 } == [95, 97, 98])
-        #expect(asksAt { $0.askAt = 95 } == [95, 98])
-        #expect(asksAt { $0.askAt = 98 } == [95, 98])
-        #expect(asksAt { $0.leaveAt = 90 } == [80, 90])
-        #expect(asksAt { $0.leaveAt = 95 } == [80, 95])
-        #expect(asksAt { $0.leaveAt = 60 } == [60])
-        #expect(asksAt { $0.leaveAt = 99.5 } == [80, 95, 99.5])
-        #expect(asksAt { $0.leaveAt = 100 } == [80, 95])
-    }
-
-    // spectra-scenario: account-queue / A queue that goes on does not ask where it switches / 80 and 95 only
-    @Test func `A queue that goes on asks only before it switches`() {
-        func goesOn(_ leaveAt: Double) -> [Double] { asksAt { ($0.goOnWithoutAnswer, $0.leaveAt) = (true, leaveAt) } }
-        #expect(goesOn(98) == [80, 95] && goesOn(100) == [80, 95] && goesOn(95) == [80] && goesOn(60) == [])
-    }
-
-    // spectra-scenario: account-queue / Several points passed between two breaks / One question from 79 to 98
-    @Test func `One question covers all percentages that were passed`() {
+    // spectra-scenario: account-reminders / A percentage is reached / Two points between two breaks
+    @Test func `One line covers all percentages that were passed`() {
         var world = World([a, b], [a: 79])
-        #expect(world.ask() == nil)
-        world.used[a] = 98
-        #expect(world.ask() != nil && world.ask() == nil)
+        world.remind()
+        #expect(world.told() == nil)
+        world.used[a] = 97
+        #expect(world.told() != nil && world.told() == nil)
     }
 
     // spectra-scenario: account-queue / An account that would be left again / At 98 percent of its 5 hours
@@ -194,7 +178,7 @@ struct QueueLookTests {
     // spectra-scenario: account-queue / An account that would be left again / Left at 60 percent
     @Test func `With a lower percentage the shown next account is the one that is taken`() {
         var world = World([a, b, c], [a: 60, b: 65, c: 20])
-        (world.queue.rules.leaveAt, world.queue.rules.goOnWithoutAnswer) = (60, true)
+        world.queue.rules.leaveAt = 60
         #expect(world.queue.next(start)?.email == c)
         #expect(world.queue.due(accounts(queueList(active: a, world.used)), start) == .switchTo(AccountID(c), why: "\(a) had used 60%"))
         #expect(QueueText.show(world.queue, start).oneLine.contains("65% at 60% or more, where it would be left again,"))
@@ -203,87 +187,75 @@ struct QueueLookTests {
         #expect(world.queue.next(start)?.email == b)
     }
 
-    // spectra-scenario: account-queue / Two points passed / Only the latest point is asked
-    @Test func `Of several points that passed, one is asked`() {
+    // spectra-scenario: account-reminders / Quota expires / Two days, one day, twelve hours
+    @Test func `Quota that expires is told two days, one day and twelve hours before`() {
+        var world = World([a, b], resets: [a: start + 5 * day, b: start + 50 * 3600])
+        world.remind(b, [], beforeReset: true)
+        let hours = [50.0, 47, 30, 23, 11, 10].filter { left in
+            world.now = start + (50 - left) * 3600
+            return world.told() != nil
+        }
+        #expect(hours == [47, 23, 11])
+    }
+
+    @Test func `Of several points that passed, one is told`() {
         var world = World([a, b], resets: [b: start + 20 * 3600])
-        #expect(world.ask()?.to.stored == b)
-        #expect(world.ask() == nil)
-        world.now = start + 7 * 3600
-        #expect(world.ask() == nil)
-        world.now = start + 8 * 3600
-        #expect(world.ask() != nil)
-        #expect(world.ask() == nil)
+        #expect(world.told() == nil, "without a reminder")
+        world.remind(b, [], beforeReset: true)
+        #expect(world.told()?.contains("\(b) has 95% left, which expires") == true)
+        #expect(world.told() == nil)
     }
 
     @Test func `Quota that expires after that of the account in use is no reason`() {
-        var world = World([a, b], resets: [a: start + 20 * 3600, b: start + 30 * 3600])
-        #expect(world.ask() == nil)
         // Within the hour, both expire together.
-        var together = World([a, b], resets: [a: start + 20 * 3600, b: start + 19.5 * 3600])
-        #expect(together.ask() == nil)
+        for hours in [30, 19.5] {
+            var world = World([a, b], resets: [a: start + 20 * 3600, b: start + hours * 3600])
+            world.remind(b, [], beforeReset: true)
+            #expect(world.told() == nil)
+        }
     }
 
-    // spectra-scenario: account-queue / Little is left / Six percent are not offered
-    @Test func `Without an account that has enough left nothing is asked yet`() {
+    @Test func `Without an account that has enough left the reminder says so`() {
         var world = World([a, b], [a: 85, b: 94])
-        #expect(world.ask() == nil)
-        world.used[b] = 5
-        #expect(world.ask()?.to.stored == b)
+        world.remind()
+        #expect(world.told()?.contains("No other account of the queue is offered now: \(b) (") == true)
     }
 
-    // spectra-scenario: account-queue / Unknown usage / An old reading decides nothing
     @Test func `Unknown usage is no reason, and such an account is not offered`() {
         var world = World([a, b], [a: nil])
+        world.remind()
         #expect(world.queue.accounts[0].used7d == nil)
-        #expect(world.ask() == nil)
+        #expect(world.told() == nil)
         world.used = [a: 90, b: nil]
-        #expect(world.ask() == nil)
+        #expect(world.told() != nil)
         #expect(world.queue.obstacle(of: world.queue.accounts[1], start) == "usage unknown")
     }
 
-    // spectra-scenario: account-queue / Shortly before the reset / The last hour
-    @Test func `In the last hour before its reset an account may be used up`() {
-        var world = World([a, b], [a: 97], resets: [a: start + 50 * 60])
-        #expect(world.ask() == nil)
-        world = World([a, b], [a: 97], resets: [a: start + 70 * 60])
-        #expect(world.ask() != nil)
-    }
-
-    // spectra-scenario: account-queue / The 5-hour window / A reset within the hour is waited for
-    @Test func `The 5-hour window counts only when its reset is more than an hour away`() {
-        var soon = World([a, b])
-        soon.five[a] = (96, start + 50 * 60)
-        #expect(soon.ask() == nil)
-        var later = World([a, b])
-        later.five[a] = (96, start + 3 * 3600)
-        #expect(later.ask()?.text.contains("96% of its 5 hours") == true)
-        #expect(later.ask() == nil)
-        // The next window is another one.
-        later.now = start + 6 * 3600
-        later.five[a] = (96, start + 9 * 3600)
-        #expect(later.ask() != nil)
-    }
-
-    @Test func `A new week begins without asked points`() {
+    @Test func `A new week begins without told reminders`() {
         var world = World([a, b], [a: 85], resets: [b: resetOf[a]! + 3 * day])
-        #expect(world.ask() != nil)
+        world.remind()
+        #expect(world.told() != nil)
         world.now = resetOf[a]! + 60
         world.resets[a] = resetOf[a]! + 7 * day
         world.used[a] = 1
-        #expect(world.ask() == nil && world.queue.question == nil)
+        #expect(world.told() == nil)
         #expect(world.queue.accounts.first { $0.email == a }.map { $0.asked.isEmpty && $0.askedAt == nil } == true)
     }
 
     // MARK: - Who is in use
 
     // spectra-scenario: account-queue / After a restart / Everything is in the file
-    @Test func `What was asked is known after a restart`() throws {
+    @Test func `What was told is known after a restart`() throws {
         var world = World([a, b], [a: 82])
-        #expect(world.ask() != nil)
+        world.remind()
+        #expect(world.told() != nil)
         let store = QueueStore(folder: temporaryDirectory())
         store.save(world.queue)
+        let limits = world.queue.limits
         world.queue = try #require(store.queue)
-        #expect(world.ask() == nil)
+        // They are in a file of their own.
+        world.queue.limits = limits
+        #expect(world.told() == nil)
         #expect(world.queue.state == .running)
     }
 

@@ -15,47 +15,44 @@ public enum QueueCommand: Equatable, Sendable {
            cswap-connector queue move <account> <place>
            cswap-connector queue limit <account> <pct> [--last-day <pct>] [--last-hour <pct>] [--this-week]
            cswap-connector queue limit <account> --none [--this-week]
+           cswap-connector queue limit --default <pct>
+           cswap-connector queue remind <account> [<pct> ...] [--before-reset] | --none
            cswap-connector queue skip <account>
-           cswap-connector queue rules [--ask-at <pct>] [--leave-at <pct>] [--go-on | --wait]
            cswap-connector queue switch <account>
            cswap-connector queue undo
            cswap-connector queue pause | resume | stop
 
-    A list of accounts that are used in turn. The account whose week resets first comes
-    first, and an account whose week has reset goes to the end. When it is time to switch,
-    one line at the end of an answer asks the user. Without an answer the account stays,
-    unless the queue is set to go on.
+    A switch queue: a list of accounts that are used in turn. At the limit of the account in
+    use, the queue switches to the next one by itself. The account whose week resets first
+    comes first, and an account whose week has reset goes to the end.
 
     <account> is its number in `cswap list`, its alias or its email address. An email
     address that two accounts have is refused; use the number then.
 
       show       the accounts as a line: in use, waiting, resting; and what comes next
-      set        set the order; on a queue that exists, the rules stay. --once: each
-                 account is dropped when it is left, and the queue ends at the last one
+      set        set the order. --once: each account is dropped when it is left, and the
+                 queue ends at the last one
       add        add an account at a place (from 1), or where its reset puts it
-      limit      how much of its week this account may be used, in place of --leave-at:
-                 10 to 99.9, or 100 for the limit itself. It belongs to the account and
-                 stays when the queue ends
+      limit      how much of its week this account may be used: 10 to 99.9, or 100 for the
+                 limit itself. The queue leaves it there, and an account that has used this
+                 much is not offered. It belongs to the account and stays when the queue ends
                  --last-day   in the last 24 hours before its weekly reset (default: the same)
                  --last-hour  in the last hour (default: 100)
                  --this-week  only until its weekly reset
                  --none       without one again; with --this-week also not skipped any more
+                 --default    for every account without one of its own: 40 to 99.9, or 100
+                              (98 when nobody has set it). It belongs to the queue and ends with it
+      remind     tell the user when this account, while it is in use, has used so much of its
+                 week. It only tells, and the switch comes at the limit all the same. Without
+                 a reminder nothing is said
+                 --before-reset  also 2 days, 1 day and 12 hours before its quota expires,
+                                 while another account is in use
+                 --none          without one again
       skip       leave this account out until its weekly reset; it keeps its place
-      rules      --ask-at    ask at this percentage of the week, 40 to 99 (default: 80).
-                             It also asks at 95 and at --leave-at, and never above that.
-                             A limit of the account itself counts in place of --leave-at
-                 --leave-at  where an account is left: 40 to 99.9, or 100 for the limit
-                             itself (default: 98). A queue that goes on switches there
-                             and does not ask; one that waits asks there for the last
-                             time (not at 100). An account that has used this much is
-                             not offered; `queue switch` takes it, up to 99, when the
-                             queue waits for answers
-                 --go-on     switch without an answer from now on. Only when the user said so
-                 --wait      switch only after an answer (default)
       switch     switch to this account now. Only after the user agreed to it
-      undo       take back the last change of the order, the rules, a limit or a skip, and
+      undo       take back the last change of the order, a limit, a reminder or a skip, and
                  the last pause, resume or stop. Once more brings it back
-      pause      ask nothing and switch nothing until `resume`
+      pause      say nothing and switch nothing until `resume`
       stop       end the queue; the account in use stays
 
     Every change but pause, resume and stop takes --dry-run: show the result, store nothing.
@@ -64,18 +61,22 @@ public enum QueueCommand: Equatable, Sendable {
     early for one, 7 cswap or the queue cannot be read, 9 not stored or not registered.
     """
 
+    /// Until 0.10 the queue asked before each switch, and these set when.
+    static let noRules = "a queue has no rules any more: it switches by itself at the limits. --leave-at is now `queue limit --default <pct>`, --ask-at is a reminder for one account, `queue remind <account> <pct>`, and --go-on and --wait are gone"
+
     public static func parse(_ arguments: [String]) -> Result<QueueCommand, SwitchAtArgumentError> {
         func fail(_ message: String) -> Result<QueueCommand, SwitchAtArgumentError> { .failure(SwitchAtArgumentError(message: message)) }
-        guard let name = arguments.first else { return fail("say what to do: show, set, add, remove, move, limit, skip, rules, undo, switch, pause, resume or stop; `queue --help` explains them") }
+        guard let name = arguments.first else { return fail("say what to do: show, set, add, remove, move, limit, remind, skip, undo, switch, pause, resume or stop; `queue --help` explains them") }
         if ["--help", "-h", "help"].contains(name) { return .success(.help) }
 
+        if name == "rules" { return fail(noRules) }
         var names: [String] = [], values: [String: String] = [:], flags: Set<String> = []
         let allowed: (values: Set<String>, flags: Set<String>) = switch name {
         case "set": ([], ["--once", "--dry-run"])
         case "add": (["--at"], ["--dry-run"])
         case "remove", "move", "skip", "undo": ([], ["--dry-run"])
-        case "limit": (["--last-day", "--last-hour"], ["--none", "--this-week", "--dry-run"])
-        case "rules": (["--ask-at", "--leave-at"], ["--go-on", "--wait", "--dry-run"])
+        case "limit": (["--last-day", "--last-hour", "--default"], ["--none", "--this-week", "--dry-run"])
+        case "remind": ([], ["--before-reset", "--none", "--dry-run"])
         default: ([], [])
         }
         var rest = arguments.dropFirst()
@@ -104,6 +105,10 @@ public enum QueueCommand: Equatable, Sendable {
         case "skip": return expects(1, "one account").map { .failure($0) } ?? change(.skip(names[0]))
         case "limit":
             let isNone = flags.contains("--none"), week = flags.contains("--this-week")
+            if let text = values["--default"] {
+                guard names.isEmpty, values.count == 1, !isNone, !week else { return fail("--default is for every account without a limit of its own, so name only its percentage") }
+                return Double(text).flatMap { $0.isFinite ? change(.defaultLimit($0)) : nil } ?? fail("--default needs a percentage")
+            }
             guard names.count == (isNone ? 1 : 2), !isNone || values.isEmpty else { return fail("queue limit needs an account and its percentage, or an account and --none") }
             if isNone { return change(.limit(names[0], nil, week: week)) }
             var steps: [String: Double] = [:]
@@ -115,15 +120,13 @@ public enum QueueCommand: Equatable, Sendable {
         case "move":
             guard names.count == 2, let place = Int(names[1]) else { return fail("queue move needs an account and its new place, counted from 1") }
             return change(.move(names[0], place: place))
-        case "rules":
-            if let error = expects(0, "options, not names") { return .failure(error) }
-            var numbers: [String: Double] = [:]
-            for (option, text) in values {
-                guard let number = Double(text) else { return fail("\(option) needs a percentage") }
-                numbers[option] = number
-            }
-            guard !flags.isSuperset(of: ["--go-on", "--wait"]) else { return fail("--go-on and --wait cannot be combined") }
-            return change(.rules(askAt: numbers["--ask-at"], leaveAt: numbers["--leave-at"], goOn: flags.contains("--go-on") ? true : flags.contains("--wait") ? false : nil))
+        case "remind":
+            let isNone = flags.contains("--none"), before = flags.contains("--before-reset")
+            guard let account = names.first, !isNone || names.count == 1 && !before else { return fail("queue remind needs an account and when to remind, or an account and --none") }
+            if isNone { return change(.remind(account, nil)) }
+            let percents = names.dropFirst().compactMap { Double($0) }
+            guard percents.count == names.count - 1 else { return fail("queue remind needs percentages after the account") }
+            return change(.remind(account, AccountReminder(at: percents, beforeReset: before)))
         case "switch": return expects(1, "one account").map { .failure($0) } ?? .success(.switchTo(names[0]))
         case "show", "undo", "pause", "resume", "stop":
             if let error = expects(0, "nothing else") { return .failure(error) }
@@ -330,14 +333,15 @@ extension QueueSwitch {
             let starts = agent.isRegistered || before?.needsAgent == true
             return !starts || agent.remove() ? nil : Problem(text: QueueAgent.notStopped, stored: true)
         }
-        let starts = next.needsAgent && !agent.isRegistered
+        // A paused queue switches nothing, so it needs no job: `pause` must not fail because there can be none.
+        let runs = next.needsAgent && next.state == .running, starts = runs && !agent.isRegistered
         if starts, let error = agent.register() { return Problem(text: error, stored: false) }
         if let error = commit(next, before: before) {
             if starts { _ = agent.remove() }
             return Problem(text: error, stored: false)
         }
         // `commit` can have changed the program of the job.
-        if next.needsAgent, !agent.isRegistered { return Problem(text: "the queue does not go on by itself now, because launchd did not start its looks again; the next session start tries it once more", stored: true) }
+        if runs, !agent.isRegistered { return Problem(text: "the queue does not go on by itself now, because launchd did not start its looks again; the next session start tries it once more", stored: true) }
         if !next.needsAgent, agent.isRegistered, !agent.remove() { return Problem(text: QueueAgent.notStopped, stored: true) }
         return nil
     }

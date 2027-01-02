@@ -38,7 +38,7 @@ extension Queue {
         next.readAt = now
         next.update(with: list, now)
         next.forgetReminder(now)
-        // The user or the queue has just left it, so there is no question to go back for what has passed.
+        // The user or the queue has just left it, so there is no reminder of what has passed.
         if let left, let index = next.index(of: left) { next.accounts[index].asked.formUnion(next.accounts[index].passedPoints(now)) }
         return (next, made)
     }
@@ -67,7 +67,6 @@ extension Queue {
             self.attempt?.from = known(attempt.from)
             self.attempt?.to = known(attempt.to)
         }
-        if let question { self.question?.to = known(question.to) }
     }
 
     // MARK: - Which account is in use
@@ -78,7 +77,7 @@ extension Queue {
         // Counted from its start while its result was unknown, it is still one switch.
         switches = Set(switches.filter { $0 > now - Self.pauseAfter.time && $0 != attempt.at } + [now]).sorted()
         retry = RetryWait()
-        // It was taken with this usage, so only a later question is of use.
+        // It was taken with this usage, so only a later reminder is of use.
         if let index = index(of: attempt.to) { accounts[index].askedAt = accounts[index].used7d ?? accounts[index].askedAt }
         if once, let index = index(of: attempt.from) { accounts.remove(at: index) }
         if once, accounts.count == 1 {
@@ -130,7 +129,6 @@ extension Queue {
         inUse = id
         inUseSince = since
         attempt = nil
-        question = nil
         limitErrors = LimitErrors()
         logsReadAt = nil
     }
@@ -139,7 +137,6 @@ extension Queue {
     mutating func stop(_ text: String, _ now: Date) {
         state = once ? .ended : .paused
         stopped = Notice(at: now, text: text)
-        question = nil
     }
 
     mutating func fail(_ attempt: Attempt, _ error: String, _ now: Date) {
@@ -177,7 +174,6 @@ extension Queue {
         // By the next reset, which is a week after the last one: after a long time without a look, several can have passed.
         let moved = Self.byReset(accounts.filter { over.contains($0.id) })
         accounts = accounts.filter { !over.contains($0.id) } + moved
-        if moved.contains(where: { isInUse($0) || $0.id == question?.to }) { question = nil }
         if unexpected, !isSingleSwitch { compareOrder(now) }
     }
 
@@ -220,20 +216,20 @@ extension Queue {
 
     // MARK: - The next look
 
-    /// How long a stored usage counts for a question, and how long the hooks wait after a read that failed.
+    /// How long a stored usage counts for a reminder, and how long the hooks wait after a read that failed.
     static let lookEvery: TimeInterval = 600
 
     /// nil when there is nothing to look for: a session then does not even start the program.
     func nextLook(_ now: Date) -> Date? {
         if untold != nil { return now }
         guard state == .running, !isSingleSwitch else { return nil }
-        // After a read that failed, the wait begins now, whatever the old usage would ask.
+        // After a read that failed, the wait begins now, whatever the old usage would say.
         guard isFresh(now), let readAt else { return now + Self.lookEvery }
         var copy = self
-        return copy.ask(now) != nil || copy.tellStuck(now) != nil || copy.remindOfLogins(now) != nil ? now : readAt + lookWait(now)
+        return copy.remind(now) != nil || copy.tellStuck(now) != nil || copy.remindOfLogins(now) != nil ? now : readAt + lookWait(now)
     }
 
-    /// Whether the stored usage still counts for a question.
+    /// Whether the stored usage still counts for a reminder.
     func isFresh(_ now: Date) -> Bool { readAt.map { now < $0 + Self.lookEvery } ?? false }
 }
 

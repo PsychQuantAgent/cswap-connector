@@ -71,7 +71,7 @@ struct SwitchAtQueueTests {
     }
 
     @Test func `Cancel leaves a queue alone and names a job that did not stop`() {
-        h.set { $0.rules.goOnWithoutAnswer = true }
+        h.set()
         #expect(h.agent.register() == nil)
         #expect(h.subject.cancel().line == "nothing is registered")
         #expect(h.queue?.state == .running && h.agent.isRegistered)

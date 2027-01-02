@@ -51,11 +51,15 @@ public struct QueueStore: Sendable {
     private struct Header: Decodable { let format: Int }
 
     func readLimits() -> Result<AccountLimits, Unreadable> {
-        read(limitsFile, upTo: AccountLimits.currentFormat, isPossible: \.isPossible).map { $0 ?? AccountLimits() }
+        let stored: Result<AccountLimits?, Unreadable> = read(limitsFile, upTo: AccountLimits.currentFormat, isPossible: \.isPossible)
+        return stored.map { ($0 ?? AccountLimits()).switchingByItself }
     }
 
     /// Without the limits, for what must work when only these cannot be read.
-    func readQueue() -> Result<Queue?, Unreadable> { read(file, upTo: Queue.currentFormat, isPossible: \.isPossible) }
+    func readQueue() -> Result<Queue?, Unreadable> {
+        let stored: Result<Queue?, Unreadable> = read(file, upTo: Queue.currentFormat, isPossible: \.isPossible)
+        return stored.map { $0?.switchingByItself }
+    }
 
     /// nil when there is no such file.
     private func read<Value: Decodable>(_ file: URL, upTo newest: Int, isPossible: (Value) -> Bool) -> Result<Value?, Unreadable> {

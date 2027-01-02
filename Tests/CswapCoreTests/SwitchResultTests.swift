@@ -99,7 +99,7 @@ struct SwitchResultTests {
 
     // spectra-scenario: account-queue / Someone goes back by hand after a switch / Stopped after the history
     @Test func `Going back after a switch that worked is a change by hand`() {
-        h.set { $0.rules.goOnWithoutAnswer = true }
+        h.set()
         h.used[a] = 99
         stopped(at: .telling) { _ = h.subject.step() }
         let told = h.notices.count
@@ -185,14 +185,13 @@ struct SwitchResultTests {
         #expect(h.history.map { $0.confirmed != nil } == [false, true] && h.notices.isEmpty)
     }
 
-    @Test func `A queue that waits for answers does not say that it tries again`() {
+    @Test func `A paused queue does not say that it tries again`() {
         h.set()
-        h.behaviour = [.timesOut, .fails]
+        h.behaviour = [.fails]
         _ = h.subject.answer(b)
-        h.pass(minutes: 4)
-        #expect(h.subject.show().text.contains("The result of the last switch is not known.") && !h.subject.show().text.contains("tried again"))
-        _ = h.subject.answer(b)
-        #expect(h.switches.count == 2 && h.subject.show().text.contains("The last switch failed: ") && !h.subject.show().text.contains("tried again"), "\(h.subject.show().text)")
+        #expect(h.subject.show().text.contains("is tried again"))
+        #expect(h.subject.change(.pause).exit == .switched)
+        #expect(h.switches.count == 1 && h.subject.show().text.contains("The last switch failed: ") && !h.subject.show().text.contains("tried again"), "\(h.subject.show().text)")
     }
 
     @Test func `A queue that comes back after a stop names switch-at`() {
@@ -235,7 +234,7 @@ struct SwitchResultTests {
 
         // Its own switch had worked, and only then `switch-at` has switched.
         let third = SwitchResultTests(), g = third.h
-        g.set([a, b]) { $0.once = true; $0.rules.exact = true; $0.rules.goOnWithoutAnswer = true }
+        g.set([a, b]) { $0.once = true; $0.rules.exact = true }
         g.used[a] = 99.5
         g.onMoment = { if $0 == .switched { g.readable = false } }
         g.subject.runStep()
@@ -299,7 +298,7 @@ struct SwitchResultTests {
 
     @Test func `A queue pauses when it is not certain that the target is in use`() {
         unclearAfter {
-            h.set { $0.rules.goOnWithoutAnswer = true }
+            h.set()
             #expect(h.subject.answer("1").exit == .switchFailed)
         }
         h.subject.note(h.list)
@@ -417,10 +416,11 @@ struct SwitchResultTests {
         #expect(h.history.count == 3 && h.queue?.state == .paused && h.queue?.stopped?.text.contains("switch 3 times within an hour") == true, "\(String(describing: h.queue?.stopped))")
     }
 
-    // spectra-scenario: account-queue / An account that was just left / Switched on by hand
-    @Test func `The account that the queue has left is not asked about after a switch by hand`() {
+    // spectra-scenario: account-reminders / Quota expires / Left, and then switched on by hand
+    @Test func `The account that the queue has left is not told about after a switch by hand`() {
         h.resets = [a: start + 20 * 3600, b: start + 5 * 86400, c: start + 6 * 86400]
         h.set()
+        h.remind(a, [], beforeReset: true)
         // cswap reports the switch, the list cannot be read, and then the user switches on.
         h.onMoment = { if $0 == .switched { h.readable = false } }
         _ = h.subject.answer(b)

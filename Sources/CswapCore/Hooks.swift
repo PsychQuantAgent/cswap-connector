@@ -170,7 +170,7 @@ public enum StopFailureHook {
 
 public enum PendingHintHook {
     /// Handles a UserPromptSubmit event. Never runs cswap.
-    /// Also hands over the question that this session showed.
+    /// Also hands over the notice that this session showed.
     public static func handle(sessionID: String?, prompt: String? = nil, store: PendingStore, queue: QueueHints? = nil, now: Date = Date()) -> String {
         [proposal(sessionID: sessionID, PromptOrigin(prompt), store: store, now: now), queue?.forPrompt(sessionID, prompt: prompt) ?? ""].filter { !$0.isEmpty }.joined(separator: "\n\n")
     }

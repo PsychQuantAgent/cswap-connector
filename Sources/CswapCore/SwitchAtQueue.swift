@@ -1,7 +1,7 @@
 import Foundation
 
 /// `switch-at --background`, `--status` and `--cancel`: one switch, stored as a queue of two accounts that goes
-/// round once, goes on without an answer and asks nothing.
+/// round once, and has its own percentage.
 extension QueueSwitch {
     /// Why nothing more can be registered now, or nil. It is said before anything about the usage.
     public func registered() -> SwitchAtOutcome? {
@@ -35,7 +35,6 @@ extension QueueSwitch {
             queue.until = options.until
             queue.every = options.interval
             queue.rules.leaveAt = options.at
-            queue.rules.goOnWithoutAnswer = true
             queue.rules.exact = true
             queue.limits = (try? store.readLimits().get().accounts) ?? []
 

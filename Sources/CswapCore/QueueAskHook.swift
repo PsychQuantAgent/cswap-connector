@@ -1,54 +1,49 @@
 import Foundation
 
-/// The `Stop` hook: at a break, one line for the user when the queue has a question or something to tell.
+/// The `Stop` hook: at a break, one line for the user when the queue has something to tell, such as a reminder.
 ///
 /// It never switches and starts nothing that does. The wrapper calls it only when `next-look` has passed.
 public struct QueueAskHook: Sendable {
     let queue: QueueSwitch
     let hints: QueueHints
-    let sessions: WorkingSessions
-    /// Nobody reads the answers of `claude -p` and the SDK, so they must not use up a question. Claude Code sets this
-    /// variable, but does not document it; without it the question is shown.
+    /// Nobody reads the answers of `claude -p` and the SDK, so they must not use up a reminder. Claude Code sets this
+    /// variable, but does not document it; without it the line is shown.
     let isScript: Bool
 
-    init(queue: QueueSwitch, hints: QueueHints, sessions: WorkingSessions, isScript: Bool = false) {
+    init(queue: QueueSwitch, hints: QueueHints, isScript: Bool = false) {
         self.queue = queue
         self.hints = hints
-        self.sessions = sessions
         self.isScript = isScript
     }
 
     public init(dataRoot: URL, environment: [String: String], reader: Reader) {
         self.init(
             queue: QueueSwitch(dataRoot: dataRoot, environment: environment, reader: reader), hints: QueueHints(dataRoot: dataRoot, environment: environment),
-            sessions: WorkingSessions(), isScript: environment["CLAUDE_CODE_ENTRYPOINT"]?.hasPrefix("sdk") == true)
+            isScript: environment["CLAUDE_CODE_ENTRYPOINT"]?.hasPrefix("sdk") == true)
     }
 
-    private enum Line { case question(Queue.Question, goesOnAt: String?), said(String), notice(QueueHints.Topic, at: Date, String), unreadable(String) }
+    private enum Line { case said(String), notice(QueueHints.Topic, at: Date, String), unreadable(String) }
 
     /// Returns the output of the hook, or "".
     public func handle(_ input: HookInput) -> String {
         guard input.isBreak, !isScript, let session = input.sessionID else { return "" }
-        // Another session that ends its answer at this moment has the lock and asks.
+        // Another session that ends its answer at this moment has the lock and tells it.
         guard let line = queue.store.withLock(waiting: 0, { claim() }).flatMap({ $0 }) else { return "" }
         let text: String
         switch line {
-        case .question(let question, let rule):
-            hints.showed(.question, question.at, in: session)
-            text = QueueText.line(question.text, working: sessions.count(without: session), asking: true, goesOnAt: rule)
         case .said(let what):
-            text = QueueText.line(what, working: nil, asking: false)
+            text = QueueText.line(what)
         case .notice(let topic, let at, let notice):
             hints.showed(topic, at, in: session)
-            text = QueueText.line(notice, working: nil, asking: false)
+            text = QueueText.line(notice)
         case .unreadable(let why):
-            text = QueueText.line("the queue is paused, because \(why). Nothing is switched.", working: nil, asking: false)
+            text = QueueText.line("the queue is paused, because \(why). Nothing is switched.")
         }
         return jsonString(["systemMessage": text])
     }
 
     /// Takes what is to be shown, so that no other session shows it too. It is stored before it is printed:
-    /// a question that is lost is better than one that comes again and again.
+    /// a line that is lost is better than one that comes again and again.
     private func claim() -> Line? {
         let store = queue.store, time = queue.now()
         guard store.isDue(time) else { return nil }
@@ -59,7 +54,7 @@ public struct QueueAskHook: Sendable {
         case .queue(let queue): stored = queue
         }
         var next = stored, hasFailed = false
-        // What is waiting to be told needs no reading, and neither does a question right after someone else has read.
+        // What is waiting to be told needs no reading, and neither does a reminder right after someone else has read.
         // But after a switch with an open result it is not known which account is in use.
         if next.untold == nil, !stored.isFresh(time) || stored.isLookDue(time) || store.isOpen(stored, time) {
             if case .success(let accounts) = queue.reader.accounts() {
@@ -67,9 +62,9 @@ public struct QueueAskHook: Sendable {
             } else {
                 hasFailed = true
                 store.setNextLook(time + Queue.lookEvery)
-                // What is stored can still be a reason to ask.
+                // What is stored can still be due for a reminder.
                 var copy = stored
-                guard stored.isFresh(time), !store.isOpen(stored, time), copy.ask(time) != nil else { return nil }
+                guard stored.isFresh(time), !store.isOpen(stored, time), copy.remind(time) != nil else { return nil }
             }
         }
         let line: Line?
@@ -77,8 +72,7 @@ public struct QueueAskHook: Sendable {
             line = untold == next.stopped ? .notice(.pause, at: untold.at, QueueText.paused(untold.text, next)) : .notice(.order, at: untold.at, QueueText.whichOrder(untold.text, next))
             next.markTold()
         } else {
-            let rule = next.rules.goOnWithoutAnswer ? next.leavesAt(time) : nil
-            line = next.ask(time).map { .question($0, goesOnAt: rule) } ?? (next.tellStuck(time) ?? next.remindOfLogins(time)).map { .said($0) }
+            line = (next.tellStuck(time) ?? next.remind(time) ?? next.remindOfLogins(time)).map { .said($0) }
         }
         let error = queue.commit(next, before: stored)
         // The stored usage can ask for an earlier one.
@@ -91,7 +85,7 @@ public struct QueueAskHook: Sendable {
 public struct QueueHints: Sendable {
     static let folder = "queue-shown"
     /// What a session showed. A pause and a new order can be of the same moment.
-    enum Topic: String { case question, pause, order }
+    enum Topic: String { case pause, order }
 
     let store: QueueStore
     let dataRoot: URL
@@ -112,7 +106,7 @@ public struct QueueHints: Sendable {
 
     private func file(_ session: String) -> URL { dataRoot.appendingPathComponent(Self.folder).appendingPathComponent(PendingStore.safe(session)) }
 
-    /// Notes that this session has now shown the question or notice from `date`.
+    /// Notes that this session has now shown the notice from `date`.
     func showed(_ topic: Topic, _ date: Date, in session: String) {
         let url = file(session)
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -134,10 +128,7 @@ public struct QueueHints: Sendable {
         func isShown(_ topic: Topic, _ date: Date) -> Bool { [topic.rawValue, SwitchAt.timestamp(date)] == shown.prefix(2) }
 
         let what: String
-        if let question = queue.question, isShown(.question, question.at) {
-            let to = queue.name(question.to)
-            what = "\(question.text) Switch to \(to) now?\" If this prompt says yes, run \(command("queue switch \(shellWord(to))")). If it names another account of the queue, use that one."
-        } else if let stopped = queue.stopped, queue.state == .paused, isShown(.pause, stopped.at) {
+        if let stopped = queue.stopped, queue.state == .paused, isShown(.pause, stopped.at) {
             what = "\(QueueText.paused(stopped.text, queue))\" If this prompt says so, \(QueueText.howTo("resume", command("queue resume"), queue)). To change the queue instead, see the cswap-switch skill."
         } else if let order = queue.newOrder, isShown(.order, order.at) {
             what = "\(QueueText.whichOrder(order.text, queue))\" If this prompt agrees to an order, \(QueueText.howToOrder(command("queue set <the accounts in that order>"), queue))"
@@ -147,7 +138,7 @@ public struct QueueHints: Sendable {
         return "cswap queue: at \(QueueText.time(time, now: now())) the user was shown: \"\(what) \(ProposalText.ownWords) If you have asked the user something else since then, a yes can be meant for that: ask them again first. If this prompt does not answer it, go on with the prompt, and neither switch nor ask again."
     }
 
-    /// SessionStart. The question may be in a session that nobody looks at. It does not count as asked here.
+    /// SessionStart. A notice may be in a session that nobody looks at. It does not count as told here.
     func forNewSession() -> String? {
         let now = now()
         switch store.read() {
@@ -163,18 +154,14 @@ public struct QueueHints: Sendable {
             }
             var text = "cswap queue: \(queue.accounts.map { queue.name($0.id) + (queue.isInUse($0) ? " (in use)" : "") }.joined(separator: ", "))."
             if let next = queue.next(now) { text += " Next is \(queue.name(next.id))." }
-            if queue.state == .paused { text += " It is paused, because \(queue.stopped?.text ?? "it was stopped").\(agreed("going on", QueueText.howTo("resume", "`queue resume`", queue) + ".", queue))" }
-            if queue.rules.goOnWithoutAnswer, queue.state == .running { text += " It switches without asking." }
-            if let order = queue.newOrder { text += " Open question about the order: \(order.text)\(agreed("an order", QueueText.howToOrder("`queue set`", queue), queue))" }
-            if let question = queue.question { text += " Open question since \(QueueText.time(question.at, now: now)), which the user may not have seen: \(question.text)" }
+            if queue.state == .paused { text += " It is paused, because \(queue.stopped?.text ?? "it was stopped").\(agreed("going on", QueueText.howTo("resume", "`queue resume`", queue) + "."))" }
+            if queue.state == .running { text += " It switches by itself at the limits." }
+            if let order = queue.newOrder { text += " New order proposed: \(order.text)\(agreed("an order", QueueText.howToOrder("`queue set`", queue)))" }
             return text + " Switch, resume or change it only when the user says so."
         }
     }
 
-    /// What an agreement means for a queue that goes on, or "".
-    private func agreed(_ what: String, _ how: String, _ queue: Queue) -> String {
-        queue.rules.goOnWithoutAnswer ? " If the user agrees to \(what), \(how)" : ""
-    }
+    private func agreed(_ what: String, _ how: String) -> String { " If the user agrees to \(what), \(how)" }
 
     /// StopFailure: the next account of the queue, or nil when cswap's own choice is to be proposed.
     /// `listed` gets what was read, if anything was.
@@ -191,9 +178,7 @@ public struct QueueHints: Sendable {
             return (0, queue.name(queue.inUse), text, false)
         }
         let number = accounts.one(id)?.number ?? 0, name = queue.name(id)
-        let text = queue.rules.goOnWithoutAnswer
-            ? "cswap queue: a limit stopped this session. The queue may switch to \(name) by itself at \(queue.leavesAt(now)), as the user has set it. Do not switch now."
-            : "cswap queue: a limit stopped this session. Next in the queue is \(name). Ask the user. If they agree, run \(command("queue switch \(shellWord(name))")). \(ProposalText.consentSentence) \(ProposalText.ownWords)"
+        let text = "cswap queue: a limit stopped this session. The queue may switch to \(name) by itself at \(queue.leavesAt(now)), as the user has set it. Do not switch now."
         return (number, name, text, true)
     }
 
@@ -238,20 +223,5 @@ public struct QueueHints: Sendable {
     private func instead(of name: String, _ why: String, _ paused: Queue?) -> String {
         let pause = paused.map { " And \(QueueText.paused($0.stopped?.text ?? "it was stopped", $0))" } ?? ""
         return "cswap queue: a limit stopped this session. cswap would take \(name), but \(why), so do not propose it.\(pause) Tell the user. \(ProposalText.consentSentence) \(ProposalText.ownWords)"
-    }
-}
-
-/// How many sessions of Claude Code are working. `claude agents --json` is documented and starts no session.
-struct WorkingSessions: Sendable {
-    static let timeout: TimeInterval = 3
-    var runner: CommandRunner = ProcessRunner()
-
-    private struct Session: Decodable { let sessionId: String?; let status: String? }
-
-    /// nil when it cannot be found out.
-    func count(without own: String) -> Int? {
-        guard let result = try? runner.run("claude", ["agents", "--json"], timeout: Self.timeout), result.exitCode == 0,
-              let sessions = try? JSONDecoder().decode([Session].self, from: result.stdout) else { return nil }
-        return sessions.filter { $0.status == "busy" && $0.sessionId != own }.count
     }
 }

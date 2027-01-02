@@ -140,10 +140,10 @@ struct ReaderTests {
         for file in files {
             #expect(try Self.violations(in: String(contentsOf: file, encoding: .utf8), file: file.lastPathComponent) == [])
         }
-        // `Reader` and the switcher run cswap, each in one place. The others run launchctl, an old version of this program, and claude.
+        // `Reader` and the switcher run cswap, each in one place. The others run launchctl, and an old version of this program.
         let texts = try Dictionary(files.map { ($0.lastPathComponent, try String(contentsOf: $0, encoding: .utf8)) }, uniquingKeysWith: +)
         #expect(try Self.occurrences(of: #"[Rr]unner(\(\))?\.run\("#, in: texts) == [
-            "Reader.swift": 1, Self.switchingFile: 1, "Launchctl.swift": 1, "OldRegistration.swift": 1, "QueueAskHook.swift": 1,
+            "Reader.swift": 1, Self.switchingFile: 1, "Launchctl.swift": 1, "OldRegistration.swift": 1,
         ])
         #expect(try Self.occurrences(of: #"Process\(\)"#, in: texts) == ["CommandRunner.swift": 1])
     }

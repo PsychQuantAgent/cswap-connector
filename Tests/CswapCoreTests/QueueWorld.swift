@@ -141,7 +141,7 @@ final class QueueWorld: @unchecked Sendable {
         case .other: fail("a switch to \(to) in a step that must not switch")
         case .answer(let account): if account != to { fail("the user agreed to \(account), and the switch went to \(to)") }
         case .launchd:
-            if !goesOn || isPaused { fail("a switch to \(to) without an answer, which the user did not allow") }
+            if !goesOn || isPaused { fail("a switch to \(to) by itself, which the user did not allow") }
             if !holding.contains(from) { fail("a switch from \(from), which someone took by hand") }
             if let cap = cap(from), let used = h.used[from] ?? nil, used < min(cap, 99) { fail("left \(from) at \(used)%, below its limit of \(cap)%") }
             if thisWeek(to)?.isSkipped == true { fail("a switch to \(to), which the user has skipped") }
@@ -216,12 +216,19 @@ final class QueueWorld: @unchecked Sendable {
         if isCertain(calls[last]) || h.active != calls[last].from { calls[last].isOver = true }
     }
 
-    /// The question about quota that expires comes once for each point, and not for one that had passed when the queue left the account.
-    func asked(_ line: String) {
+    /// A reminder comes only for an account that has one. The one about quota that expires comes once for each point, and not
+    /// for one that had passed when the queue left the account.
+    func told(_ line: String) {
+        let limits = h.queue?.limits ?? []
+        for account in h.keys {
+            let reminder = limits.of(AccountID(stored: account))?.reminder, name = h.queue?.name(AccountID(stored: account)) ?? account
+            if line.contains("\(name) has used "), !line.contains("No other account"), reminder?.at.isEmpty != false { fail("told the usage of \(account), which has no reminder") }
+            if line.contains("\(name) has "), line.contains(", before that of "), !line.contains("has used"), reminder?.beforeReset != true { fail("told that the quota of \(account) expires, without a reminder") }
+        }
         for (account, left) in left where line.hasPrefix("cswap queue: \(account) has ") && line.contains(", before that of ") {
             guard let reset = left.reset, reset == h.resets[account] ?? nil, isCertain(calls[left.call]) else { continue }
             func passed(_ time: Date) -> Int { [48.0, 24, 12].filter { reset <= time + $0 * 3600 }.count }
-            if passed(h.clock) == passed(left.at) { fail("asked to go back to \(account), which it has just left") }
+            if passed(h.clock) == passed(left.at) { fail("told to go back to \(account), which it has just left") }
         }
     }
 

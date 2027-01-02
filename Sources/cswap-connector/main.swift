@@ -12,8 +12,8 @@ Subcommands:
   wait-for-switch   Wait in the background for the switch that lets a stopped session go on; stop-failure starts it
   mcp               Run the stdio MCP server; its tools show the accounts, cswap's switch settings and the queue, and change the queue
   queue             Show and change the queue of accounts, and switch to one after the user agreed
-  queue-ask         Stop hook: show the user one line when the queue has a question
-  queue-step        One look of a queue that goes on without an answer; launchd starts it
+  queue-ask         Stop hook: show the user one line when the queue has something to tell
+  queue-step        One look of the switch queue; launchd starts it
   switch-at         Switch to a named account once the active one reaches a given usage
   plan-rules        Record, list and remove the user's rules for the queue
   usage-update      Read what is new in Claude Code's session logs, for the estimate; the others start it

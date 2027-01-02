@@ -7,7 +7,7 @@ struct LoginTests {
     let h = QueueHarness(), hour: TimeInterval = 3600, day: TimeInterval = 86400
 
     init() {
-        // Far enough for none of the questions about quota that expires.
+        // Far enough for any reminder about quota that expires.
         h.resets = [a: start + 6 * day, b: start + 6.5 * day, c: start + 6.9 * day]
     }
 
@@ -58,7 +58,7 @@ struct LoginTests {
     @Test func `A queue that goes on passes over it too`() {
         h.expired = [b]
         h.used[a] = 98
-        h.set { $0.rules.goOnWithoutAnswer = true }
+        h.set()
         _ = h.subject.step()
         #expect(h.switches == [c])
     }
@@ -126,10 +126,11 @@ struct LoginTests {
         #expect(lineAfter(hours: 2) == nil && lineAfter(hours: 12) != nil)
     }
 
-    // spectra-scenario: account-login / A login is needed / Signed in meanwhile, while a question was asked
-    @Test func `A login is seen also when something else is asked at that break`() {
+    // spectra-scenario: account-login / A login is needed / Signed in meanwhile, while a reminder came
+    @Test func `A login is seen also when something else is told at that break`() {
         h.expired = [b]
         h.set()
+        h.remind()
         #expect(lineAfter(hours: 0) != nil)
         h.expired = []
         h.used[a] = 81
@@ -149,16 +150,15 @@ struct LoginTests {
         #expect(lineAfter(hours: 1.5) != nil)
     }
 
-    // spectra-scenario: account-login / A login is needed / With the question
-    @Test func `A question about an account says when its login ends`() throws {
+    // spectra-scenario: account-login / A login is needed / With a reminder
+    @Test func `The reminder about the usage comes first`() throws {
         h.used[a] = 81
         h.loginEnds = [b: start + 2 * day]
         h.set()
-        let question = try #require(lineAfter(hours: 0))
-        #expect(question.contains("Switch now?") && question.contains("Its login ends") && question.contains("`cswap login 2` renews it"), "\(question)")
-        let reminder = try #require(lineAfter(hours: 0.25))
-        #expect(!reminder.contains("Switch now?") && reminder.contains("the login of \(b) ends"), "\(reminder)")
-        #expect(h.queue?.question != nil)
+        h.remind()
+        #expect(lineAfter(hours: 0)?.contains("has used 81%") == true)
+        let login = try #require(lineAfter(hours: 0.25))
+        #expect(!login.contains("81%") && login.contains("the login of \(b) ends"), "\(login)")
     }
 
     @Test func `A reminder needs no read of its own`() {

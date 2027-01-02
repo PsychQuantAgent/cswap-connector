@@ -16,7 +16,7 @@ struct LeaveRule: Equatable, Sendable {
     /// For the 5-hour window, when `percent` is the account's own limit, which is about its week.
     var fiveHours: Double?
 
-    /// Only an account below this is offered, or taken without an answer: from here on it is full, or would be left again at once.
+    /// Only an account below this is offered, or taken: from here on it is full, or would be left again at once.
     var takesBelow: Double { min(percent, Self.full) }
     var takesFiveHoursBelow: Double { min(fiveHours ?? percent, Self.full) }
 

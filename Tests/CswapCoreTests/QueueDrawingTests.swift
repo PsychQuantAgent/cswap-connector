@@ -367,7 +367,7 @@ struct QueueDrawingTests {
     @Test func `Before and After are two drawings`() {
         h.set()
         let halves = run("move c 2").line.components(separatedBy: "\n\nAfter:\n")
-        #expect(halves.count == 2 && halves.allSatisfy { $0.contains("\n\nIn use  > 1 \(a)   ") && $0.contains("\n\nNext question: ") && $0.contains("\nRules: ") }, "\(halves)")
+        #expect(halves.count == 2 && halves.allSatisfy { $0.contains("\n\nIn use  > 1 \(a)   ") && $0.contains("\n\nDefault limit: 98%") && $0.contains("\nReminders: none.") }, "\(halves)")
         #expect(halves[0].contains("Next      2 \(b)") && halves[0].contains("3rd       3 \(c)") && halves[1].contains("Next      3 \(c)") && halves[1].contains("3rd       2 \(b)"))
     }
 }

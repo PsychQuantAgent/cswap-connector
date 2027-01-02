@@ -5,7 +5,7 @@ import Testing
 /// A yes counts for what the user saw, and for the account that they meant.
 struct QueueIdentityTests {
     let h = QueueHarness()
-    let goOn: [String: Any] = ["action": "rules", "goOnWithoutAnswer": true]
+    let lower: [String: Any] = ["action": "defaultLimit", "limitAt": 90], resume: [String: Any] = ["action": "resume"]
 
     func run(_ arguments: String...) -> SwitchAtOutcome { h.subject.run(arguments) }
 
@@ -25,17 +25,17 @@ struct QueueIdentityTests {
     // spectra-scenario: usage-mcp-tools / The queue changes while the dialog is open / The same text, but another percentage
     @Test func `A yes to one percentage does not count for another one with the same text`() throws {
         h.set()
-        let output = try yes(to: goOn.merging(["leaveAt": 98.94]) { $1 }, call: goOn.merging(["leaveAt": 98.86]) { $1 })
+        let output = try yes(to: ["action": "defaultLimit", "limitAt": 97.94], call: ["action": "defaultLimit", "limitAt": 97.86])
         #expect(output.isError && output.texts[0].contains("while the dialog was open"))
         #expect(h.queue?.rules == Queue.Rules())
     }
 
     // spectra-scenario: usage-mcp-tools / The queue changes while the dialog is open / Changed by hand meanwhile
-    @Test(arguments: [["rules --go-on", "pause"], ["pause", "resume"], ["set 2 1 3", "set 1 2 3"], ["stop", "set 1 2 3"], ["rules --ask-at 70"], ["pause"]])
+    @Test(arguments: [["limit --default 95", "pause"], ["pause", "resume"], ["set 2 1 3", "set 1 2 3"], ["stop", "set 1 2 3"], ["limit --default 97"], ["limit 2 60"], ["pause"]])
     func `A yes does not count after another change of the queue`(commands: [String]) throws {
         h.set()
         var after: Queue?
-        let output = try yes(to: goOn) {
+        let output = try yes(to: lower) {
             for command in commands { #expect(h.subject.run(command.split(separator: " ").map(String.init)).exit == .switched) }
             after = h.queue
         }
@@ -45,21 +45,21 @@ struct QueueIdentityTests {
 
     @Test func `A yes does not count after a switch`() throws {
         h.set()
-        #expect(try yes(to: goOn) { _ = h.subject.answer(b) }.isError)
-        #expect(h.queue?.rules.goOnWithoutAnswer == false)
+        #expect(try yes(to: lower) { _ = h.subject.answer(b) }.isError)
+        #expect(h.queue?.rules.leaveAt == 98)
     }
 
     // spectra-scenario: usage-mcp-tools / Only the usage or a reset changes meanwhile / An account has reset
     @Test func `A reset while the dialog is open does not matter`() throws {
         h.resets[b] = start + 3600 * 2
-        h.set()
-        let output = try yes(to: goOn) {
+        h.set { $0.stop("x", start) }
+        let output = try yes(to: resume) {
             h.pass(minutes: 180)
             h.resets[b] = start + 7200 + 7 * 86400
             h.used[a] = 61
             h.subject.note(h.list)
         }
-        #expect(!output.isError && h.queue?.emails == [a, c, b] && h.queue?.rules.goOnWithoutAnswer == true)
+        #expect(!output.isError && h.queue?.emails == [a, c, b] && h.queue?.state == .running)
     }
 
     // MARK: - The account that was meant
@@ -98,24 +98,25 @@ struct QueueIdentityTests {
 
     // spectra-scenario: usage-mcp-tools / The yes comes late / After an hour
     @Test func `A yes counts for an hour`() throws {
-        h.set()
+        h.set { $0.stop("x", start) }
         func answer(after minutes: Double) throws -> ToolOutput {
-            func change(_ answer: DialogAnswer?) -> ToolStep { QueueTools.change(h.subject, input: Data(jsonString(goOn).utf8), answer: answer) }
+            func change(_ answer: DialogAnswer?) -> ToolStep { QueueTools.change(h.subject, input: Data(jsonString(resume).utf8), answer: answer) }
             guard case .ask(let asked) = change(nil), case .done(let output) = change(DialogAnswer(.yes, to: asked, after: minutes * 60)) else { throw CommandFailure.notFound }
             return output
         }
         let late = try answer(after: 61)
         #expect(late.isError && late.texts[0].contains("nothing was changed") && late.texts[0].contains("more than one hour"))
-        #expect(h.queue?.rules == Queue.Rules())
-        #expect(try !answer(after: 59).isError && h.queue?.rules.goOnWithoutAnswer == true)
+        #expect(h.queue?.state == .paused)
+        #expect(try !answer(after: 59).isError && h.queue?.state == .running)
     }
 
-    // spectra-scenario: account-identity / The numbers have changed / A yes to a question
-    @Test func `The name in a question means the account of that question`() {
+    // spectra-scenario: account-identity / The numbers have changed / A yes to a proposal
+    @Test func `The name in a text means the account of that text`() {
         h.shareOneEmail(teamPlan: "Max 20x")
         h.used[aHome] = 85
         h.set([aHome, aTeam, b])
-        #expect(h.breakLine()?.contains("Next is \(a) (account 3)") == true)
+        h.remind(aHome)
+        #expect(h.breakLine()?.contains("switches to \(a) (account 3)") == true)
         h.keys = [b, aTeam, c, aHome]
         #expect(run("switch", "\(a) (account 3)").exit == .switched)
         #expect(h.active == aTeam)

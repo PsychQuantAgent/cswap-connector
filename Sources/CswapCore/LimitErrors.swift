@@ -63,7 +63,7 @@ extension LimitErrors {
     private static let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 }
 
-/// Looks for new limit errors in Claude Code's session logs. Only what switches without an answer uses it, and only while an error
+/// Looks for new limit errors in Claude Code's session logs. Only what switches by itself uses it, and only while an error
 /// could make a difference. It remembers in memory how far each file was read; after a restart it starts over.
 public final class LimitErrorSearch {
     private let folder: SessionLogFolder

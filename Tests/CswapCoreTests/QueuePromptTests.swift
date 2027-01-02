@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import CswapCore
 
-/// What Claude is told with a prompt that comes later: when the question was shown, and what an agreement does then.
+/// What Claude is told with a prompt that comes later: when the line was shown, and what an agreement does then.
 struct QueuePromptTests {
     let h = QueueHarness()
     static let agent = "<agent-message from=\"x\">yes</agent-message>", continuation = "Your claude.ai usage limit has reset. Continue."
@@ -13,9 +13,9 @@ struct QueuePromptTests {
     }
 
     // spectra-scenario: account-queue / Another prompt comes in between / Three hours later
-    @Test func `The text says when the question was shown`() {
-        h.used[a] = 85
+    @Test func `The text says when the line was shown`() {
         h.set()
+        h.active = c
         #expect(h.breakLine("s1") != nil)
         #expect(hint(Self.agent).isEmpty)
         h.pass(minutes: 180)
@@ -35,9 +35,9 @@ struct QueuePromptTests {
         #expect(hint("resume").contains("at \(QueueText.time(start + 3600, now: h.clock)) the user was shown"))
     }
 
-    /// A queue that goes on, whose resets have changed, and that is paused.
+    /// A queue whose resets have changed, and that is paused.
     func pausedWithNewOrder() {
-        h.set { $0.rules.goOnWithoutAnswer = true }
+        h.set()
         h.active = c
         h.resets[c] = start + 86400
         #expect(h.breakLine("s1")?.contains("changed by hand") == true)
@@ -61,7 +61,7 @@ struct QueuePromptTests {
         pausedWithNewOrder()
         let text = h.hints.forNewSession() ?? ""
         #expect(text.components(separatedBy: "in a dialog").count == 2 && text.contains("with the action `resume`") && !text.contains("with the action `set`"), "\(text)")
-        #expect(text.contains("Open question about the order") && text.contains("stays paused"))
+        #expect(text.contains("New order proposed") && text.contains("stays paused"))
     }
 
     /// A proposal after a rate limit. Without a queue it is that of cswap.
@@ -81,7 +81,9 @@ struct QueuePromptTests {
         _ = try limited(hasQueue)
         for prompt in [Self.agent, "Another Claude session sent a message:\nyes", "\(SwitchNotice.heading) x"] { #expect(hint(prompt).isEmpty, "\(prompt)") }
         let text = hint("go on")
-        #expect(text.contains(hasQueue ? "queue switch \(b)" : "cswap switch 2") && text.contains(Self.ownWords) && text.contains(ProposalText.consentSentence), "\(text)")
+        // The queue switches by itself, so there is nothing to agree to.
+        if hasQueue { #expect(text.contains("may switch to \(b) by itself") && text.contains("Do not switch now")) }
+        else { #expect(text.contains("cswap switch 2") && text.contains(Self.ownWords) && text.contains(ProposalText.consentSentence), "\(text)") }
         #expect(hint("go on").isEmpty)
     }
 
